@@ -113,6 +113,47 @@ cd /opt/daex
 sudo ./install.sh install
 ```
 
+### 4. Docker / Docker Compose Deployment
+
+A multi-stage [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) are included in the repository root for containerized deployment with `network_mode: host`:
+
+```bash
+git clone https://github.com/flamegrain/daex.git
+cd daex
+
+# Build and start in background
+docker compose up -d --build
+
+# Follow container logs
+docker compose logs -f daex
+```
+
+Or run directly with `docker run`:
+
+```bash
+docker build -t daex:v1.1.0 .
+
+docker run -d \
+  --name daex \
+  --restart unless-stopped \
+  --network host \
+  -e TZ=Asia/Shanghai \
+  -e DAE_WEBUI_LISTEN=0.0.0.0:9091 \
+  -e DAE_CONFIG=/usr/local/etc/dae/config.dae \
+  -v /usr/local/etc/dae:/usr/local/etc/dae \
+  -v /usr/local/share/dae:/usr/local/share/dae \
+  -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
+  -v /var/log/daex:/var/log/daex \
+  daex:v1.1.0
+```
+
+> **Volume Notes**:
+> - `/usr/local/etc/dae`: Host `dae` configuration profiles and WebUI account data
+> - `/usr/local/share/dae`: `geoip.dat` and `geosite.dat` rule databases
+> - `/usr/local/bin/dae`: Read-only bind mount for `dae validate` syntax checks
+> - `/var/log/daex`: Persistent directory for config backups and log snapshots
+> - If you need full host `systemd` lifecycle control (`systemctl reload/restart dae`), the native single-binary systemd installation (Method 1/3) is recommended.
+
 ---
 
 ## 🛠️ CLI Options & Subcommands

@@ -120,6 +120,47 @@ cd /opt/daex
 sudo ./install.sh install
 ```
 
+### 4. Docker / Docker Compose 部署
+
+项目根目录已内置多阶段构建的 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)，支持以 `network_mode: host` 方式直接管理宿主机 `dae` 配置与日志：
+
+```bash
+git clone https://github.com/flamegrain/daex.git
+cd daex
+
+# 一键构建并后台启动容器
+docker compose up -d --build
+
+# 查看容器运行状态与日志
+docker compose logs -f daex
+```
+
+或使用 `docker run` 手动运行：
+
+```bash
+docker build -t daex:v1.1.0 .
+
+docker run -d \
+  --name daex \
+  --restart unless-stopped \
+  --network host \
+  -e TZ=Asia/Shanghai \
+  -e DAE_WEBUI_LISTEN=0.0.0.0:9091 \
+  -e DAE_CONFIG=/usr/local/etc/dae/config.dae \
+  -v /usr/local/etc/dae:/usr/local/etc/dae \
+  -v /usr/local/share/dae:/usr/local/share/dae \
+  -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
+  -v /var/log/daex:/var/log/daex \
+  daex:v1.1.0
+```
+
+> **挂载说明**：
+> - `/usr/local/etc/dae`：宿主机 `dae` 配置文件、方案归档与 WebUI 账户数据目录
+> - `/usr/local/share/dae`：`geoip.dat` / `geosite.dat` 规则库目录
+> - `/usr/local/bin/dae`：供配置语法校验（`dae validate`）调用的只读二进制挂载
+> - `/var/log/daex`：配置备份与日志快照持久化目录
+> - 如需在容器内控制宿主机 `systemd` 重载 `dae` 服务，建议优先采用宿主机单二进制方式（方式 1/3）部署。
+
 ---
 
 ## 🛠️ 安装脚本参数与子命令
