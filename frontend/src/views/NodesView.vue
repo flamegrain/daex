@@ -55,6 +55,18 @@ interface SubscriptionOverviewItem {
   nodeCount: number
 }
 
+interface SubscriptionMetaItem {
+  tag: string
+  url: string
+  uploadBytes: number
+  downloadBytes: number
+  totalBytes: number
+  expireUnix: number
+  nodeCount: number
+  lastUpdated: string
+  error?: string
+}
+
 interface NodesOverviewResponse {
   activeProfile: string
   nodes: NodeItem[]
@@ -78,6 +90,81 @@ const activeTab = ref<'nodes' | 'groups' | 'subscriptions'>('nodes')
 const loading = ref(true)
 const pingingAll = ref(false)
 const pingingKeys = ref<Set<string>>(new Set())
+const subMetas = ref<Record<string, SubscriptionMetaItem>>({})
+const refreshingSub = ref<string | null>(null)
+const refreshingAllSubs = ref(false)
+
+async function fetchSubscriptionMetas() {
+  try {
+    const res = await fetch('/api/subscriptions/meta')
+    if (res.ok) {
+      const data = await res.json()
+      if (data.metas && typeof data.metas === 'object') {
+        subMetas.value = data.metas
+      } else if (Array.isArray(data.subscriptions)) {
+        const map: Record<string, SubscriptionMetaItem> = {}
+        for (const m of data.subscriptions) {
+          map[m.tag] = m
+        }
+        subMetas.value = map
+      }
+    }
+  } catch (e) {
+    console.error('Fetch subscription meta failed:', e)
+  }
+}
+
+async function refreshSubscriptions(tag = '') {
+  if (tag) {
+    refreshingSub.value = tag
+  } else {
+    refreshingAllSubs.value = true
+  }
+  try {
+    const res = await fetch('/api/subscriptions/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag })
+    })
+    if (res.ok) {
+      const data = await res.json()
+      if (data.metas && typeof data.metas === 'object') {
+        subMetas.value = { ...subMetas.value, ...data.metas }
+      } else if (Array.isArray(data.results)) {
+        const map = { ...subMetas.value }
+        for (const m of data.results) {
+          if (m.tag) map[m.tag] = m
+        }
+        subMetas.value = map
+      }
+      await fetchOverview()
+    }
+  } catch (e) {
+    console.error('Refresh subscriptions failed:', e)
+  } finally {
+    refreshingSub.value = null
+    refreshingAllSubs.value = false
+  }
+}
+
+function formatTrafficGB(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 GB'
+  const gb = bytes / (1024 * 1024 * 1024)
+  if (gb >= 1024) return (gb / 1024).toFixed(2) + ' TB'
+  return gb.toFixed(2) + ' GB'
+}
+
+function formatExpireDate(unixSec: number): string {
+  if (!unixSec || unixSec <= 0) return '长期 / 未知'
+  const d = new Date(unixSec * 1000)
+  return d.toLocaleDateString('zh-CN')
+}
+
+function getSubUsagePercent(meta?: SubscriptionMetaItem): number {
+  if (!meta || !meta.totalBytes || meta.totalBytes <= 0) return 0
+  const used = (meta.uploadBytes || 0) + (meta.downloadBytes || 0)
+  return Math.min(100, Math.round((used / meta.totalBytes) * 100))
+}
 
 const overview = ref<NodesOverviewResponse>({
   activeProfile: 'config.dae',
@@ -238,6 +325,7 @@ function formatTime(ts?: number) {
 
 onMounted(() => {
   fetchOverview()
+  fetchSubscriptionMetas()
 })
 </script>
 
@@ -589,6 +677,21 @@ onMounted(() => {
 
       <!-- ================= Tab 3: Subscriptions ================= -->
       <section v-else-if="activeTab === 'subscriptions'" class="subs-container">
+        <div class="groups-action-banner" style="margin-bottom: 16px;">
+          <div class="banner-text">
+            <h4 class="m-0 text-main">机场订阅流量与到期监控 ({{ overview.subscriptions.length }})</h4>
+            <span class="subtext">自动解析 HTTP Subscription-Userinfo 响应头，支持一键拉取最新流量余量与到期时间</span>
+          </div>
+          <button
+            class="action-btn primary"
+            :disabled="refreshingAllSubs || overview.subscriptions.length === 0"
+            @click="refreshSubscriptions('')"
+          >
+            <RefreshCw :size="13" :class="{ spin: refreshingAllSubs }" />
+            <span>{{ refreshingAllSubs ? '正在拉取订阅信息...' : '一键刷新全部订阅' }}</span>
+          </button>
+        </div>
+
         <div class="subs-grid">
           <div
             v-for="sub in overview.subscriptions"
@@ -601,7 +704,7 @@ onMounted(() => {
                 <h3 class="sub-tag">{{ sub.tag }}</h3>
               </div>
               <span class="sub-status-pill">
-                {{ t('nodes.sub.imported') }} {{ sub.nodeCount }}
+                {{ t('nodes.sub.imported') }} {{ subMetas[sub.tag]?.nodeCount || sub.nodeCount }}
               </span>
             </div>
 
@@ -609,8 +712,43 @@ onMounted(() => {
               {{ sub.url }}
             </div>
 
-            <div class="sub-actions">
+            <!-- Subscription-Userinfo Traffic & Expiry -->
+            <div v-if="subMetas[sub.tag]" class="sub-meta-box">
+              <div v-if="subMetas[sub.tag].error" class="sub-meta-err">
+                ⚠️ {{ subMetas[sub.tag].error }}
+              </div>
+              <template v-else>
+                <div v-if="subMetas[sub.tag].totalBytes > 0" class="sub-usage-wrap">
+                  <div class="sub-usage-row">
+                    <span>已用 {{ formatTrafficGB((subMetas[sub.tag].uploadBytes || 0) + (subMetas[sub.tag].downloadBytes || 0)) }} / {{ formatTrafficGB(subMetas[sub.tag].totalBytes) }}</span>
+                    <strong>{{ getSubUsagePercent(subMetas[sub.tag]) }}%</strong>
+                  </div>
+                  <div class="sub-progress-bg">
+                    <div
+                      class="sub-progress-fill"
+                      :style="{ width: getSubUsagePercent(subMetas[sub.tag]) + '%' }"
+                      :class="{ warn: getSubUsagePercent(subMetas[sub.tag]) >= 85 }"
+                    ></div>
+                  </div>
+                </div>
+                <div class="sub-meta-footer">
+                  <span>到期时间: {{ formatExpireDate(subMetas[sub.tag].expireUnix) }}</span>
+                  <span>更新于: {{ subMetas[sub.tag].lastUpdated || '-' }}</span>
+                </div>
+              </template>
+            </div>
+
+            <div class="sub-actions" style="display: flex; justify-content: space-between; align-items: center;">
               <span class="sub-hint">{{ t('nodes.sub.ready_hint') }}</span>
+              <button
+                class="action-btn secondary"
+                style="padding: 4px 10px; font-size: 12px;"
+                :disabled="refreshingSub === sub.tag"
+                @click="refreshSubscriptions(sub.tag)"
+              >
+                <RefreshCw :size="12" :class="{ spin: refreshingSub === sub.tag }" />
+                <span>{{ refreshingSub === sub.tag ? '刷新中...' : '拉取流量/节点' }}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1759,5 +1897,52 @@ onMounted(() => {
 
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.sub-meta-box {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border-color, #1e293b);
+  font-size: 12px;
+}
+
+.sub-meta-err {
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.sub-usage-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--text-main, #e2e8f0);
+}
+
+.sub-progress-bg {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.sub-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #10b981);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.sub-progress-fill.warn {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.sub-meta-footer {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted, #94a3b8);
+  font-size: 11.5px;
 }
 </style>

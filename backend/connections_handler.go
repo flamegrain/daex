@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type ConnectionAuditItem struct {
+	Timestamp   string `json:"timestamp"`
+	SrcIP       string `json:"srcIp"`
+	Destination string `json:"destination"`
+	Domain      string `json:"domain"`
+	Outbound    string `json:"outbound"`
+	Dialer      string `json:"dialer"`
+	Network     string `json:"network"`
+	Status      string `json:"status"` // "ok", "warn", "error"
+	Raw         string `json:"raw"`
+}
+
+var (
+	reKVField  = regexp.MustCompile(`(\w+)=([^\s]+)`)
+	reQName    = regexp.MustCompile(`Name:([a-zA-Z0-9._-]+)\.`)
+)
+
+// parseConnectionEventsFromLogs extracts real routing/DNS/dialer connection audit events from journalctl -u dae.
+func parseConnectionEventsFromLogs(serviceName string, limit int) []ConnectionAuditItem {
+	entries, _ := getDaeLogs(serviceName, limit)
+	var items []ConnectionAuditItem
+
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		raw := e.Raw
+		lower := strings.ToLower(raw)
+		if !strings.Contains(lower, "outbound=") &&
+			!strings.Contains(lower, "sniffed=") &&
+			!strings.Contains(lower, "question=") &&
+			!strings.Contains(lower, "to=") &&
+			!strings.Contains(lower, "dialer=") {
+			continue
+		}
+
+		kv := make(map[string]string)
+		for _, m := range reKVField.FindAllStringSubmatch(raw, -1) {
+			if len(m) == 3 {
+				kv[strings.ToLower(m[1])] = strings.Trim(m[2], `"'[]`)
+			}
+		}
+
+		domain := kv["sniffed"]
+		if domain == "" {
+			if qm := reQName.FindStringSubmatch(raw); len(qm) == 2 {
+				domain = qm[1]
+			}
+		}
+
+		src := kv["src"]
+		dst := kv["to"]
+		if dst == "" {
+			dst = kv["dst"]
+		}
+		if dst == "" {
+			dst = kv["target"]
+		}
+		outbound := kv["outbound"]
+		if outbound == "" {
+			outbound = kv["group"]
+		}
+		dialer := kv["dialer"]
+		network := kv["orig_network_type"]
+		if network == "" {
+			network = kv["network"]
+		}
+
+		if domain == "" && dst == "" && src == "" {
+			continue
+		}
+
+		status := "ok"
+		if e.Level == "ERROR" || strings.Contains(lower, "failed") || strings.Contains(lower, "no alive dialer") || strings.Contains(lower, "servfail") {
+			status = "error"
+		} else if e.Level == "WARN" {
+			status = "warn"
+		}
+
+		items = append(items, ConnectionAuditItem{
+			Timestamp:   e.Timestamp,
+			SrcIP:       src,
+			Destination: dst,
+			Domain:      domain,
+			Outbound:    outbound,
+			Dialer:      dialer,
+			Network:     network,
+			Status:      status,
+			Raw:         e.Message,
+		})
+		if len(items) >= 200 {
+			break
+		}
+	}
+	return items
+}
+
+func handleGetConnectionsAudit(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		svc := o.DaeService
+		if svc == "" {
+			svc = "dae"
+		}
+		items := parseConnectionEventsFromLogs(svc, 800)
+
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		if q != "" {
+			var filtered []ConnectionAuditItem
+			for _, it := range items {
+				if strings.Contains(strings.ToLower(it.Domain), q) ||
+					strings.Contains(strings.ToLower(it.SrcIP), q) ||
+					strings.Contains(strings.ToLower(it.Destination), q) ||
+					strings.Contains(strings.ToLower(it.Outbound), q) {
+					filtered = append(filtered, it)
+				}
+			}
+			items = filtered
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"total":       len(items),
+			"connections": items,
+			"updatedAt":   time.Now().Format("2006-01-02 15:04:05"),
+		})
+	}
+}
+
+// handleQuickAddRoutingRule inserts a domain/IP rule at the top of routing {} (right after LAN bypass) and reloads dae.
+func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Domain string `json:"domain"`
+			Target string `json:"target"` // "direct", "proxy", "block", or group name
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效请求参数"})
+			return
+		}
+		domain := strings.TrimSpace(strings.TrimSuffix(req.Domain, "."))
+		target := strings.TrimSpace(req.Target)
+		if domain == "" || target == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "域名与目标出口不能为空"})
+			return
+		}
+
+		b, err := os.ReadFile(o.DaeConfig)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取配置失败: " + err.Error()})
+			return
+		}
+		model := parseDaeConfigToModel(string(b))
+		cond := fmt.Sprintf("domain(suffix: %s)", domain)
+
+		// Avoid duplicate exact rule
+		for _, r := range model.RoutingRules {
+			if strings.TrimSpace(r.Condition) == cond && strings.TrimSpace(r.Target) == target && !r.Disabled {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":      true,
+					"message": fmt.Sprintf("规则 [%s -> %s] 已存在", cond, target),
+				})
+				return
+			}
+		}
+
+		// Insert right after initial pname / geoip:private rules
+		insertIdx := 0
+		for i, rule := range model.RoutingRules {
+			c := strings.ToLower(rule.Condition)
+			if strings.HasPrefix(c, "pname(") || strings.Contains(c, "geoip:private") || strings.Contains(c, "224.0.0.0/3") {
+				insertIdx = i + 1
+			} else {
+				break
+			}
+		}
+
+		newRule := ConfigRouteRule{Condition: cond, Target: target}
+		updated := make([]ConfigRouteRule, 0, len(model.RoutingRules)+1)
+		updated = append(updated, model.RoutingRules[:insertIdx]...)
+		updated = append(updated, newRule)
+		updated = append(updated, model.RoutingRules[insertIdx:]...)
+		model.RoutingRules = updated
+
+		newContent := serializeModelToDae(model)
+		valid, msg := validateDaeConfig(r.Context(), o.DaeBin, newContent)
+		if !valid {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "规则语法校验未通过", "details": msg})
+			return
+		}
+
+		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "quick-rule")
+		if err := os.WriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写入配置失败: " + err.Error()})
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).Run()
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"rule":    fmt.Sprintf("%s -> %s", cond, target),
+			"message": fmt.Sprintf("已添加分流规则 [%s -> %s] 并重载生效", cond, target),
+		})
+	}
+}

@@ -1,0 +1,18 @@
+services:
+  daex:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: flamegrain/daex:latest
+    container_name: daex
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /usr/local/etc/dae:/usr/local/etc/dae
+      - /usr/local/share/dae:/usr/local/share/dae
+      - /usr/local/bin/dae:/usr/local/bin/dae:ro
+      - /var/log/daex:/var/log/daex
+    environment:
+      - TZ=Asia/Shanghai
+      - DAE_WEBUI_LISTEN=0.0.0.0:9091
+      - DAE_CONFIG=/usr/local/etc/dae/config.dae

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,8 +73,22 @@ type RuleFileInfo struct {
 	HasUpdate   bool   `json:"hasUpdate"`
 }
 
+type DaexSelfInfo struct {
+	CurrentVersion string `json:"currentVersion"`
+	LatestVersion  string `json:"latestVersion"`
+	HasUpdate      bool   `json:"hasUpdate"`
+	ReleaseName    string `json:"releaseName"`
+	PublishedAt    string `json:"publishedAt"`
+	Changelog      string `json:"changelog"`
+	DownloadURL    string `json:"downloadUrl"`
+	Arch           string `json:"arch"`
+	Source         string `json:"source,omitempty"`
+	CheckError     string `json:"checkError,omitempty"`
+}
+
 type UpdateOverviewResponse struct {
 	Dae       DaeProgramInfo          `json:"dae"`
+	Daex      DaexSelfInfo            `json:"daex"`
 	Rules     map[string]RuleFileInfo `json:"rules"`
 	Templates *RoutingTemplateConfig  `json:"templates,omitempty"`
 	CheckedAt string                  `json:"checkedAt"`
@@ -571,8 +587,42 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		}
 	}
 
+	// 3. Fetch daeX self-update info (flamegrain/daex)
+	daexArch := runtime.GOARCH
+	daexInfo := DaexSelfInfo{
+		CurrentVersion: version,
+		LatestVersion:  version,
+		HasUpdate:      false,
+		Arch:           daexArch,
+	}
+	daexRel, daexSource, daexErr := fetchGitHubLatestRelease(ctx, "flamegrain/daex")
+	if daexErr == nil && daexRel != nil {
+		daexInfo.LatestVersion = daexRel.TagName
+		daexInfo.ReleaseName = daexRel.Name
+		daexInfo.PublishedAt = daexRel.PublishedAt.Local().Format("2006-01-02 15:04:05")
+		daexInfo.Changelog = daexRel.Body
+		daexInfo.Source = daexSource
+		if version != "dev" && isNewerVersion(version, daexRel.TagName) {
+			daexInfo.HasUpdate = true
+		}
+		targetTar := fmt.Sprintf("daex-linux-%s.tar.gz", daexArch)
+		for _, asset := range daexRel.Assets {
+			if asset.Name == targetTar || (strings.Contains(asset.Name, "linux") && strings.Contains(asset.Name, daexArch) && strings.HasSuffix(asset.Name, ".tar.gz")) {
+				daexInfo.DownloadURL = asset.BrowserDownloadURL
+				break
+			}
+		}
+		if daexInfo.DownloadURL == "" && daexRel.TagName != "" {
+			daexInfo.DownloadURL = fmt.Sprintf("https://github.com/flamegrain/daex/releases/download/%s/%s", daexRel.TagName, targetTar)
+		}
+	} else {
+		daexInfo.Source = "offline"
+		daexInfo.CheckError = "无法连接 GitHub 检测 daeX 最新版本"
+	}
+
 	res := UpdateOverviewResponse{
 		Dae:       daeInfo,
+		Daex:      daexInfo,
 		Rules:     rulesMap,
 		Templates: cachedTemplateCfg,
 		CheckedAt: time.Now().Format("2006-01-02 15:04:05"),
@@ -1289,5 +1339,117 @@ func handleUpdateRuleLists(o Options) http.HandlerFunc {
 			"results":      results,
 			"logs":         allLogs,
 		})
+	}
+}
+
+func executeDaexSelfUpdate(ctx context.Context, downloadURL string) UpdateExecutionResult {
+	var logs []string
+	addLog := func(msg string) {
+		logs = append(logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg))
+	}
+
+	if downloadURL == "" {
+		arch := runtime.GOARCH
+		downloadURL = fmt.Sprintf("https://github.com/flamegrain/daex/releases/latest/download/daex-linux-%s.tar.gz", arch)
+	}
+
+	addLog("准备下载 daeX 控制台更新包: " + downloadURL)
+	var data []byte
+	var dlErr error
+	for _, u := range buildMirrorURLs(downloadURL) {
+		addLog("正在尝试下载: " + u)
+		data, dlErr = downloadFileToMemory(ctx, u)
+		if dlErr == nil && len(data) > 100*1024 {
+			addLog(fmt.Sprintf("下载成功，文件大小: %s", formatFileSize(int64(len(data)))))
+			break
+		}
+		if dlErr != nil {
+			addLog("下载失败，尝试下一个源: " + dlErr.Error())
+		}
+	}
+	if len(data) <= 100*1024 {
+		return UpdateExecutionResult{
+			Success: false,
+			Message: "下载 daeX 更新包失败，请检查网络或稍后重试",
+			Logs:    logs,
+		}
+	}
+
+	// Extract daex binary from tar.gz
+	gzr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		addLog("❌ 解压 gzip 失败: " + err.Error())
+		return UpdateExecutionResult{Success: false, Message: "解压更新包失败", Logs: logs}
+	}
+	defer gzr.Close()
+
+	tr := tar.NewReader(gzr)
+	var binData []byte
+	for {
+		hdr, tErr := tr.Next()
+		if tErr == io.EOF {
+			break
+		}
+		if tErr != nil {
+			addLog("❌ 解析 tar 归档失败: " + tErr.Error())
+			return UpdateExecutionResult{Success: false, Message: "解析更新包失败", Logs: logs}
+		}
+		if hdr.Typeflag == tar.TypeReg && (filepath.Base(hdr.Name) == "daex" || strings.HasPrefix(filepath.Base(hdr.Name), "daex-linux-")) {
+			binData, _ = io.ReadAll(tr)
+			addLog("已提取二进制文件: " + hdr.Name)
+			break
+		}
+	}
+
+	if len(binData) < 100*1024 || len(binData) < 4 || binData[0] != 0x7f || binData[1] != 'E' || binData[2] != 'L' || binData[3] != 'F' {
+		addLog("❌ 更新包中未找到有效的 ELF 可执行文件")
+		return UpdateExecutionResult{Success: false, Message: "更新包无效：未找到合法的 daeX ELF 二进制", Logs: logs}
+	}
+
+	selfPath, err := os.Executable()
+	if err != nil || selfPath == "" {
+		selfPath = "/usr/local/bin/daex"
+	}
+	if resolved, rErr := filepath.EvalSymlinks(selfPath); rErr == nil {
+		selfPath = resolved
+	}
+
+	tmpNew := selfPath + ".new"
+	if err := os.WriteFile(tmpNew, binData, 0755); err != nil {
+		addLog("❌ 写入临时二进制失败: " + err.Error())
+		return UpdateExecutionResult{Success: false, Message: "写入新版本二进制失败: " + err.Error(), Logs: logs}
+	}
+
+	// Verify new binary runs --version
+	vOut, vErr := exec.Command(tmpNew, "--version").CombinedOutput()
+	if vErr != nil {
+		_ = os.Remove(tmpNew)
+		addLog("❌ 新版本二进制自检失败: " + strings.TrimSpace(string(vOut)))
+		return UpdateExecutionResult{Success: false, Message: "新版本二进制与当前系统架构不兼容", Logs: logs}
+	}
+	addLog("新版本自检通过: " + strings.TrimSpace(string(vOut)))
+
+	bakPath := selfPath + ".bak"
+	if oldBytes, rErr := os.ReadFile(selfPath); rErr == nil {
+		_ = os.WriteFile(bakPath, oldBytes, 0755)
+		addLog("已备份当前版本至: " + bakPath)
+	}
+
+	if err := os.Rename(tmpNew, selfPath); err != nil {
+		_ = os.Remove(tmpNew)
+		addLog("❌ 替换主程序失败: " + err.Error())
+		return UpdateExecutionResult{Success: false, Message: "替换主程序失败: " + err.Error(), Logs: logs}
+	}
+	addLog("✅ daeX 主程序已替换完成，将在 1.5 秒后自动重启 daex 服务...")
+
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		_ = exec.Command("systemctl", "restart", "daex").Run()
+	}()
+
+	return UpdateExecutionResult{
+		Success: true,
+		Message: "daeX 更新成功 (" + strings.TrimSpace(string(vOut)) + ")，服务正在自动重启...",
+		Logs:    logs,
 	}
 }

@@ -16,7 +16,9 @@ import {
   PlayCircle,
   Wand2,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  AlertTriangle,
+  ShieldCheck
 } from 'lucide-vue-next'
 import * as echarts from 'echarts'
 import { theme, lang, t } from '../composables/useSettings'
@@ -133,6 +135,30 @@ const activeNodesCount = computed(() => {
 
 const testingTargets = ref<Record<string, boolean>>({})
 const testingAll = ref(false)
+const emergencyDirectBusy = ref(false)
+const emergencyDirectMsg = ref('')
+
+async function triggerEmergencyDirect() {
+  if (!confirm('确认切换为「安全直连模式」？系统将备份当前配置并把兜底流量临时改为 direct 直连，避免因代理节点不可用导致网关断网。')) {
+    return
+  }
+  emergencyDirectBusy.value = true
+  emergencyDirectMsg.value = ''
+  try {
+    const res = await fetch('/api/config/emergency-direct', { method: 'POST' })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      emergencyDirectMsg.value = data.message || '已切换为安全直连模式'
+      await fetchDashboard()
+    } else {
+      alert(data.error || '切换失败')
+    }
+  } catch (e: any) {
+    alert('请求失败: ' + (e?.message || e))
+  } finally {
+    emergencyDirectBusy.value = false
+  }
+}
 
 const isMock = computed(() => {
   if (dashboardData.value?.isMock !== undefined) {
@@ -393,6 +419,30 @@ onUnmounted(() => {
         <span>{{ t('dashboard.refresh') }}</span>
       </button>
     </header>
+
+    <!-- Cold-Start Warning Banner (when 0 reachable nodes) -->
+    <div v-if="!loading && dashboardData && readyNodesCount === 0" class="cold-start-banner">
+      <div class="cold-start-left">
+        <AlertTriangle :size="20" class="cold-icon" />
+        <div>
+          <h4>当前未检测到可用代理节点（0 个可达）</h4>
+          <p>
+            示例配置或不可达节点无法承载海外代理流量。请先通过「快速设置」导入真实订阅/节点，或点击「一键安全直连」防止网关断网。
+          </p>
+          <p v-if="emergencyDirectMsg" class="emergency-ok">{{ emergencyDirectMsg }}</p>
+        </div>
+      </div>
+      <div class="cold-start-actions">
+        <button class="btn-cs-primary" @click="emit('navigate-tab', 'quick-setup')">
+          <Wand2 :size="14" />
+          <span>前往快速设置</span>
+        </button>
+        <button class="btn-cs-safe" :disabled="emergencyDirectBusy" @click="triggerEmergencyDirect">
+          <ShieldCheck :size="14" />
+          <span>{{ emergencyDirectBusy ? '切换中...' : '一键安全直连' }}</span>
+        </button>
+      </div>
+    </div>
 
     <!-- Top Key Metrics Cards -->
     <section class="metrics-grid">
@@ -1465,5 +1515,86 @@ onUnmounted(() => {
 .btn-start-qs:hover {
   background: linear-gradient(135deg, #0369a1, #075985);
   transform: translateY(-1px);
+}
+
+.cold-start-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.cold-start-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cold-icon {
+  color: #f59e0b;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cold-start-left h4 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  color: #fbbf24;
+}
+
+.cold-start-left p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted, #94a3b8);
+  line-height: 1.5;
+}
+
+.emergency-ok {
+  color: #34d399 !important;
+  margin-top: 6px !important;
+  font-weight: 500;
+}
+
+.cold-start-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-cs-primary,
+.btn-cs-safe {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-cs-primary {
+  border: none;
+  background: #0284c7;
+  color: #fff;
+}
+
+.btn-cs-safe {
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+@media (max-width: 768px) {
+  .cold-start-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

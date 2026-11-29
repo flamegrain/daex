@@ -60,6 +60,7 @@ type ConfigGroupItem struct {
 type ConfigRouteRule struct {
 	Condition string `json:"condition"`
 	Target    string `json:"target"`
+	Disabled  bool   `json:"disabled,omitempty"`
 }
 
 func parseDaeConfigToModel(text string) DaeConfigModel {
@@ -80,7 +81,34 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 
 	for _, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			// Support per-rule disable/enable persistence inside routing {}
+			if currentSection == "routing" {
+				lower := strings.ToLower(trimmed)
+				if strings.HasPrefix(lower, "# [disabled]") || strings.HasPrefix(lower, "#[disabled]") {
+					rest := trimmed
+					if idx := strings.Index(lower, "[disabled]"); idx != -1 {
+						rest = strings.TrimSpace(trimmed[idx+len("[disabled]"):])
+					}
+					if cond, target, ok := strings.Cut(rest, "->"); ok {
+						model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
+							Condition: strings.TrimSpace(cond),
+							Target:    strings.TrimSpace(target),
+							Disabled:  true,
+						})
+					} else if strings.HasPrefix(rest, "fallback:") {
+						target := strings.TrimSpace(strings.TrimPrefix(rest, "fallback:"))
+						model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
+							Condition: "fallback",
+							Target:    target,
+							Disabled:  true,
+						})
+					}
+				}
+			}
 			continue
 		}
 
@@ -423,10 +451,14 @@ func serializeModelToDae(model DaeConfigModel) string {
 	if len(model.RoutingRules) > 0 {
 		sb.WriteString("routing {\n")
 		for _, r := range model.RoutingRules {
+			prefix := "    "
+			if r.Disabled {
+				prefix = "    # [disabled] "
+			}
 			if r.Condition == "fallback" {
-				sb.WriteString(fmt.Sprintf("    fallback: %s\n", r.Target))
+				sb.WriteString(fmt.Sprintf("%sfallback: %s\n", prefix, r.Target))
 			} else {
-				sb.WriteString(fmt.Sprintf("    %s -> %s\n", r.Condition, r.Target))
+				sb.WriteString(fmt.Sprintf("%s%s -> %s\n", prefix, r.Condition, r.Target))
 			}
 		}
 		sb.WriteString("}\n")

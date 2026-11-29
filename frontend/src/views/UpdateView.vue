@@ -67,12 +67,14 @@ interface RuleListItem {
 
 interface UpdateOverview {
   dae: DaeInfo
+  daex?: DaeInfo
   rules: Record<string, RuleItem>
   checkedAt: string
 }
 
 const loading = ref(true)
 const updatingDae = ref(false)
+const updatingDaex = ref(false)
 const uploadingDae = ref(false)
 const daeFileInput = ref<HTMLInputElement | null>(null)
 const updatingRules = ref(false)
@@ -178,6 +180,39 @@ async function triggerDaeUpdate() {
     executionLogs.value.push(t('update.log_req_failed', { error: e?.message || e }))
   } finally {
     updatingDae.value = false
+  }
+}
+
+async function triggerDaexUpdate() {
+  if (updatingDaex.value) return
+  if (!confirm('确认在线升级 daeX 控制台主程序？更新完成后服务将自动重启约 2 秒。')) return
+  updatingDaex.value = true
+  executionLogs.value = [
+    `[${new Date().toLocaleTimeString()}] 🚀 正在准备升级 daeX 控制台 (${overview.value.daex?.latestVersion || 'latest'})...`
+  ]
+  try {
+    const res = await fetch('/api/update/daex', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        downloadUrl: overview.value.daex?.downloadUrl || ''
+      })
+    })
+    const result = await res.json()
+    if (result.logs && Array.isArray(result.logs)) {
+      executionLogs.value = result.logs
+    }
+    listUpdateError.value = !result.success
+    listUpdateNotification.value = result.message || (result.success ? 'daeX 控制台更新成功，即将自动刷新页面' : 'daeX 控制台更新失败')
+    if (result.success) {
+      setTimeout(() => window.location.reload(), 3500)
+    }
+  } catch (e: any) {
+    listUpdateError.value = true
+    listUpdateNotification.value = '请求异常: ' + (e?.message || e)
+    executionLogs.value.push('请求异常: ' + (e?.message || e))
+  } finally {
+    updatingDaex.value = false
   }
 }
 
@@ -503,6 +538,61 @@ onMounted(() => {
             <pre v-if="overview.dae.changelog">{{ overview.dae.changelog }}</pre>
             <div v-else class="empty-cl">{{ t('update.dae.no_changelog') }}</div>
           </div>
+        </div>
+      </section>
+
+      <!-- Section 1.5: daeX Console Self-Update -->
+      <section v-if="overview.daex" class="update-card">
+        <div class="card-top">
+          <div class="card-title">
+            <Sparkles :size="18" class="card-icon" />
+            <h3>daeX 控制台主程序（自更新）</h3>
+          </div>
+          <div class="status-badge-group">
+            <div
+              class="status-badge"
+              :class="{
+                update: overview.daex.hasUpdate,
+                offline: !overview.daex.hasUpdate && !!overview.daex.checkError,
+                latest: !overview.daex.hasUpdate && !overview.daex.checkError
+              }"
+            >
+              <component :is="(overview.daex.hasUpdate || overview.daex.checkError) ? AlertCircle : CheckCircle2" :size="14" />
+              <span>{{ overview.daex.hasUpdate ? '发现新版本' : (overview.daex.checkError ? '离线状态' : '已是最新版本') }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-lbl">当前版本</span>
+            <span class="meta-val mono bold">{{ overview.daex.currentVersion }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-lbl">最新版本</span>
+            <span class="meta-val mono bold" :class="{ highlight: overview.daex.hasUpdate }">
+              {{ overview.daex.latestVersion }}
+            </span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-lbl">系统架构</span>
+            <span class="meta-val mono">{{ overview.daex.arch }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-lbl">发布时间</span>
+            <span class="meta-val">{{ overview.daex.publishedAt || '-' }}</span>
+          </div>
+        </div>
+
+        <div class="card-action-bar">
+          <button
+            class="btn-upgrade"
+            :disabled="updatingDaex"
+            @click="triggerDaexUpdate"
+          >
+            <DownloadCloud :size="14" :class="{ spin: updatingDaex }" />
+            <span>{{ updatingDaex ? '正在下载并重启 daeX...' : '一键自更新 daeX 控制台' }}</span>
+          </button>
         </div>
       </section>
 

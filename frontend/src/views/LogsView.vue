@@ -40,6 +40,77 @@ interface LogBackupItem {
   modTime: string
 }
 
+interface ConnectionAuditEvent {
+  timestamp: string
+  srcIp?: string
+  destination?: string
+  domain?: string
+  network?: string
+  outbound: string
+  dialer?: string
+  status?: string
+  raw: string
+}
+
+const activeViewTab = ref<'logs' | 'connections'>('logs')
+const connEvents = ref<ConnectionAuditEvent[]>([])
+const connLoading = ref(false)
+const connSearch = ref('')
+const quickRuleMsg = ref('')
+const quickRuleBusy = ref('')
+
+const filteredConnections = computed(() => {
+  const q = connSearch.value.trim().toLowerCase()
+  if (!q) return connEvents.value
+  return connEvents.value.filter(c =>
+    (c.domain || '').toLowerCase().includes(q) ||
+    (c.destination || '').toLowerCase().includes(q) ||
+    (c.srcIp || '').toLowerCase().includes(q) ||
+    (c.outbound || '').toLowerCase().includes(q) ||
+    (c.raw || '').toLowerCase().includes(q)
+  )
+})
+
+async function fetchConnectionsAudit() {
+  connLoading.value = true
+  try {
+    const res = await fetch('/api/connections/recent?limit=150')
+    if (res.ok) {
+      const data = await res.json()
+      connEvents.value = data.connections || data.events || []
+    }
+  } catch (e) {
+    console.error('Fetch connections audit error:', e)
+  } finally {
+    connLoading.value = false
+  }
+}
+
+async function addQuickRule(target: string, action: 'direct' | 'proxy' | 'block') {
+  const host = target.split(':')[0].trim()
+  if (!host) return
+  quickRuleBusy.value = `${host}-${action}`
+  quickRuleMsg.value = ''
+  try {
+    const res = await fetch('/api/connections/quick-rule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain: host, target: action })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      quickRuleMsg.value = data.message || `已添加分流规则: ${host} -> ${action}`
+      setTimeout(() => { quickRuleMsg.value = '' }, 6000)
+    } else {
+      alert(data.error || '添加快捷规则失败')
+    }
+  } catch (e: any) {
+    alert('请求失败: ' + (e?.message || e))
+  } finally {
+    quickRuleBusy.value = ''
+  }
+}
+
 const logs = ref<LogEntry[]>([])
 const loading = ref(false)
 const autoRefresh = ref(true)
@@ -429,8 +500,103 @@ onUnmounted(() => {
       </div>
     </header>
 
+    <!-- View Sub-Tabs: Logs vs Live Connections Audit -->
+    <div class="logs-subtabs">
+      <button
+        class="subtab-btn"
+        :class="{ active: activeViewTab === 'logs' }"
+        @click="activeViewTab = 'logs'"
+      >
+        <Terminal :size="14" />
+        <span>实时运行日志</span>
+      </button>
+      <button
+        class="subtab-btn"
+        :class="{ active: activeViewTab === 'connections' }"
+        @click="activeViewTab = 'connections'; fetchConnectionsAudit()"
+      >
+        <Search :size="14" />
+        <span>实时连接审计与快捷分流</span>
+        <span v-if="connEvents.length > 0" class="subtab-count">{{ connEvents.length }}</span>
+      </button>
+    </div>
+
+    <!-- Connections Audit Tab -->
+    <section v-if="activeViewTab === 'connections'" class="connections-audit-panel">
+      <div class="audit-toolbar">
+        <div class="search-box" style="flex: 1; max-width: 420px;">
+          <Search :size="14" class="search-icon text-muted" />
+          <input
+            v-model="connSearch"
+            type="text"
+            placeholder="按目标域名、IP、来源设备或出站策略过滤..."
+            class="search-input"
+          />
+        </div>
+        <button class="btn btn-secondary btn-sm" :disabled="connLoading" @click="fetchConnectionsAudit">
+          <RefreshCw :size="13" :class="{ spin: connLoading }" />
+          <span>刷新连接审计</span>
+        </button>
+      </div>
+
+      <div v-if="quickRuleMsg" class="audit-toast">
+        <CheckCircle2 :size="15" />
+        <span>{{ quickRuleMsg }}</span>
+      </div>
+
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th style="width: 110px;">时间</th>
+              <th style="width: 130px;">来源 IP</th>
+              <th>目标域名 / 地址</th>
+              <th style="width: 80px;">协议</th>
+              <th style="width: 110px;">命中出站</th>
+              <th style="width: 210px; text-align: right;">一键加入分流规则</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(ev, idx) in filteredConnections" :key="idx">
+              <td class="mono text-muted">{{ ev.timestamp || '-' }}</td>
+              <td class="mono">{{ ev.srcIp || '-' }}</td>
+              <td class="mono audit-target" :title="ev.raw">{{ ev.domain || ev.destination || '-' }}</td>
+              <td class="mono">{{ ev.network || ev.status || '-' }}</td>
+              <td>
+                <span class="audit-out-badge" :class="ev.outbound || ev.status">{{ ev.outbound || ev.dialer || ev.status || 'unknown' }}</span>
+              </td>
+              <td style="text-align: right;">
+                <div class="quick-rule-btns">
+                  <button
+                    class="qr-btn direct"
+                    :disabled="!!quickRuleBusy"
+                    @click="addQuickRule(ev.domain || ev.destination || '', 'direct')"
+                  >加直连</button>
+                  <button
+                    class="qr-btn proxy"
+                    :disabled="!!quickRuleBusy"
+                    @click="addQuickRule(ev.domain || ev.destination || '', 'proxy')"
+                  >加代理</button>
+                  <button
+                    class="qr-btn block"
+                    :disabled="!!quickRuleBusy"
+                    @click="addQuickRule(ev.domain || ev.destination || '', 'block')"
+                  >加阻断</button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="filteredConnections.length === 0">
+              <td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">
+                {{ connLoading ? '正在从 journalctl 解析 dae 连接审计记录...' : '暂无近期连接审计记录（确保 dae.service 的 log_level 为 info 或 debug）' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Filter Control Bar -->
-    <div class="logs-filter-bar">
+    <div v-if="activeViewTab === 'logs'" class="logs-filter-bar">
       <!-- Search Input -->
       <div class="search-box">
         <Search :size="14" class="search-icon text-muted" />
@@ -515,7 +681,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Main Terminal Stream Viewer -->
-    <main class="console-wrapper">
+    <main v-if="activeViewTab === 'logs'" class="console-wrapper">
       <div ref="consoleRef" class="console-body mono">
         <div v-if="filteredLogs.length === 0" class="console-empty">
           <Terminal :size="36" class="empty-icon" />
@@ -1403,5 +1569,142 @@ onUnmounted(() => {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+.logs-subtabs {
+  display: flex;
+  gap: 8px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card, #0f172a);
+}
+
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.subtab-btn.active {
+  color: #38bdf8;
+  border-bottom-color: #38bdf8;
+}
+
+.subtab-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.connections-audit-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  overflow: hidden;
+  gap: 12px;
+}
+
+.audit-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.audit-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+  font-size: 13px;
+}
+
+.audit-table-wrap {
+  flex: 1;
+  overflow: auto;
+  border: 1px solid var(--border-color, #1e293b);
+  border-radius: 10px;
+  background: var(--bg-card, #0f172a);
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color, #1e293b);
+  text-align: left;
+}
+
+.audit-target {
+  color: var(--text-main, #f8fafc);
+  font-weight: 500;
+}
+
+.audit-out-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+
+.audit-out-badge.direct,
+.audit-out-badge.must_direct {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+.audit-out-badge.block {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.quick-rule-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.qr-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, #334155);
+  background: transparent;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.qr-btn.direct {
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.qr-btn.proxy {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.qr-btn.block {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
 }
 </style>

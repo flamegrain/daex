@@ -168,6 +168,7 @@ onBeforeUnmount(() => {
 })
 
 const configContent = ref('')
+const originalConfigContent = ref('')
 const configPath = ref('')
 const lastModTime = ref('')
 const isDirty = ref(false)
@@ -209,7 +210,51 @@ const validationStatus = ref<{
 
 const autoBackup = ref(true)
 const reloadAfterSave = ref(false)
+const safeApply = ref(true)
+const showDiffModal = ref(false)
 const showBackupModal = ref(false)
+
+interface DiffLine {
+  type: 'same' | 'add' | 'del'
+  text: string
+  oldNum?: number
+  newNum?: number
+}
+
+const configDiffLines = computed<DiffLine[]>(() => {
+  const oldLines = (originalConfigContent.value || '').split('\n')
+  const newLines = (configContent.value || '').split('\n')
+  const res: DiffLine[] = []
+  const maxLen = Math.max(oldLines.length, newLines.length)
+  for (let i = 0; i < maxLen; i++) {
+    const o = oldLines[i]
+    const n = newLines[i]
+    if (o === n) {
+      if (o !== undefined) {
+        res.push({ type: 'same', text: o, oldNum: i + 1, newNum: i + 1 })
+      }
+    } else {
+      if (o !== undefined) {
+        res.push({ type: 'del', text: o, oldNum: i + 1 })
+      }
+      if (n !== undefined) {
+        res.push({ type: 'add', text: n, newNum: i + 1 })
+      }
+    }
+  }
+  return res
+})
+
+const diffChangedCount = computed(() =>
+  configDiffLines.value.filter(l => l.type !== 'same').length
+)
+
+async function openSaveDiffPreview() {
+  if (currentMode.value === 'form') {
+    await syncModelToCode()
+  }
+  showDiffModal.value = true
+}
 const backups = ref<BackupItem[]>([])
 const newBackupLabel = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -908,6 +953,7 @@ async function loadConfig(profileName?: string) {
       configPath.value = data.path
       lastModTime.value = data.modTime
       configContent.value = data.content
+      originalConfigContent.value = data.content || ''
       setEditorText(data.content)
       const prof = configProfiles.value.find(p => p.name === target)
       if (prof && prof.isValid === false && prof.errorMsg) {
@@ -1439,6 +1485,7 @@ async function saveConfig() {
   }
 
   saving.value = true
+  showDiffModal.value = false
   try {
     const res = await fetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
       method: 'POST',
@@ -1447,14 +1494,20 @@ async function saveConfig() {
         name: currentSelectedConfig.value,
         content: configContent.value,
         autoBackup: autoBackup.value,
-        reloadConfig: reloadAfterSave.value
+        reloadConfig: reloadAfterSave.value,
+        safeApply: reloadAfterSave.value && safeApply.value
       })
     })
     const data = await res.json()
     if (res.ok) {
       isDirty.value = false
+      originalConfigContent.value = configContent.value
       activeSyntaxError.value = null
-      alert(t('config.save_success', { name: currentSelectedConfig.value }) + (data.reloaded ? t('config.reloaded_notice') : ''))
+      if (data.rollback?.active) {
+        window.dispatchEvent(new Event('daex-rollback-started'))
+      } else {
+        alert(t('config.save_success', { name: currentSelectedConfig.value }) + (data.reloaded ? t('config.reloaded_notice') : ''))
+      }
       loadConfig(currentSelectedConfig.value)
     } else {
       if (data.details) {
@@ -2274,6 +2327,17 @@ onMounted(async () => {
             <input type="checkbox" v-model="reloadAfterSave" />
             <span>{{ t('config.reload_switch') }}</span>
           </label>
+
+          <label v-if="reloadAfterSave" class="checkbox-label" title="开启后重载将启动 30 秒防失联倒计时，未确认则自动回滚旧配置">
+            <input type="checkbox" v-model="safeApply" />
+            <span>30s 防失联回滚</span>
+          </label>
+
+          <!-- Diff Preview & Save Button -->
+          <button class="btn btn-secondary" :disabled="saving" @click="openSaveDiffPreview" title="保存前预览变更对比 (Diff)">
+            <Eye class="icon" :size="15" />
+            <span>变更对比</span>
+          </button>
 
           <!-- Save Button -->
           <button class="btn btn-primary" :disabled="saving" @click="saveConfig">
@@ -4224,6 +4288,41 @@ onMounted(async () => {
           <button class="btn btn-primary" @click="showSyntaxErrorModal = false; openEditProfile(currentErrorProfile.name, undefined, true)">
             <Code :size="14" />
             <span>源码定位修复</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Config Diff Preview Modal -->
+    <div v-if="showDiffModal" class="modal-backdrop" @click.self="showDiffModal = false">
+      <div class="modal-content diff-modal">
+        <div class="modal-header">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <Eye :size="18" class="text-sky" />
+            <h3>保存前配置变更对比 (Diff) · {{ currentSelectedConfig }}</h3>
+          </div>
+          <button class="btn-icon" @click="showDiffModal = false"><X :size="16" /></button>
+        </div>
+        <div class="diff-summary-bar">
+          <span v-if="diffChangedCount === 0">当前配置与上次加载内容完全一致（无变更行）。</span>
+          <span v-else>检测到 <strong>{{ diffChangedCount }}</strong> 处行变更（绿色为新增，红色为删除）。</span>
+        </div>
+        <div class="diff-body mono">
+          <div
+            v-for="(line, idx) in configDiffLines"
+            :key="idx"
+            class="diff-line"
+            :class="'diff-' + line.type"
+          >
+            <span class="diff-gutter">{{ line.type === 'add' ? '+' : (line.type === 'del' ? '-' : ' ') }}</span>
+            <span class="diff-text">{{ line.text || ' ' }}</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="showDiffModal = false">取消</button>
+          <button class="btn btn-primary" :disabled="saving" @click="saveConfig">
+            <Save :size="14" />
+            <span>{{ reloadAfterSave && safeApply ? '确认保存并启动 30s 防失联重载' : '确认保存配置' }}</span>
           </button>
         </div>
       </div>
@@ -8010,4 +8109,55 @@ onMounted(async () => {
   color: #64748b;
 }
 
+.diff-modal {
+  width: 90%;
+  max-width: 820px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.diff-summary-bar {
+  padding: 10px 18px;
+  font-size: 13px;
+  color: var(--text-muted, #94a3b8);
+  border-bottom: 1px solid var(--border-color, #1e293b);
+}
+
+.diff-body {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  background: var(--bg-main, #090d16);
+}
+
+.diff-line {
+  display: flex;
+  padding: 0 14px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.diff-line.diff-add {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.diff-line.diff-del {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+.diff-line.diff-same {
+  color: var(--text-muted, #94a3b8);
+}
+
+.diff-gutter {
+  width: 20px;
+  flex-shrink: 0;
+  user-select: none;
+  font-weight: 700;
+}
 </style>

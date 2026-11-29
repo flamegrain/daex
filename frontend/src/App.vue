@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, onMounted } from 'vue'
+import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import {
   Home,
   FileText,
@@ -11,7 +11,14 @@ import {
   RefreshCw,
   ArrowUpCircle,
   GitFork,
-  Wand2
+  Wand2,
+  LogOut,
+  Lock,
+  ShieldAlert,
+  Menu,
+  X,
+  RotateCcw,
+  CheckCircle2
 } from 'lucide-vue-next'
 import QuickSetupView from './views/QuickSetupView.vue'
 import ConfigView from './views/ConfigView.vue'
@@ -47,6 +54,34 @@ if (typeof window !== 'undefined') {
 const daeStatus = ref<Record<string, any> | null>(null)
 const backendHealth = ref<Record<string, any> | null>(null)
 const loadingStatus = ref(false)
+const mobileMenuOpen = ref(false)
+
+// Auth state
+const authChecked = ref(false)
+const authenticated = ref(false)
+const authUsername = ref('admin')
+const isDefaultPassword = ref(false)
+const loginUsername = ref('admin')
+const loginPassword = ref('')
+const loginError = ref('')
+const loggingIn = ref(false)
+
+// Global Safe Apply 30s Rollback state
+interface RollbackStatus {
+  active: boolean
+  rollbackId?: string
+  remainingSec?: number
+  backupFile?: string
+}
+const rollbackStatus = ref<RollbackStatus>({ active: false })
+const rollbackActionBusy = ref(false)
+let statusTimer: any = null
+let rollbackTimer: any = null
+
+function selectTab(tab: Tab) {
+  activeTab.value = tab
+  mobileMenuOpen.value = false
+}
 
 const isMock = computed(() => {
   if (daeStatus.value?.isMock !== undefined) {
@@ -56,13 +91,125 @@ const isMock = computed(() => {
   return cfg.toLowerCase().includes('mock')
 })
 
+async function checkAuth() {
+  try {
+    const res = await fetch('/api/auth/me')
+    if (res.ok) {
+      const data = await res.json()
+      authenticated.value = Boolean(data.authenticated)
+      authUsername.value = data.username || 'admin'
+      isDefaultPassword.value = Boolean(data.isDefaultPassword)
+      if (authenticated.value) {
+        refreshDaeStatus()
+        pollRollbackStatus()
+      }
+    }
+  } catch (e) {
+    console.error('Auth check failed:', e)
+  } finally {
+    authChecked.value = true
+  }
+}
+
+async function handleLogin() {
+  loginError.value = ''
+  if (!loginUsername.value.trim() || !loginPassword.value) {
+    loginError.value = '请输入用户名和密码'
+    return
+  }
+  loggingIn.value = true
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: loginUsername.value.trim(),
+        password: loginPassword.value
+      })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      authenticated.value = true
+      authUsername.value = data.username || loginUsername.value.trim()
+      isDefaultPassword.value = Boolean(data.isDefaultPassword)
+      loginPassword.value = ''
+      refreshDaeStatus()
+      pollRollbackStatus()
+    } else {
+      loginError.value = data.error || '登录失败'
+    }
+  } catch (e: any) {
+    loginError.value = '网络请求失败: ' + (e?.message || e)
+  } finally {
+    loggingIn.value = false
+  }
+}
+
+async function handleLogout() {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' })
+  } catch (_) {
+    // ignore
+  }
+  authenticated.value = false
+  loginPassword.value = ''
+}
+
+async function pollRollbackStatus() {
+  if (!authenticated.value) return
+  try {
+    const res = await fetch('/api/config/rollback-status')
+    if (res.ok) {
+      const data = await res.json()
+      rollbackStatus.value = {
+        active: Boolean(data.pending || data.active),
+        rollbackId: data.rollbackId,
+        remainingSec: data.remainingSeconds ?? data.remainingSec ?? 0,
+        backupFile: data.backupFile
+      }
+    }
+  } catch (_) {
+    // ignore transient network glitches while reloading
+  }
+}
+
+async function confirmSafeApply() {
+  rollbackActionBusy.value = true
+  try {
+    const res = await fetch('/api/config/confirm-apply', { method: 'POST' })
+    if (res.ok) {
+      rollbackStatus.value = { active: false }
+    }
+  } finally {
+    rollbackActionBusy.value = false
+  }
+}
+
+async function cancelSafeApply() {
+  rollbackActionBusy.value = true
+  try {
+    const res = await fetch('/api/config/cancel-apply', { method: 'POST' })
+    if (res.ok) {
+      rollbackStatus.value = { active: false }
+      refreshDaeStatus()
+    }
+  } finally {
+    rollbackActionBusy.value = false
+  }
+}
+
 async function refreshDaeStatus() {
+  if (!authenticated.value) return
   loadingStatus.value = true
   try {
     const [statusRes, healthRes] = await Promise.all([
       fetch('/api/dae/status'),
       fetch('/api/health')
     ])
+    if (statusRes.status === 401) {
+      authenticated.value = false
+      return
+    }
     if (statusRes.ok) daeStatus.value = await statusRes.json()
     if (healthRes.ok) backendHealth.value = await healthRes.json()
   } catch (e) {
@@ -72,17 +219,111 @@ async function refreshDaeStatus() {
   }
 }
 
+function onRollbackStartedEvent() {
+  pollRollbackStatus()
+}
+
 onMounted(() => {
   applyTheme(theme.value)
-  refreshDaeStatus()
-  setInterval(refreshDaeStatus, 15000)
+  checkAuth()
+  window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
+  statusTimer = setInterval(refreshDaeStatus, 15000)
+  rollbackTimer = setInterval(() => {
+    if (rollbackStatus.value.active) {
+      pollRollbackStatus()
+    }
+  }, 1000)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
+  if (statusTimer) clearInterval(statusTimer)
+  if (rollbackTimer) clearInterval(rollbackTimer)
 })
 </script>
 
 <template>
-  <div class="app-layout" :data-theme="theme">
+  <!-- Auth Gate: Login Screen -->
+  <div v-if="authChecked && !authenticated" class="login-screen" :data-theme="theme">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo lg">
+          <img src="/logo.png" alt="daeX" class="brand-logo-img" />
+        </div>
+        <div>
+          <h1>daeX</h1>
+          <p>eBPF 透明代理控制台 · 管理员登录</p>
+        </div>
+      </div>
+
+      <form class="login-form" @submit.prevent="handleLogin">
+        <div class="login-field">
+          <label>用户名</label>
+          <input
+            v-model="loginUsername"
+            type="text"
+            placeholder="admin"
+            autocomplete="username"
+            autofocus
+          />
+        </div>
+
+        <div class="login-field">
+          <label>登录密码</label>
+          <input
+            v-model="loginPassword"
+            type="password"
+            placeholder="默认密码: admin123"
+            autocomplete="current-password"
+          />
+        </div>
+
+        <div v-if="loginError" class="login-error">
+          <ShieldAlert :size="15" />
+          <span>{{ loginError }}</span>
+        </div>
+
+        <button type="submit" class="login-submit" :disabled="loggingIn">
+          <Lock :size="15" />
+          <span>{{ loggingIn ? '正在验证...' : '登录控制台' }}</span>
+        </button>
+      </form>
+
+      <div class="login-hint">
+        首次安装默认账号 <code>admin</code> / <code>admin123</code>，登录后请在「系统设置」中及时修改密码。
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Layout -->
+  <div v-else-if="authChecked && authenticated" class="app-layout" :data-theme="theme">
+    <!-- Mobile Top Header (< 768px) -->
+    <div class="mobile-topbar">
+      <button class="mobile-menu-btn" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Toggle menu">
+        <X v-if="mobileMenuOpen" :size="20" />
+        <Menu v-else :size="20" />
+      </button>
+      <div class="mobile-brand">
+        <img src="/logo.png" alt="daeX" class="mobile-brand-img" />
+        <span>daeX</span>
+      </div>
+      <span
+        class="status-pill"
+        :class="{
+          active: daeStatus?.ActiveState === 'active',
+          inactive: daeStatus?.ActiveState !== 'active'
+        }"
+      >
+        <CircleDot class="dot" :size="9" />
+        {{ daeStatus?.ActiveState || 'unknown' }}
+      </span>
+    </div>
+
+    <!-- Mobile Backdrop -->
+    <div v-if="mobileMenuOpen" class="mobile-backdrop" @click="mobileMenuOpen = false"></div>
+
     <!-- Left Sidebar -->
-    <aside class="sidebar">
+    <aside class="sidebar" :class="{ open: mobileMenuOpen }">
       <!-- App Brand -->
       <div class="brand">
         <div class="brand-logo">
@@ -100,7 +341,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'home' }"
-          @click="activeTab = 'home'"
+          @click="selectTab('home')"
         >
           <Home class="nav-icon" :size="18" />
           <span>{{ t('nav.home') }}</span>
@@ -109,7 +350,7 @@ onMounted(() => {
         <button
           class="nav-item nav-item-quick"
           :class="{ active: activeTab === 'quick-setup' }"
-          @click="activeTab = 'quick-setup'"
+          @click="selectTab('quick-setup')"
         >
           <Wand2 class="nav-icon text-amber" :size="18" />
           <span>{{ t('nav.quick_setup') }}</span>
@@ -120,7 +361,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'config' }"
-          @click="activeTab = 'config'"
+          @click="selectTab('config')"
         >
           <FileText class="nav-icon" :size="18" />
           <span>{{ t('nav.config') }}</span>
@@ -130,7 +371,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'routing' }"
-          @click="activeTab = 'routing'"
+          @click="selectTab('routing')"
         >
           <GitFork class="nav-icon" :size="18" />
           <span>{{ t('nav.routing') }}</span>
@@ -139,7 +380,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'nodes' }"
-          @click="activeTab = 'nodes'"
+          @click="selectTab('nodes')"
         >
           <Server class="nav-icon" :size="18" />
           <span>{{ t('nav.nodes') }}</span>
@@ -148,7 +389,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'logs' }"
-          @click="activeTab = 'logs'"
+          @click="selectTab('logs')"
         >
           <Terminal class="nav-icon" :size="18" />
           <span>{{ t('nav.logs') }}</span>
@@ -158,7 +399,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'service' }"
-          @click="activeTab = 'service'"
+          @click="selectTab('service')"
         >
           <Activity class="nav-icon" :size="18" />
           <span>{{ t('nav.service') }}</span>
@@ -167,7 +408,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'update' }"
-          @click="activeTab = 'update'"
+          @click="selectTab('update')"
         >
           <ArrowUpCircle class="nav-icon" :size="18" />
           <span>{{ t('nav.update') }}</span>
@@ -176,7 +417,7 @@ onMounted(() => {
         <button
           class="nav-item"
           :class="{ active: activeTab === 'settings' }"
-          @click="activeTab = 'settings'"
+          @click="selectTab('settings')"
         >
           <Settings class="nav-icon" :size="18" />
           <span>{{ t('nav.settings') }}</span>
@@ -213,32 +454,87 @@ onMounted(() => {
             </div>
           </div>
 
-          <button
-            class="refresh-btn"
-            :disabled="loadingStatus"
-            @click="refreshDaeStatus"
-            :title="t('status.refresh')"
-          >
-            <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />
-            <span>{{ loadingStatus ? t('status.refreshing') : t('status.refresh') }}</span>
-          </button>
+          <div class="footer-btn-row">
+            <button
+              class="refresh-btn"
+              :disabled="loadingStatus"
+              @click="refreshDaeStatus"
+              :title="t('status.refresh')"
+            >
+              <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />
+              <span>{{ loadingStatus ? t('status.refreshing') : t('status.refresh') }}</span>
+            </button>
+            <button
+              class="logout-btn"
+              @click="handleLogout"
+              :title="`退出登录 (${authUsername})`"
+            >
+              <LogOut :size="12" />
+            </button>
+          </div>
         </div>
       </div>
     </aside>
 
     <!-- Right Workspace Area -->
     <main class="workspace">
-      <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => activeTab = tab as Tab" />
-      <QuickSetupView v-else-if="activeTab === 'quick-setup'" @navigate-tab="(tab: string) => activeTab = tab as Tab" />
+      <!-- Default Password Warning Bar -->
+      <div v-if="isDefaultPassword" class="default-pwd-banner">
+        <div class="banner-left">
+          <ShieldAlert :size="15" />
+          <span>安全提醒：当前仍在使用默认密码 <code>admin123</code>，建议立即修改管理员密码以保障网关安全。</span>
+        </div>
+        <button class="banner-link-btn" @click="selectTab('settings')">前往修改密码</button>
+      </div>
+
+      <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
+      <QuickSetupView v-else-if="activeTab === 'quick-setup'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
       <ConfigView v-else-if="activeTab === 'config'" />
       <RoutingView v-else-if="activeTab === 'routing'" />
-      <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => activeTab = tab as Tab" />
+      <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
 
       <LogsView v-else-if="activeTab === 'logs'" />
       <ServiceView v-else-if="activeTab === 'service'" />
       <UpdateView v-else-if="activeTab === 'update'" />
       <SettingsView v-else-if="activeTab === 'settings'" />
     </main>
+
+    <!-- Global Safe Apply 30s Rollback Countdown Modal -->
+    <div v-if="rollbackStatus.active" class="rollback-modal-backdrop">
+      <div class="rollback-modal">
+        <div class="rollback-header">
+          <ShieldAlert :size="24" class="text-amber" />
+          <div>
+            <h3>安全应用倒计时 · 防失联保护</h3>
+            <p>新配置已重载生效。若未在倒计时结束前确认，系统将自动回滚至变更前的备份配置。</p>
+          </div>
+        </div>
+
+        <div class="rollback-countdown">
+          <span class="countdown-num">{{ rollbackStatus.remainingSec ?? 0 }}</span>
+          <span class="countdown-unit">秒后自动回滚</span>
+        </div>
+
+        <div class="rollback-actions">
+          <button
+            class="btn-rb-cancel"
+            :disabled="rollbackActionBusy"
+            @click="cancelSafeApply"
+          >
+            <RotateCcw :size="15" />
+            <span>立即回滚旧配置</span>
+          </button>
+          <button
+            class="btn-rb-confirm"
+            :disabled="rollbackActionBusy"
+            @click="confirmSafeApply"
+          >
+            <CheckCircle2 :size="15" />
+            <span>确认网络正常，保留新配置</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -858,5 +1154,371 @@ html, body {
   background-color: #0284c7 !important;
   border-color: #0284c7 !important;
   color: #ffffff !important;
+}
+
+/* ================= Login Gate ================= */
+.login-screen {
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.brand-logo.lg {
+  width: 48px;
+  height: 48px;
+}
+
+.login-brand h1 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--text-main);
+}
+
+.login-brand p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.login-field input {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 14px;
+  outline: none;
+}
+
+.login-field input:focus {
+  border-color: #38bdf8;
+}
+
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #f87171;
+  font-size: 13px;
+}
+
+.login-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-hint {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.login-hint code {
+  background: var(--bg-input);
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #38bdf8;
+}
+
+/* ================= Sidebar Footer Row & Default Password Banner ================= */
+.footer-btn-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.footer-btn-row .refresh-btn {
+  flex: 1;
+  margin-top: 0;
+}
+
+.logout-btn {
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.logout-btn:hover {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.default-pwd-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 18px;
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.default-pwd-banner .banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.default-pwd-banner code {
+  background: rgba(0, 0, 0, 0.25);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.banner-link-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ================= Global Safe Apply 30s Rollback Modal ================= */
+.rollback-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.rollback-modal {
+  width: 100%;
+  max-width: 460px;
+  background: var(--bg-card);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.rollback-header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.rollback-header h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  color: var(--text-main);
+}
+
+.rollback-header p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.rollback-countdown {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin: 22px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.countdown-num {
+  font-size: 42px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f59e0b;
+}
+
+.countdown-unit {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.rollback-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.btn-rb-cancel,
+.btn-rb-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-rb-cancel {
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+}
+
+.btn-rb-confirm {
+  border: none;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+}
+
+/* ================= Mobile Responsive Drawer (< 768px) ================= */
+.mobile-topbar {
+  display: none;
+}
+
+.mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .app-layout {
+    flex-direction: column;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bg-sidebar);
+    border-bottom: 1px solid var(--border-color);
+    z-index: 40;
+    flex-shrink: 0;
+  }
+
+  .mobile-menu-btn {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+    color: var(--text-main);
+    border-radius: 8px;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--text-main);
+  }
+
+  .mobile-brand-img {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 45;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 50;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .default-pwd-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

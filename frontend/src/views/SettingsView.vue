@@ -27,6 +27,7 @@ import { theme, lang, applyTheme, setLang, t, type ThemeMode, type LangType } fr
 interface WebUIUserInfo {
   username: string
   role: string
+  lanOnly?: boolean
   updatedAt: string
 }
 
@@ -37,6 +38,8 @@ interface AutoBackupSettings {
   dayOfWeek: number
   dayOfMonth: number
   keepCount: number
+  lastRunAt?: string
+  lastStatus?: string
   updatedAt?: string
 }
 
@@ -55,6 +58,9 @@ const userInfo = ref<WebUIUserInfo>({
 
 const loadingUser = ref(false)
 const savingUser = ref(false)
+const savingSecurity = ref(false)
+const lanOnly = ref(false)
+const securityMessage = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 const userMessage = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 
 // User Form fields
@@ -91,6 +97,7 @@ async function fetchUserInfo() {
       const data = await res.json()
       userInfo.value = data
       editUsername.value = data.username
+      lanOnly.value = Boolean(data.lanOnly)
     }
   } catch (e) {
     console.error('Failed to fetch user info:', e)
@@ -142,6 +149,30 @@ async function handleSaveUser() {
     userMessage.value = { type: 'error', text: t('settings.network_req_fail', { error: e.message }) }
   } finally {
     savingUser.value = false
+  }
+}
+
+async function handleToggleLanOnly() {
+  savingSecurity.value = true
+  securityMessage.value = null
+  try {
+    const res = await fetch('/api/settings/security', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lanOnly: lanOnly.value })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      securityMessage.value = { type: 'success', text: data.message || '访问安全策略已更新' }
+    } else {
+      lanOnly.value = !lanOnly.value
+      securityMessage.value = { type: 'error', text: data.error || '更新失败' }
+    }
+  } catch (e: any) {
+    lanOnly.value = !lanOnly.value
+    securityMessage.value = { type: 'error', text: '网络请求失败: ' + e.message }
+  } finally {
+    savingSecurity.value = false
   }
 }
 
@@ -450,6 +481,23 @@ onMounted(() => {
               <span>{{ savingUser ? t('settings.saving_user') : t('settings.save_user_btn') }}</span>
             </button>
           </div>
+
+          <!-- LAN-Only Security Toggle -->
+          <div class="backup-switch-row" style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+            <div class="switch-info">
+              <span class="switch-title">仅允许局域网私网访问 (LAN-Only)</span>
+              <span class="switch-desc">开启后仅放行 RFC1918 私网 IP（10.x / 172.16-31.x / 192.168.x）与本机回环访问 API，防止控制台暴露在公网被未授权访问。</span>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" v-model="lanOnly" :disabled="savingSecurity" @change="handleToggleLanOnly" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div v-if="securityMessage" class="feedback-msg" :class="securityMessage.type" style="margin-top: 10px;">
+            <CheckCircle2 v-if="securityMessage.type === 'success'" :size="15" />
+            <AlertCircle v-else :size="15" />
+            <span>{{ securityMessage.text }}</span>
+          </div>
         </div>
       </section>
 
@@ -526,6 +574,10 @@ onMounted(() => {
           </div>
 
           <!-- Status Message -->
+          <div v-if="autoBackup.lastRunAt" class="feedback-msg success" style="margin-bottom: 10px;">
+            <Clock :size="15" />
+            <span>最近自动备份执行：{{ autoBackup.lastRunAt }}（{{ autoBackup.lastStatus || '已执行' }}）</span>
+          </div>
           <div
             v-if="backupSettingsMsg"
             class="feedback-msg"

@@ -108,6 +108,20 @@ type ViewTab = 'rules' | 'templates' | 'guide'
 const activeTab = ref<ViewTab>('rules')
 const showConflictDetails = ref(true)
 const highlightedRuleIndex = ref<number | null>(null)
+const ruleSearchQuery = ref('')
+
+function matchesRuleSearch(rule: ConfigRouteRule): boolean {
+  const q = ruleSearchQuery.value.trim().toLowerCase()
+  if (!q) return true
+  return (rule.condition || '').toLowerCase().includes(q) || (rule.target || '').toLowerCase().includes(q)
+}
+
+async function toggleRuleDisabled(idx: number) {
+  const rule = configModel.value.routingRules[idx]
+  if (!rule) return
+  rule.disabled = !rule.disabled
+  await syncModelToBackend()
+}
 
 // 4. In-place Wide Editor State (No Modal!)
 const isEditorOpen = ref(false)
@@ -1058,7 +1072,17 @@ onMounted(async () => {
               <span class="rules-count-pill">{{ t('routing.table_rules_count', { count: configModel.routingRules.length }) }}</span>
             </div>
 
-            <div class="table-right-tools">
+            <div class="table-right-tools" style="display: flex; align-items: center; gap: 12px;">
+              <div class="search-input-wrap" style="min-width: 220px;">
+                <Search :size="13" class="search-icon text-muted" />
+                <input
+                  v-model="ruleSearchQuery"
+                  type="text"
+                  placeholder="搜索规则条件或出站目标..."
+                  class="search-input"
+                  style="padding: 5px 10px 5px 28px; font-size: 12px;"
+                />
+              </div>
               <span class="text-muted table-tip">
                 <Info :size="13" /> {{ t('routing.table_tip_priority') }}
               </span>
@@ -1089,6 +1113,7 @@ onMounted(async () => {
               <tbody>
                 <tr
                   v-for="(rule, idx) in configModel.routingRules"
+                  v-show="matchesRuleSearch(rule)"
                   :key="idx"
                   :id="`routing-table-row-${idx}`"
                   :draggable="isRuleDraggable(rule, idx)"
@@ -1102,8 +1127,9 @@ onMounted(async () => {
                     'row-drag-over': dragOverTargetIndex === idx,
                     'row-pinned-fixed': idx === 0 && isPrivateBypassRule(rule),
                     'row-fallback-fixed': rule.condition === 'fallback',
-                    'row-error': routingHealthReport.ruleStatusMap[idx]?.severity === 'error',
-                    'row-warning': routingHealthReport.ruleStatusMap[idx]?.severity === 'warning'
+                    'row-disabled': !!rule.disabled,
+                    'row-error': !rule.disabled && routingHealthReport.ruleStatusMap[idx]?.severity === 'error',
+                    'row-warning': !rule.disabled && routingHealthReport.ruleStatusMap[idx]?.severity === 'warning'
                   }"
                 >
                   <td class="drag-grip-col">
@@ -1165,6 +1191,15 @@ onMounted(async () => {
                     </span>
                   </td>
                   <td class="actions-col">
+                    <button
+                      v-if="!(idx === 0 && isPrivateBypassRule(rule)) && rule.condition !== 'fallback'"
+                      class="btn-icon"
+                      :class="{ 'rule-off-btn': rule.disabled, 'rule-on-btn': !rule.disabled }"
+                      @click="toggleRuleDisabled(idx)"
+                      :title="rule.disabled ? '当前已停用，点击重新启用' : '点击临时停用此规则（注释保留，不删除）'"
+                    >
+                      <span style="font-size: 11px; font-weight: 700;">{{ rule.disabled ? '停用' : '启用' }}</span>
+                    </button>
                     <button
                       class="btn-icon"
                       @click="duplicateRule(idx)"
@@ -2821,5 +2856,23 @@ onMounted(async () => {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+.row-disabled {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.rule-on-btn {
+  color: #34d399 !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  padding: 2px 7px !important;
+  width: auto !important;
+}
+
+.rule-off-btn {
+  color: #f59e0b !important;
+  border-color: rgba(245, 158, 11, 0.35) !important;
+  padding: 2px 7px !important;
+  width: auto !important;
 }
 </style>

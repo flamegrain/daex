@@ -448,8 +448,14 @@ func main() {
 	_ = os.MkdirAll(o.BackupDir, 0700)
 
 	startTrafficCollector()
+	startBackgroundSchedulers(o)
 
 	mux := http.NewServeMux()
+
+	// 0. Authentication & Session management
+	mux.HandleFunc("GET /api/auth/me", handleAuthMe(o))
+	mux.HandleFunc("POST /api/auth/login", handleAuthLogin(o))
+	mux.HandleFunc("POST /api/auth/logout", handleAuthLogout())
 
 	// 1. Health & status
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -626,6 +632,15 @@ func main() {
 		writeJSON(w, http.StatusOK, res)
 	})
 
+	mux.HandleFunc("POST /api/update/daex", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			DownloadURL string `json:"downloadUrl"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		res := executeDaexSelfUpdate(r.Context(), req.DownloadURL)
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	mux.HandleFunc("POST /api/update/dae/upload", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 120<<20) // up to 120MB
 		file, header, err := r.FormFile("file")
@@ -708,9 +723,21 @@ func main() {
 		})
 	})
 
+	mux.HandleFunc("GET /api/subscriptions/meta", handleGetSubscriptionsMeta(o))
+	mux.HandleFunc("POST /api/subscriptions/refresh", handleRefreshSubscriptions(o))
+
+	mux.HandleFunc("GET /api/config/rollback-status", handleGetRollbackStatus())
+	mux.HandleFunc("POST /api/config/confirm-apply", handleConfirmApply())
+	mux.HandleFunc("POST /api/config/cancel-apply", handleCancelApplyRollback(o))
+	mux.HandleFunc("POST /api/config/emergency-direct", handleEmergencyDirect(o))
+
+	mux.HandleFunc("GET /api/connections/recent", handleGetConnectionsAudit(o))
+	mux.HandleFunc("POST /api/connections/quick-rule", handleQuickAddRoutingRule(o))
+
 	mux.HandleFunc("POST /api/configs/activate", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
+			SafeApply bool   `json:"safeApply"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name is required"})
@@ -745,7 +772,7 @@ func main() {
 		}
 
 		// Backup currently active config before replacing
-		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "pre-switch")
+		backupPath, _ := createBackupFile(o.DaeConfig, o.BackupDir, "pre-switch")
 
 		// Atomically overwrite active config file
 		if err := os.WriteFile(o.DaeConfig, b, 0600); err != nil {
@@ -770,6 +797,17 @@ func main() {
 			reloaded = true
 		}
 
+		var rollbackResp map[string]any
+		if req.SafeApply && backupPath != "" {
+			rb := startSafeApplyRollback(o, backupPath)
+			rollbackResp = map[string]any{
+				"active":       true,
+				"rollbackId":   rb.ID,
+				"remainingSec": 30,
+				"backupFile":   rb.BackupFile,
+			}
+		}
+
 		freshProfiles, _ := listConfigProfiles(o.DaeConfig)
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -779,6 +817,7 @@ func main() {
 			"message":       fmt.Sprintf("已成功切换并生效配置 [%s]", req.Name),
 			"reloaded":      reloaded,
 			"reloadMsg":     reloadMsg,
+			"rollback":      rollbackResp,
 		})
 	})
 
@@ -919,6 +958,7 @@ func main() {
 			Content      string `json:"content"`
 			AutoBackup   bool   `json:"autoBackup"`
 			ReloadConfig bool   `json:"reloadConfig"`
+			SafeApply    bool   `json:"safeApply"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
@@ -941,9 +981,13 @@ func main() {
 			return
 		}
 
-		if req.AutoBackup {
-			if _, err := createBackupFile(targetFile, o.BackupDir, "auto"); err != nil {
+		var backupPath string
+		if req.AutoBackup || req.SafeApply {
+			bp, err := createBackupFile(targetFile, o.BackupDir, "auto")
+			if err != nil {
 				log.Printf("failed to create auto backup: %v", err)
+			} else {
+				backupPath = bp
 			}
 		}
 
@@ -985,11 +1029,23 @@ func main() {
 			}
 		}
 
+		var rollbackResp map[string]any
+		if req.SafeApply && isActive && backupPath != "" {
+			rb := startSafeApplyRollback(o, backupPath)
+			rollbackResp = map[string]any{
+				"active":       true,
+				"rollbackId":   rb.ID,
+				"remainingSec": 30,
+				"backupFile":   rb.BackupFile,
+			}
+		}
+
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"message":   "saved successfully",
 			"reloaded":  reloaded,
 			"reloadMsg": reloadMsg,
+			"rollback":  rollbackResp,
 		})
 	})
 
@@ -1220,7 +1276,30 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"username":  u.Username,
 			"role":      "WebUI 管理员",
+			"lanOnly":   u.LanOnly,
 			"updatedAt": u.UpdatedAt,
+		})
+	})
+
+	mux.HandleFunc("POST /api/settings/security", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			LanOnly bool `json:"lanOnly"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效的安全设置参数"})
+			return
+		}
+		cfgDir := filepath.Dir(o.DaeConfig)
+		current := loadWebUIUser(cfgDir)
+		current.LanOnly = req.LanOnly
+		if err := saveWebUIUser(cfgDir, current); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存安全设置失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"lanOnly": current.LanOnly,
+			"message": "访问安全策略已更新",
 		})
 	})
 
@@ -1238,7 +1317,7 @@ func main() {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		current := loadWebUIUser(cfgDir)
 
-		if req.OldPassword != current.Password {
+		if !verifyPassword(current, req.OldPassword) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "原登录密码不正确"})
 			return
 		}
@@ -1251,7 +1330,8 @@ func main() {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "新密码长度至少需要 6 位"})
 				return
 			}
-			current.Password = req.NewPassword
+			current.PasswordHash = hashPassword(req.NewPassword)
+			current.Password = ""
 		}
 
 		if err := saveWebUIUser(cfgDir, current); err != nil {
@@ -1261,7 +1341,7 @@ func main() {
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
-			"message":  "WebUI 登录用户信息更新成功",
+			"message":  "WebUI 登录用户信息更新成功（已使用加盐哈希存储）",
 			"username": current.Username,
 		})
 	})
@@ -1302,7 +1382,7 @@ func main() {
 
 	mux.Handle("/", spaHandler())
 
-	srv := &http.Server{Addr: o.Listen, Handler: logRequests(mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: o.Listen, Handler: logRequests(authMiddleware(o, mux)), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Printf("daeX %s listening on %s (dae=%s config=%s backup=%s)", version, o.Listen, o.DaeBin, o.DaeConfig, o.BackupDir)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -1813,9 +1893,11 @@ func fetchSubscriptionNodes(ctx context.Context, tag, subURL, activeConfigFile s
 }
 
 type WebUIUserConfig struct {
-	Username  string    `json:"username"`
-	Password  string    `json:"password"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Username     string    `json:"username"`
+	Password     string    `json:"password,omitempty"`
+	PasswordHash string    `json:"passwordHash,omitempty"`
+	LanOnly      bool      `json:"lanOnly"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 func getWebUIUserPath(cfgDir string) string {
@@ -1830,13 +1912,20 @@ func loadWebUIUser(cfgDir string) WebUIUserConfig {
 	if err == nil {
 		var u WebUIUserConfig
 		if json.Unmarshal(b, &u) == nil && u.Username != "" {
+			// Auto-migrate legacy plaintext password to salted HMAC-SHA256 hash
+			if u.PasswordHash == "" && u.Password != "" {
+				u.PasswordHash = hashPassword(u.Password)
+				u.Password = ""
+				_ = saveWebUIUser(cfgDir, u)
+			}
 			return u
 		}
 	}
 	defaultUser := WebUIUserConfig{
-		Username:  "admin",
-		Password:  "admin123",
-		UpdatedAt: time.Now(),
+		Username:     "admin",
+		PasswordHash: hashPassword("admin123"),
+		LanOnly:      false,
+		UpdatedAt:    time.Now(),
 	}
 	_ = saveWebUIUser(cfgDir, defaultUser)
 	return defaultUser
@@ -1844,6 +1933,10 @@ func loadWebUIUser(cfgDir string) WebUIUserConfig {
 
 func saveWebUIUser(cfgDir string, u WebUIUserConfig) error {
 	userPath := getWebUIUserPath(cfgDir)
+	if u.PasswordHash == "" && u.Password != "" {
+		u.PasswordHash = hashPassword(u.Password)
+	}
+	u.Password = "" // Never persist plaintext password on disk
 	u.UpdatedAt = time.Now()
 	b, err := json.MarshalIndent(u, "", "  ")
 	if err != nil {
@@ -1859,6 +1952,8 @@ type AutoBackupConfig struct {
 	DayOfWeek  int    `json:"dayOfWeek"` // 1 - 7
 	DayOfMonth int    `json:"dayOfMonth"`// 1 - 28
 	KeepCount  int    `json:"keepCount"` // 30
+	LastRunAt  string `json:"lastRunAt,omitempty"`
+	LastStatus string `json:"lastStatus,omitempty"`
 	UpdatedAt  string `json:"updatedAt"`
 }
 

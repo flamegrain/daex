@@ -74,16 +74,16 @@ Seamless integration with systemd daemon: live metrics (PID, Memory, CPU, Uptime
 
 ## 🌟 Key Features
 
-- 🚀 **Single Embedded Binary**: Go standard library backend with an embedded Vue 3 SPA. Zero external runtime dependencies (no Python, PHP, or Nginx required).
-- 🪄 **Guided Quick Setup**: 4-step wizard tailored for bypass gateways and client modes. Recommends optimal kernel parameters, handles bulk link parsing, and archives configurations cleanly.
-- 📊 **Real-time Traffic Monitor**: Millisecond-level traffic stream, interactive throughput curves, and one-click latency diagnostics for global services.
-- 🔀 **Visual Routing Engine**: Full drag-and-drop rule ordering, condition builders (domain, geosite, geoip, dip, dport, pname), and built-in ruleset templates.
-- 🌐 **Comprehensive Protocol Support**: Automatically extracts and normalizes outbound nodes from multi-protocol share links and provider subscriptions.
-- 📜 **Live Logs & Snapshots**: Colored real-time journalctl streaming (INFO/WARN/ERROR/DEBUG), keyword filtering, and downloadable log backups.
-- ⚙️ **Service Lifecycle Control**: Manage both `dae` and `daex` services via systemd, inspect resource utilization, and trigger smooth configuration reloads.
-- 🔄 **Resilient Multi-Mirror Updates & Offline Upgrade**: Built-in DoH anti-hijack resolution and automatic failover across GitHub API, 302 web redirects, and acceleration mirrors—allowing `dae` core and `geoip.dat`/`geosite.dat` updates even on fresh installs without active proxy nodes, backed by official `.dgst` SHA-256 verification, ELF/architecture self-check with auto-rollback, and manual `.zip` package upload.
-- 🩺 **Built-in System Doctor**: Command-line and WebUI diagnostics validating kernel eBPF support, BPF mount points, config syntax, and network paths.
-- 🌓 **Dual Themes & Full Bilingual**: Seamless dark/light theme toggle and 100% complete English and Simplified Chinese support.
+- 🚀 **Single Embedded Binary & Docker Support**: Go standard library backend with an embedded Vue 3 SPA. Zero external runtime dependencies, deployable via systemd or the included `Dockerfile` & `docker-compose.yml`.
+- 🔐 **Session Authentication & LAN-Only Guard**: Enforced HttpOnly session cookie auth across all management APIs, salted iterative HMAC-SHA256 password storage (zero plaintext), default-password warning banner, and one-click **LAN-Only (RFC1918)** access restriction.
+- 🛡️ **30s Safe Apply Auto-Rollback & Emergency Direct**: Optional 30-second confirmation countdown when reloading configs—automatically reverts to the previous backup if unconfirmed; includes a cold-start banner and one-click "Emergency Direct" recovery when 0 nodes are reachable.
+- 🪄 **Guided Quick Setup**: 4-step wizard tailored for bypass gateways and client modes with real TCP/HTTP 3-color latency probing and one-click activation.
+- 📊 **Real-time Traffic Monitor & Honest Probing**: Millisecond-level traffic stream, interactive throughput curves, and real TCP/HTTP connectivity checks (never fabricates latencies or active states).
+- 📝 **Config Diff Preview & Per-Rule Enable/Disable**: Line-by-line Diff preview modal before saving; search/filter routing rules and toggle individual rules on/off non-destructively via `# [disabled]` comments.
+- 🔍 **Live Connections Audit & Quick Rules**: Parses real-time `dae` connection/DNS routing events with filtering and one-click **Direct / Proxy / Block** rule insertion.
+- 📡 **Subscription Traffic/Expiry & Auto-Backup Scheduler**: Parses `Subscription-Userinfo` headers for usage progress bars and expiry dates, plus a real background auto-backup cron with automatic retention pruning.
+- 🔄 **Resilient Multi-Mirror Updates & daeX Self-Update**: Built-in DoH anti-hijack resolution and failover across GitHub API, 302 redirects, and acceleration mirrors for `dae` core, `daeX` console self-update, and `geoip.dat`/`geosite.dat`, with `.dgst` SHA-256 checks, ELF self-check auto-rollback, and offline `.zip` upload.
+- 📱 **Mobile Responsive Drawer & Bilingual Themes**: Mobile-friendly `< 768px` drawer navigation, dark/light themes, and 100% English / Simplified Chinese support.
 
 ---
 

@@ -1,6 +1,7 @@
 export interface ConfigRouteRule {
   condition: string
   target: string
+  disabled?: boolean
 }
 
 export type ConflictSeverity = 'error' | 'warning' | 'info'
