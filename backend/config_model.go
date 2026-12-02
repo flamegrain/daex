@@ -77,6 +77,7 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 	currentSection := ""
 	currentGroup := (*ConfigGroupItem)(nil)
 	var dnsLines []string
+	var routingBuf []string
 	dnsDepth := 0
 
 	for _, rawLine := range lines {
@@ -157,6 +158,7 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 				continue
 			} else {
 				currentSection = ""
+				routingBuf = nil
 				continue
 			}
 		}
@@ -224,17 +226,28 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 				}
 			}
 		case "routing":
-			if cond, target, ok := strings.Cut(trimmed, "->"); ok {
-				model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
-					Condition: strings.TrimSpace(cond),
-					Target:    strings.TrimSpace(target),
-				})
-			} else if strings.HasPrefix(trimmed, "fallback:") {
-				target := strings.TrimSpace(strings.TrimPrefix(trimmed, "fallback:"))
+			cleanLine := stripInlineComment(trimmed)
+			if cleanLine == "" {
+				continue
+			}
+			if len(routingBuf) == 0 && strings.HasPrefix(cleanLine, "fallback:") {
+				target := strings.TrimSpace(strings.TrimPrefix(cleanLine, "fallback:"))
 				model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
 					Condition: "fallback",
 					Target:    target,
 				})
+				continue
+			}
+			routingBuf = append(routingBuf, cleanLine)
+			joined := normalizeMultiLineRoutingStmt(routingBuf)
+			if strings.Contains(joined, "->") && strings.Count(joined, "(") <= strings.Count(joined, ")") {
+				if cond, target, ok := strings.Cut(joined, "->"); ok {
+					model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
+						Condition: strings.TrimSpace(cond),
+						Target:    strings.TrimSpace(target),
+					})
+				}
+				routingBuf = nil
 			}
 		}
 	}
@@ -244,6 +257,30 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 	return model
 }
 
+// normalizeMultiLineRoutingStmt joins multi-line dae routing rules (e.g. domain(\n a,\n b\n) -> group)
+// into a clean, valid single-line dae expression.
+func normalizeMultiLineRoutingStmt(parts []string) string {
+	var sb strings.Builder
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if i > 0 {
+			prev := sb.String()
+			if !strings.HasSuffix(prev, "(") && !strings.HasPrefix(p, ")") && !strings.HasPrefix(p, ",") {
+				sb.WriteByte(' ')
+			}
+		}
+		sb.WriteString(p)
+	}
+	res := sb.String()
+	// Clean trailing comma before closing paren, e.g. "foo,)" -> "foo)"
+	res = strings.ReplaceAll(res, ", )", ")")
+	res = strings.ReplaceAll(res, ",)", ")")
+	return strings.TrimSpace(res)
+}
+
 func parseDnsBlock(lines []string) DnsConfig {
 	cfg := DnsConfig{
 		IpVersionPrefer: 4,
@@ -251,6 +288,7 @@ func parseDnsBlock(lines []string) DnsConfig {
 		RequestRules:    []DnsRequestRule{},
 	}
 	subSection := ""
+	var reqBuf []string
 
 	for _, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
@@ -265,6 +303,7 @@ func parseDnsBlock(lines []string) DnsConfig {
 				continue
 			case "request":
 				subSection = "request"
+				reqBuf = nil
 				continue
 			default:
 				continue
@@ -273,6 +312,7 @@ func parseDnsBlock(lines []string) DnsConfig {
 		if trimmed == "}" {
 			if subSection != "" {
 				subSection = ""
+				reqBuf = nil
 			}
 			continue
 		}
@@ -288,13 +328,24 @@ func parseDnsBlock(lines []string) DnsConfig {
 				})
 			}
 		case "request":
-			if cond, target, ok := strings.Cut(trimmed, "->"); ok {
-				cfg.RequestRules = append(cfg.RequestRules, DnsRequestRule{
-					Condition: strings.TrimSpace(cond),
-					Target:    strings.TrimSpace(target),
-				})
-			} else if strings.HasPrefix(trimmed, "fallback:") {
-				cfg.Fallback = strings.TrimSpace(strings.TrimPrefix(trimmed, "fallback:"))
+			cleanLine := stripInlineComment(trimmed)
+			if cleanLine == "" {
+				continue
+			}
+			if len(reqBuf) == 0 && strings.HasPrefix(cleanLine, "fallback:") {
+				cfg.Fallback = strings.TrimSpace(strings.TrimPrefix(cleanLine, "fallback:"))
+				continue
+			}
+			reqBuf = append(reqBuf, cleanLine)
+			joined := normalizeMultiLineRoutingStmt(reqBuf)
+			if strings.Contains(joined, "->") && strings.Count(joined, "(") <= strings.Count(joined, ")") {
+				if cond, target, ok := strings.Cut(joined, "->"); ok {
+					cfg.RequestRules = append(cfg.RequestRules, DnsRequestRule{
+						Condition: strings.TrimSpace(cond),
+						Target:    strings.TrimSpace(target),
+					})
+				}
+				reqBuf = nil
 			}
 		default:
 			if strings.HasPrefix(trimmed, "ipversion_prefer:") {
@@ -396,7 +447,11 @@ func serializeModelToDae(model DaeConfigModel) string {
 	}
 	for k, v := range model.Globals {
 		if !writtenGlobals[k] && v != "" {
-			sb.WriteString(fmt.Sprintf("    %s: '%s'\n", k, v))
+			if strings.Contains(v, " ") || strings.Contains(v, ",") || strings.Contains(v, ":") {
+				sb.WriteString(fmt.Sprintf("    %s: '%s'\n", k, v))
+			} else {
+				sb.WriteString(fmt.Sprintf("    %s: %s\n", k, v))
+			}
 		}
 	}
 	sb.WriteString("}\n\n")

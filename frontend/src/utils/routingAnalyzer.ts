@@ -144,14 +144,17 @@ export function analyzeRoutingConflicts(
     cur.messages.push(msg)
   }
 
-  // 解析所有规则
-  const parsedRules: ParsedRouteRule[] = rules.map((r, idx) => ({
-    index: idx,
-    rawCondition: r.condition.trim(),
-    target: r.target.trim(),
-    isFallback: r.condition.trim() === 'fallback',
-    items: parseCondition(r.condition)
-  }))
+  // 解析所有启用的规则 (跳过已停用的规则，避免误报冲突)
+  const parsedRules: ParsedRouteRule[] = rules
+    .map((r, idx) => ({
+      index: idx,
+      rawCondition: r.condition.trim(),
+      target: r.target.trim(),
+      isFallback: r.condition.trim() === 'fallback',
+      items: parseCondition(r.condition),
+      disabled: Boolean(r.disabled)
+    }))
+    .filter(r => !r.disabled)
 
   const groupSet = new Set(availableGroups)
   const builtinTargets = new Set(['direct', 'must_direct', 'block'])
@@ -175,12 +178,10 @@ export function analyzeRoutingConflicts(
 
   if (fallbackIndices.length >= 1) {
     const firstFallbackIdx = fallbackIndices[0]
-    if (firstFallbackIdx < rules.length - 1) {
-      // fallback 后面还有其他规则，这些规则将永远无法被匹配！
-      const deadIndices: number[] = []
-      for (let i = firstFallbackIdx + 1; i < rules.length; i++) {
-        deadIndices.push(i)
-        markRule(i, 'error', `位于 fallback 兜底之后，永远无法被执行 (死规则)`)
+    const deadIndices = parsedRules.filter(r => r.index > firstFallbackIdx).map(r => r.index)
+    if (deadIndices.length > 0) {
+      for (const di of deadIndices) {
+        markRule(di, 'error', `位于 fallback 兜底之后，永远无法被执行 (死规则)`)
       }
       conflicts.push({
         id: 'fallback-not-last',
@@ -218,28 +219,31 @@ export function analyzeRoutingConflicts(
       const ruleB = parsedRules[j]
       if (ruleB.isFallback) continue
 
+      const idxA = ruleA.index
+      const idxB = ruleB.index
+
       // (a) 完全相同的条件
       if (ruleA.rawCondition === ruleB.rawCondition) {
         if (ruleA.target === ruleB.target) {
           conflicts.push({
-            id: `duplicate-${i}-${j}`,
+            id: `duplicate-${idxA}-${idxB}`,
             severity: 'warning',
-            ruleIndices: [i, j],
-            title: `完全重复的分流规则 (#${i + 1} 与 #${j + 1})`,
-            message: `第 ${i + 1} 行与第 ${j + 1} 行的匹配条件和目标出口完全一致 ("${ruleA.rawCondition} -> ${ruleA.target}")，第 ${j + 1} 行是冗余规则。`,
-            suggestion: `建议删除第 ${j + 1} 行的重复规则以精简配置。`
+            ruleIndices: [idxA, idxB],
+            title: `完全重复的分流规则 (#${idxA + 1} 与 #${idxB + 1})`,
+            message: `第 ${idxA + 1} 行与第 ${idxB + 1} 行的匹配条件和目标出口完全一致 ("${ruleA.rawCondition} -> ${ruleA.target}")，第 ${idxB + 1} 行是冗余规则。`,
+            suggestion: `建议删除第 ${idxB + 1} 行的重复规则以精简配置。`
           })
-          markRule(j, 'warning', `与第 ${i + 1} 行完全重复`)
+          markRule(idxB, 'warning', `与第 ${idxA + 1} 行完全重复`)
         } else {
           conflicts.push({
-            id: `contradiction-${i}-${j}`,
+            id: `contradiction-${idxA}-${idxB}`,
             severity: 'error',
-            ruleIndices: [i, j],
-            title: `条件相同但动作冲突 (#${i + 1} 与 #${j + 1})`,
-            message: `第 ${i + 1} 行与第 ${j + 1} 行条件完全相同 ("${ruleA.rawCondition}")，但前者路由至 "${ruleA.target}"，后者路由至 "${ruleB.target}"。根据首条命中原则，第 ${j + 1} 行永远无法生效！`,
-            suggestion: `请删除第 ${j + 1} 行或修改其匹配条件以避免死规则。`
+            ruleIndices: [idxA, idxB],
+            title: `条件相同但动作冲突 (#${idxA + 1} 与 #${idxB + 1})`,
+            message: `第 ${idxA + 1} 行与第 ${idxB + 1} 行条件完全相同 ("${ruleA.rawCondition}")，但前者路由至 "${ruleA.target}"，后者路由至 "${ruleB.target}"。根据首条命中原则，第 ${idxB + 1} 行永远无法生效！`,
+            suggestion: `请删除第 ${idxB + 1} 行或修改其匹配条件以避免死规则。`
           })
-          markRule(j, 'error', `被第 ${i + 1} 行遮蔽，永远无法生效`)
+          markRule(idxB, 'error', `被第 ${idxA + 1} 行遮蔽，永远无法生效`)
         }
         continue
       }
@@ -260,14 +264,14 @@ export function analyzeRoutingConflicts(
       if (isASubsetOfB && ruleA.items.length < ruleB.items.length) {
         // ruleA 的条件少且全部在 ruleB 中，这意味着命中 ruleB 的流量必先命中 ruleA！
         conflicts.push({
-          id: `shadowed-${i}-${j}`,
+          id: `shadowed-${idxA}-${idxB}`,
           severity: 'warning',
-          ruleIndices: [i, j],
-          title: `阴影规则遮蔽 (#${j + 1} 被 #${i + 1} 遮蔽)`,
-          message: `第 ${i + 1} 行条件 "${ruleA.rawCondition}" 比第 ${j + 1} 行条件 "${ruleB.rawCondition}" 更通用。由于 dae 遵循自上而下「首条命中即终止」原则，满足第 ${j + 1} 行的流量必定在第 ${i + 1} 行被提前拦截并路由到 "${ruleA.target}"，导致第 ${j + 1} 行永远不会被执行！`,
-          suggestion: `请调整规则顺序：将具体的第 ${j + 1} 行上移至第 ${i + 1} 行的上方，优先匹配特定流量。`
+          ruleIndices: [idxA, idxB],
+          title: `阴影规则遮蔽 (#${idxB + 1} 被 #${idxA + 1} 遮蔽)`,
+          message: `第 ${idxA + 1} 行条件 "${ruleA.rawCondition}" 比第 ${idxB + 1} 行条件 "${ruleB.rawCondition}" 更通用。由于 dae 遵循自上而下「首条命中即终止」原则，满足第 ${idxB + 1} 行的流量必定在第 ${idxA + 1} 行被提前拦截并路由到 "${ruleA.target}"，导致第 ${idxB + 1} 行永远不会被执行！`,
+          suggestion: `请调整规则顺序：将具体的第 ${idxB + 1} 行上移至第 ${idxA + 1} 行的上方，优先匹配特定流量。`
         })
-        markRule(j, 'warning', `被第 ${i + 1} 行通用规则遮蔽 (Shadowed)`)
+        markRule(idxB, 'warning', `被第 ${idxA + 1} 行通用规则遮蔽 (Shadowed)`)
         continue
       }
 
@@ -279,11 +283,11 @@ export function analyzeRoutingConflicts(
         const bVal = bDomains[0].values.join(',')
         if (aVal === 'geosite:cn' && (bVal.includes('baidu.com') || bVal.includes('qq.com') || bVal.includes('bilibili.com'))) {
           conflicts.push({
-            id: `domain-shadow-${i}-${j}`,
+            id: `domain-shadow-${idxA}-${idxB}`,
             severity: 'info',
-            ruleIndices: [i, j],
-            title: `域名规则顺序建议 (#${j + 1} 可能被 #${i + 1} 覆盖)`,
-            message: `第 ${i + 1} 行已匹配广泛规则 "domain(geosite:cn)"，位于下方的中国大陆具体域名 "${bVal}" (第 ${j + 1} 行) 可能会先被上一条规则命中。`,
+            ruleIndices: [idxA, idxB],
+            title: `域名规则顺序建议 (#${idxB + 1} 可能被 #${idxA + 1} 覆盖)`,
+            message: `第 ${idxA + 1} 行已匹配广泛规则 "domain(geosite:cn)"，位于下方的中国大陆具体域名 "${bVal}" (第 ${idxB + 1} 行) 可能会先被上一条规则命中。`,
             suggestion: `如果希望对 "${bVal}" 施加特殊路由动作 (${ruleB.target})，请将其上移到 "domain(geosite:cn)" 规则的前面。`
           })
         }
