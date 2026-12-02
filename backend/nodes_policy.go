@@ -155,6 +155,9 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 
 	// Parse nodes
 	nodes := parseMockNodes(content)
+	if nodes == nil {
+		nodes = []NodeItem{}
+	}
 	lastTested := ensureNodesProbed(nodes)
 
 	latencyMu.RLock()
@@ -185,7 +188,7 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 	selectedByGroup := make(map[string]bool)
 
 	// Parse Groups and match nodes
-	var groupOverviews []GroupOverviewItem
+	groupOverviews := []GroupOverviewItem{}
 	for _, g := range model.Groups {
 		matchedKeys := make(map[string]bool)
 
@@ -299,7 +302,7 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 	}
 
 	// Subscriptions (only count actually matched nodes, never fake 3)
-	var subOverviews []SubscriptionOverviewItem
+	subOverviews := []SubscriptionOverviewItem{}
 	for _, s := range model.Subscriptions {
 		cnt := 0
 		for _, n := range nodes {

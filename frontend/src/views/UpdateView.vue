@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted, watchEffect, nextTick } from 'vue'
 import {
   ArrowUpCircle,
   RefreshCw,
@@ -23,7 +23,7 @@ import {
   Upload,
   X
 } from 'lucide-vue-next'
-import { t } from '../composables/useSettings'
+import { t, isSystemUpdating } from '../composables/useSettings'
 
 interface DaeInfo {
   currentVersion: string
@@ -74,6 +74,11 @@ interface UpdateOverview {
 
 const loading = ref(true)
 const updatingDae = ref(false)
+const daeUpdatePercent = ref(0)
+const daeUpdatePhase = ref('')
+const daeUpdateResult = ref<{ success: boolean; message: string } | null>(null)
+const consoleBoxRef = ref<HTMLDivElement | null>(null)
+let daePollTimer: ReturnType<typeof setInterval> | null = null
 const updatingDaex = ref(false)
 const uploadingDae = ref(false)
 const daeFileInput = ref<HTMLInputElement | null>(null)
@@ -149,37 +154,95 @@ async function fetchUpdateCheck() {
   }
 }
 
+function scrollLogsToBottom() {
+  nextTick(() => {
+    if (consoleBoxRef.value) {
+      consoleBoxRef.value.scrollTop = consoleBoxRef.value.scrollHeight
+    }
+  })
+}
+
+function stopDaePolling() {
+  if (daePollTimer) {
+    clearInterval(daePollTimer)
+    daePollTimer = null
+  }
+}
+
+async function pollDaeUpdateProgress() {
+  try {
+    const res = await fetch('/api/update/dae/progress')
+    if (!res.ok) return
+    const job = await res.json()
+    if (Array.isArray(job.logs) && job.logs.length > 0) {
+      executionLogs.value = job.logs
+      scrollLogsToBottom()
+    }
+    daeUpdatePercent.value = typeof job.percent === 'number' ? job.percent : daeUpdatePercent.value
+    daeUpdatePhase.value = job.phase || daeUpdatePhase.value
+
+    if (job.running) {
+      updatingDae.value = true
+    } else if (job.done) {
+      stopDaePolling()
+      updatingDae.value = false
+      const msg = job.message || (job.success ? 'dae 核心主程序升级成功并已重启生效' : 'dae 核心主程序升级失败')
+      daeUpdateResult.value = { success: Boolean(job.success), message: msg }
+      listUpdateError.value = !job.success
+      listUpdateNotification.value = msg
+      await fetchUpdateCheck()
+    }
+  } catch (e) {
+    console.error('Poll dae update progress failed:', e)
+  }
+}
+
 async function triggerDaeUpdate() {
   if (updatingDae.value) return
   updatingDae.value = true
+  daeUpdateResult.value = null
+  daeUpdatePercent.value = 5
+  daeUpdatePhase.value = '正在启动更新任务...'
   executionLogs.value = [
     t('update.log_prepare_dae', { time: new Date().toLocaleTimeString(), version: overview.value.dae.latestVersion })
   ]
+  scrollLogsToBottom()
 
   try {
     const res = await fetch('/api/update/dae', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        downloadUrl: overview.value.dae.downloadUrl
+        downloadUrl: overview.value.dae.downloadUrl,
+        async: true
       })
     })
-    if (res.ok) {
-      const result = await res.json()
-      if (result.logs && Array.isArray(result.logs)) {
-        executionLogs.value = result.logs
-      }
-      listUpdateError.value = !result.success
-      listUpdateNotification.value = result.message || (result.success ? 'dae 主程序升级成功' : 'dae 主程序升级失败')
-      setTimeout(() => {
-        listUpdateNotification.value = null
-      }, 7000)
-      await fetchUpdateCheck()
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}))
+      const msg = errData.error || `启动更新请求失败 (HTTP ${res.status})`
+      updatingDae.value = false
+      daeUpdatePercent.value = 0
+      daeUpdatePhase.value = ''
+      daeUpdateResult.value = { success: false, message: msg }
+      listUpdateError.value = true
+      listUpdateNotification.value = msg
+      executionLogs.value.push(`[${new Date().toLocaleTimeString()}] ❌ ${msg}`)
+      scrollLogsToBottom()
+      return
     }
+    stopDaePolling()
+    await pollDaeUpdateProgress()
+    daePollTimer = setInterval(pollDaeUpdateProgress, 800)
   } catch (e: any) {
-    executionLogs.value.push(t('update.log_req_failed', { error: e?.message || e }))
-  } finally {
+    const msg = t('update.log_req_failed', { error: e?.message || e })
     updatingDae.value = false
+    daeUpdatePercent.value = 0
+    daeUpdatePhase.value = ''
+    daeUpdateResult.value = { success: false, message: msg }
+    listUpdateError.value = true
+    listUpdateNotification.value = msg
+    executionLogs.value.push(msg)
+    scrollLogsToBottom()
   }
 }
 
@@ -391,10 +454,56 @@ async function triggerRuleListUpdate(listId?: string) {
   }
 }
 
-onMounted(() => {
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (isSystemUpdating.value) {
+    e.preventDefault()
+    e.returnValue = '当前系统更新正在进行中，离开页面会导致更新进度中断。'
+  }
+}
+
+watchEffect(() => {
+  isSystemUpdating.value = Boolean(
+    updatingDae.value ||
+    uploadingDae.value ||
+    updatingDaex.value ||
+    updatingRules.value ||
+    updatingAllLists.value ||
+    updatingListId.value !== null ||
+    updatingTemplates.value
+  )
+})
+
+onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
   fetchUpdateCheck()
   fetchTemplateInfo()
   fetchRuleLists()
+  // Resume live progress display if a dae update job is already running on backend
+  try {
+    const res = await fetch('/api/update/dae/progress')
+    if (res.ok) {
+      const job = await res.json()
+      if (job.running) {
+        updatingDae.value = true
+        daeUpdatePercent.value = job.percent || 10
+        daeUpdatePhase.value = job.phase || '更新进行中...'
+        if (Array.isArray(job.logs) && job.logs.length > 0) {
+          executionLogs.value = job.logs
+          scrollLogsToBottom()
+        }
+        stopDaePolling()
+        daePollTimer = setInterval(pollDaeUpdateProgress, 800)
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+})
+
+onUnmounted(() => {
+  stopDaePolling()
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  isSystemUpdating.value = false
 })
 </script>
 
@@ -520,6 +629,36 @@ onMounted(() => {
             style="display: none"
             @change="handleDaeFileUpload"
           />
+        </div>
+
+        <!-- Inline Live Progress Bar while updating dae -->
+        <div v-if="updatingDae" class="dae-progress-box">
+          <div class="dae-progress-header">
+            <span class="dae-progress-phase">
+              <RefreshCw :size="13" class="spin" />
+              {{ daeUpdatePhase || '正在执行更新任务...' }}
+            </span>
+            <span class="dae-progress-pct mono">{{ daeUpdatePercent }}%</span>
+          </div>
+          <div class="dae-progress-track">
+            <div class="dae-progress-fill" :style="{ width: daeUpdatePercent + '%' }"></div>
+          </div>
+        </div>
+
+        <!-- Inline Update Result Banner (Success / Failure) -->
+        <div
+          v-if="daeUpdateResult"
+          class="dae-result-banner"
+          :class="daeUpdateResult.success ? 'is-success' : 'is-error'"
+        >
+          <div class="dae-result-left">
+            <CheckCircle2 v-if="daeUpdateResult.success" :size="16" />
+            <AlertCircle v-else :size="16" />
+            <span>{{ daeUpdateResult.message }}</span>
+          </div>
+          <button class="btn-close-sm" @click="daeUpdateResult = null">
+            <X :size="13" />
+          </button>
         </div>
 
         <!-- Changelog Accordion -->
@@ -807,7 +946,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="console-box mono">
+        <div ref="consoleBoxRef" class="console-box mono">
           <div v-if="executionLogs.length" class="log-stream">
             <div
               v-for="(log, idx) in executionLogs"
@@ -1390,5 +1529,79 @@ onMounted(() => {
   border-radius: 4px;
   font-weight: 600;
   color: #f1f5f9;
+}
+.dae-progress-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.dae-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.dae-progress-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #38bdf8;
+  font-weight: 500;
+}
+
+.dae-progress-pct {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.dae-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.dae-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #10b981);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.dae-result-banner {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dae-result-banner.is-success {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+.dae-result-banner.is-error {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+.dae-result-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

@@ -626,10 +626,23 @@ func main() {
 	mux.HandleFunc("POST /api/update/dae", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			DownloadURL string `json:"downloadUrl"`
+			Async       bool   `json:"async"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Async || r.URL.Query().Get("async") == "1" {
+			started, state := startAsyncDaeUpdate(o.DaeBin, req.DownloadURL)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"started": started,
+				"job":     state,
+			})
+			return
+		}
 		res := executeDaeUpdate(r.Context(), o.DaeBin, req.DownloadURL)
 		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("GET /api/update/dae/progress", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, getDaeUpdateJobState())
 	})
 
 	mux.HandleFunc("POST /api/update/daex", func(w http.ResponseWriter, r *http.Request) {
@@ -1481,7 +1494,12 @@ func daeStatus(ctx context.Context, o Options) map[string]any {
 	}
 
 	if out, err := exec.CommandContext(ctx, o.DaeBin, "--version").Output(); err == nil {
-		res["version"] = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		installedLine := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		res["version"] = installedLine
+		fields := strings.Fields(installedLine)
+		if len(fields) >= 3 {
+			res["installedVersion"] = fields[2]
+		}
 	} else {
 		res["versionError"] = err.Error()
 	}
@@ -1492,6 +1510,25 @@ func daeStatus(ctx context.Context, o Options) map[string]any {
 			res[k] = v
 		}
 	}
+
+	// Determine the ACTUAL running dae binary version via /proc/<MainPID>/exe if service is active
+	if res["ActiveState"] == "active" {
+		if pidStr, ok := res["MainPID"].(string); ok && pidStr != "" && pidStr != "0" {
+			procExe := fmt.Sprintf("/proc/%s/exe", pidStr)
+			if runOut, rErr := exec.CommandContext(ctx, procExe, "--version").Output(); rErr == nil {
+				runLine := strings.TrimSpace(strings.SplitN(string(runOut), "\n", 2)[0])
+				fields := strings.Fields(runLine)
+				if len(fields) >= 3 {
+					res["runningVersion"] = fields[2]
+					res["version"] = runLine
+				}
+			}
+		}
+		if res["runningVersion"] == nil && res["installedVersion"] != nil {
+			res["runningVersion"] = res["installedVersion"]
+		}
+	}
+	res["daexVersion"] = version
 	return res
 }
 
@@ -1634,6 +1671,11 @@ func resolveProfilePath(activeConfig, name string) string {
 		activeConfig = abs
 	}
 	name = filepath.Base(name)
+	// Always treat the live activeConfig (e.g. /usr/local/etc/dae/config.dae) as the single source of truth
+	// for the base config filename and whichever profile is currently active.
+	if name == filepath.Base(activeConfig) {
+		return activeConfig
+	}
 	cfgDir := filepath.Dir(activeConfig)
 	subConfigsDir := filepath.Join(cfgDir, "configs")
 	_ = os.MkdirAll(subConfigsDir, 0700)
@@ -1641,9 +1683,6 @@ func resolveProfilePath(activeConfig, name string) string {
 	subPath := filepath.Join(subConfigsDir, name)
 	if _, err := os.Stat(subPath); err == nil {
 		return subPath
-	}
-	if name == filepath.Base(activeConfig) {
-		return activeConfig
 	}
 	return subPath
 }
@@ -1711,13 +1750,12 @@ func listConfigProfiles(activeConfig string) ([]ConfigProfile, error) {
 	subConfigsDir := filepath.Join(cfgDir, "configs")
 	_ = os.MkdirAll(subConfigsDir, 0700)
 
-	// Ensure activeConfig is also copied to configs/ if not present
+	// Always keep configs/<baseActiveName> synchronized with the real live activeConfig on disk
+	// so external edits to /usr/local/etc/dae/config.dae are immediately reflected in WebUI.
 	baseActiveName := filepath.Base(activeConfig)
 	subBaseActive := filepath.Join(subConfigsDir, baseActiveName)
-	if _, err := os.Stat(subBaseActive); os.IsNotExist(err) {
-		if content, err := os.ReadFile(activeConfig); err == nil {
-			_ = os.WriteFile(subBaseActive, content, 0600)
-		}
+	if content, err := os.ReadFile(activeConfig); err == nil {
+		_ = os.WriteFile(subBaseActive, content, 0600)
 	}
 
 	activeProfileName := getActiveProfile(activeConfig)

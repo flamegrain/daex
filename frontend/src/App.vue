@@ -29,7 +29,7 @@ import UpdateView from './views/UpdateView.vue'
 import SettingsView from './views/SettingsView.vue'
 import LogsView from './views/LogsView.vue'
 import ServiceView from './views/ServiceView.vue'
-import { t, theme, applyTheme } from './composables/useSettings'
+import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -47,6 +47,14 @@ if (typeof window !== 'undefined') {
   window.addEventListener('hashchange', () => {
     const h = window.location.hash.replace(/^#\/?/, '') as Tab
     if (validTabs.includes(h) && activeTab.value !== h) {
+      if (isSystemUpdating.value && activeTab.value === 'update' && h !== 'update') {
+        const confirmed = confirm('当前系统更新正在进行中，切换页面会导致更新进度中断或停止，是否确认切换？')
+        if (!confirmed) {
+          window.location.hash = '#update'
+          return
+        }
+        isSystemUpdating.value = false
+      }
       activeTab.value = h
     }
   })
@@ -79,6 +87,13 @@ let statusTimer: any = null
 let rollbackTimer: any = null
 
 function selectTab(tab: Tab) {
+  if (isSystemUpdating.value && activeTab.value === 'update' && tab !== 'update') {
+    const confirmed = confirm('当前系统更新正在进行中，切换页面会导致更新进度中断或停止，是否确认切换？')
+    if (!confirmed) {
+      return
+    }
+    isSystemUpdating.value = false
+  }
   activeTab.value = tab
   mobileMenuOpen.value = false
 }
@@ -443,8 +458,12 @@ onUnmounted(() => {
 
           <div class="status-meta">
             <div class="meta-row">
-              <span>{{ t('status.version') }}:</span>
-              <span class="version-tag">{{ daeStatus?.version?.split(' ')[2] || 'v2.x' }}</span>
+              <span>dae {{ t('status.version') }}:</span>
+              <span class="version-tag">{{ daeStatus?.runningVersion || daeStatus?.installedVersion || daeStatus?.version?.split(' ')[2] || '未运行' }}</span>
+            </div>
+            <div class="meta-row">
+              <span>daeX:</span>
+              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.1.0' }}</span>
             </div>
             <div class="meta-row">
               <span>{{ t('status.env') }}:</span>

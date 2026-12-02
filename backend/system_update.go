@@ -100,6 +100,91 @@ type UpdateExecutionResult struct {
 	Logs    []string `json:"logs"`
 }
 
+type DaeUpdateJobState struct {
+	Running   bool     `json:"running"`
+	Done      bool     `json:"done"`
+	Success   bool     `json:"success"`
+	Phase     string   `json:"phase"`
+	Percent   int      `json:"percent"`
+	Message   string   `json:"message"`
+	Logs      []string `json:"logs"`
+	UpdatedAt string   `json:"updatedAt"`
+}
+
+var (
+	daeJobMu    sync.RWMutex
+	daeJobState = DaeUpdateJobState{Logs: []string{}}
+)
+
+func getDaeUpdateJobState() DaeUpdateJobState {
+	daeJobMu.RLock()
+	defer daeJobMu.RUnlock()
+	cp := daeJobState
+	cp.Logs = append([]string{}, daeJobState.Logs...)
+	return cp
+}
+
+func updateDaeJobProgress(phase string, percent int, logLine string) {
+	daeJobMu.Lock()
+	defer daeJobMu.Unlock()
+	if phase != "" {
+		daeJobState.Phase = phase
+	}
+	if percent >= 0 {
+		daeJobState.Percent = percent
+	}
+	if logLine != "" {
+		daeJobState.Logs = append(daeJobState.Logs, logLine)
+	}
+	daeJobState.UpdatedAt = time.Now().Format("15:04:05")
+}
+
+func startAsyncDaeUpdate(daeBin, downloadURL string) (bool, DaeUpdateJobState) {
+	daeJobMu.Lock()
+	if daeJobState.Running {
+		cp := daeJobState
+		cp.Logs = append([]string{}, daeJobState.Logs...)
+		daeJobMu.Unlock()
+		return false, cp
+	}
+	daeJobState = DaeUpdateJobState{
+		Running:   true,
+		Done:      false,
+		Success:   false,
+		Phase:     "正在初始化更新任务...",
+		Percent:   5,
+		Message:   "",
+		Logs:      []string{},
+		UpdatedAt: time.Now().Format("15:04:05"),
+	}
+	cp := daeJobState
+	daeJobMu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		defer cancel()
+		res := executeDaeUpdate(ctx, daeBin, downloadURL)
+		daeJobMu.Lock()
+		daeJobState.Running = false
+		daeJobState.Done = true
+		daeJobState.Success = res.Success
+		daeJobState.Message = res.Message
+		daeJobState.Percent = 100
+		if res.Success {
+			daeJobState.Phase = "升级完成"
+		} else {
+			daeJobState.Phase = "升级失败"
+		}
+		if len(res.Logs) > 0 {
+			daeJobState.Logs = append([]string{}, res.Logs...)
+		}
+		daeJobState.UpdatedAt = time.Now().Format("15:04:05")
+		daeJobMu.Unlock()
+	}()
+
+	return true, cp
+}
+
 var (
 	updateMu     sync.Mutex
 	cachedUpdate *UpdateOverviewResponse
@@ -789,9 +874,12 @@ func installDaeBinaryFromPackage(daeBin string, pkgData []byte, addLog func(stri
 func executeDaeUpdate(ctx context.Context, daeBin, downloadURL string) UpdateExecutionResult {
 	var logs []string
 	addLog := func(msg string) {
-		logs = append(logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg))
+		line := fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg)
+		logs = append(logs, line)
+		updateDaeJobProgress("", -1, line)
 	}
 
+	updateDaeJobProgress("准备更新任务", 8, "")
 	addLog("🚀 开始执行 dae 主程序在线更新任务...")
 	if daeBin == "" {
 		daeBin = "/usr/local/bin/dae"
@@ -811,6 +899,7 @@ func executeDaeUpdate(ctx context.Context, daeBin, downloadURL string) UpdateExe
 	dgstURLs := buildMirrorURLs(downloadURL + ".dgst")
 
 	// Try to fetch official .dgst SHA-256 signature for anti-tampering verification
+	updateDaeJobProgress("获取官方 .dgst 校验签名...", 15, "")
 	var expectedSHA256 string
 	for _, dURL := range dgstURLs {
 		if dBytes, dErr := fetchURLWithBypass(ctx, dURL, "", 10*time.Second); dErr == nil && len(dBytes) > 0 {
@@ -829,6 +918,11 @@ func executeDaeUpdate(ctx context.Context, daeBin, downloadURL string) UpdateExe
 		if idx > 0 {
 			sourceLabel = fmt.Sprintf("国内加速镜像源 #%d", idx)
 		}
+		pct := 25 + idx*10
+		if pct > 60 {
+			pct = 60
+		}
+		updateDaeJobProgress(fmt.Sprintf("正在下载发布包 (%s)...", sourceLabel), pct, "")
 		addLog(fmt.Sprintf("1. 尝试下载发布包 [%d/%d] (%s): %s", idx+1, len(candidateURLs), sourceLabel, dlURL))
 		d, err := downloadFileToMemory(ctx, dlURL)
 		if err != nil {
@@ -842,6 +936,7 @@ func executeDaeUpdate(ctx context.Context, daeBin, downloadURL string) UpdateExe
 			continue
 		}
 
+		updateDaeJobProgress("校验 SHA-256 完整性...", 72, "")
 		actualHash := sha256.Sum256(d)
 		actualHex := hex.EncodeToString(actualHash[:])
 		if expectedSHA256 != "" {
@@ -874,6 +969,7 @@ func executeDaeUpdate(ctx context.Context, daeBin, downloadURL string) UpdateExe
 		}
 	}
 
+	updateDaeJobProgress("正在解压、校验 ELF 并安装重启服务...", 85, "")
 	addLog(fmt.Sprintf("✓ 发布包下载完成，数据大小: %s", formatFileSize(int64(len(data)))))
 	res := installDaeBinaryFromPackage(daeBin, data, addLog)
 	res.Logs = logs

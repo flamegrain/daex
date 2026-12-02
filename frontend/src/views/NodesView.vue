@@ -239,7 +239,16 @@ async function fetchOverview() {
   try {
     const res = await fetch('/api/nodes/overview')
     if (res.ok) {
-      overview.value = await res.json()
+      const data = await res.json()
+      overview.value = {
+        activeProfile: data.activeProfile || 'config.dae',
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        groups: Array.isArray(data.groups) ? data.groups : [],
+        subscriptions: Array.isArray(data.subscriptions) ? data.subscriptions : [],
+        totalNodes: data.totalNodes || 0,
+        activeNodes: data.activeNodes || 0,
+        lastTestedAt: data.lastTestedAt
+      }
     }
   } catch (e) {
     console.error('Fetch nodes overview failed:', e)

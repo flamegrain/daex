@@ -19,6 +19,7 @@ const savedLang = getInitialLang()
 
 export const theme = ref<ThemeMode>(savedTheme)
 export const lang = ref<LangType>(savedLang)
+export const isSystemUpdating = ref<boolean>(false)
 
 // Apply theme to document element
 export function applyTheme(t: ThemeMode) {
