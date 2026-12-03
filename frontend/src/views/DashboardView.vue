@@ -726,11 +726,23 @@ onMounted(() => {
 <style scoped>
 .home-dashboard {
   height: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 20px 24px 32px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.home-dashboard > * {
+  flex-shrink: 0;
+}
+
+.home-dashboard::after {
+  content: '';
+  display: block;
+  height: 12px;
+  flex-shrink: 0;
 }
 
 /* Header */

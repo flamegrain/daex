@@ -1265,13 +1265,25 @@ onUnmounted(() => {
 <style scoped>
 .nodes-view {
   height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: var(--bg-main, #090d16);
   color: var(--text-main, #f8fafc);
   overflow-y: auto;
-  padding: 24px;
+  padding: 24px 24px 32px;
   gap: 20px;
+}
+
+.nodes-view > * {
+  flex-shrink: 0;
+}
+
+.nodes-view::after {
+  content: '';
+  display: block;
+  height: 12px;
+  flex-shrink: 0;
 }
 
 /* Header */

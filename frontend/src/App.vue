@@ -958,11 +958,19 @@ html, body {
 /* Workspace styling */
 .workspace {
   flex: 1;
+  min-width: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-main);
   overflow: hidden;
   position: relative;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.workspace > :not(.default-pwd-banner) {
+  flex: 1;
+  min-height: 0;
 }
 
 .placeholder-view {
