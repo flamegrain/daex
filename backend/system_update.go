@@ -208,14 +208,23 @@ func formatFileSize(bytes int64) string {
 }
 
 func getCurrentDaeVersion(daeBin string) string {
-	if daeBin == "" {
-		daeBin = "/usr/local/bin/dae"
+	candidates := []string{}
+	if strings.TrimSpace(daeBin) != "" {
+		candidates = append(candidates, strings.TrimSpace(daeBin))
 	}
-	cmd := exec.Command(daeBin, "--version")
-	out, err := cmd.Output()
-	if err == nil {
-		lines := strings.Split(string(out), "\n")
-		for _, line := range lines {
+	candidates = append(candidates, "/usr/local/bin/dae", "/usr/bin/dae", "dae")
+
+	seen := make(map[string]struct{}, len(candidates))
+	for _, bin := range candidates {
+		if _, dup := seen[bin]; dup {
+			continue
+		}
+		seen[bin] = struct{}{}
+		out, err := exec.Command(bin, "--version").Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(out), "\n") {
 			if strings.Contains(line, "dae version") {
 				fields := strings.Fields(line)
 				if len(fields) >= 3 {
@@ -224,7 +233,7 @@ func getCurrentDaeVersion(daeBin string) string {
 			}
 		}
 	}
-	return "v2.1.1" // realistic fallback
+	return "unknown"
 }
 
 // isNewerVersion compares semantic version strings (e.g. "v2.1.1" vs "v2.1.2" or date tags like "202611182212").
@@ -560,17 +569,69 @@ func getLocalRuleFileInfo(name string) (path string, sizeBytes int64, modTime st
 	return "/usr/local/share/dae/" + name, 0, "-", time.Time{}
 }
 
-func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewResponse, error) {
+func checkSystemUpdate(ctx context.Context, daeBin string, force bool) (UpdateOverviewResponse, error) {
 	updateMu.Lock()
 	defer updateMu.Unlock()
 
 	currVer := getCurrentDaeVersion(daeBin)
+
+	// Return cached upstream release metadata (5 min TTL) while always refreshing local versions & rule file stats
+	if !force && cachedUpdate != nil && time.Since(lastCheckTime) < 5*time.Minute {
+		res := *cachedUpdate
+		res.Dae.CurrentVersion = currVer
+		if res.Dae.LatestVersion != "" {
+			res.Dae.HasUpdate = isNewerVersion(currVer, res.Dae.LatestVersion)
+		}
+		res.Daex.CurrentVersion = version
+		if version != "dev" && res.Daex.LatestVersion != "" {
+			res.Daex.HasUpdate = isNewerVersion(version, res.Daex.LatestVersion)
+		}
+		freshRules := make(map[string]RuleFileInfo, len(res.Rules))
+		for k, info := range res.Rules {
+			p, sz, mod, _ := getLocalRuleFileInfo(info.Name)
+			info.Path = p
+			info.Size = formatFileSize(sz)
+			info.SizeBytes = sz
+			info.ModTime = mod
+			freshRules[k] = info
+		}
+		res.Rules = freshRules
+		return res, nil
+	}
+
 	arch := runtime.GOARCH
 	if arch == "amd64" {
 		arch = "x86_64"
 	}
 
-	// 1. Fetch dae release
+	// Fetch all 3 upstream GitHub releases concurrently to cut latency ~3x
+	var (
+		daeRel     *GitHubRelease
+		daeSource  string
+		daeErr     error
+		rulesRel   *GitHubRelease
+		rulesErr   error
+		daexRel    *GitHubRelease
+		daexSource string
+		daexErr    error
+	)
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		daeRel, daeSource, daeErr = fetchGitHubLatestRelease(ctx, "daeuniverse/dae")
+	}()
+	go func() {
+		defer wg.Done()
+		rulesRel, _, rulesErr = fetchGitHubLatestRelease(ctx, "Loyalsoldier/v2ray-rules-dat")
+	}()
+	go func() {
+		defer wg.Done()
+		daexRel, daexSource, daexErr = fetchGitHubLatestRelease(ctx, "flamegrain/daex")
+	}()
+	wg.Wait()
+
+	// 1. Build dae release info
 	daeInfo := DaeProgramInfo{
 		CurrentVersion: currVer,
 		LatestVersion:  currVer,
@@ -578,8 +639,7 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		Arch:           runtime.GOARCH,
 	}
 
-	daeRel, daeSource, err := fetchGitHubLatestRelease(ctx, "daeuniverse/dae")
-	if err == nil && daeRel != nil {
+	if daeErr == nil && daeRel != nil {
 		daeInfo.LatestVersion = daeRel.TagName
 		daeInfo.ReleaseName = daeRel.Name
 		daeInfo.PublishedAt = daeRel.PublishedAt.Local().Format("2006-01-02 15:04:05")
@@ -616,19 +676,14 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		daeInfo.Source = "offline_cache"
 		daeInfo.CheckError = "无法连接 GitHub 及镜像源（已展示最近缓存版本信息，可使用镜像重试或手动上传升级包）"
 	} else {
-		// Transparent offline fallback: still expose known latest release v2.1.2 so mirror download works,
-		// while explicitly flagging checkError so UI never misleads the user.
-		daeInfo.LatestVersion = "v2.1.2"
-		daeInfo.ReleaseName = "v2.1.2 (离线内置索引)"
-		daeInfo.PublishedAt = "2026-11-14 06:15:22"
-		daeInfo.HasUpdate = isNewerVersion(currVer, "v2.1.2")
+		daeInfo.LatestVersion = currVer
+		daeInfo.ReleaseName = currVer
+		daeInfo.HasUpdate = false
 		daeInfo.Source = "offline"
-		daeInfo.CheckError = "当前无法直连 GitHub API（已加载内置最新版本 v2.1.2 索引，点击「一键升级」将自动使用国内镜像源下载并校验 .dgst 签名，或可手动上传 .zip 离线升级）"
-		daeInfo.DownloadURL = fmt.Sprintf("https://github.com/daeuniverse/dae/releases/download/v2.1.2/dae-linux-%s.zip", arch)
-		daeInfo.Changelog = "#### Features\n- feat(api): add the native HTTP control-plane API with dae API standard\n- feat(ebpf): optimize routing & DNS fast path performance\n- fix(control): improve dialer health check and failover recovery"
+		daeInfo.CheckError = "当前无法连接 GitHub 检测 dae 最新版本（请检查网络或使用手动上传 .zip 离线升级）"
 	}
 
-	// 2. Fetch rules release (Loyalsoldier/v2ray-rules-dat)
+	// 2. Build rules release info (Loyalsoldier/v2ray-rules-dat)
 	rulesMap := make(map[string]RuleFileInfo)
 
 	geoipPath, geoipSize, geoipMod, geoipModRaw := getLocalRuleFileInfo("geoip.dat")
@@ -649,8 +704,7 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		ModTime:   geositeMod,
 	}
 
-	rulesRel, _, err := fetchGitHubLatestRelease(ctx, "Loyalsoldier/v2ray-rules-dat")
-	if err == nil && rulesRel != nil {
+	if rulesErr == nil && rulesRel != nil {
 		for _, asset := range rulesRel.Assets {
 			if asset.Name == "geoip.dat" {
 				info := rulesMap["geoip"]
@@ -672,7 +726,7 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		}
 	}
 
-	// 3. Fetch daeX self-update info (flamegrain/daex)
+	// 3. Build daeX self-update info (flamegrain/daex)
 	daexArch := runtime.GOARCH
 	daexInfo := DaexSelfInfo{
 		CurrentVersion: version,
@@ -680,7 +734,6 @@ func checkSystemUpdate(ctx context.Context, daeBin string) (UpdateOverviewRespon
 		HasUpdate:      false,
 		Arch:           daexArch,
 	}
-	daexRel, daexSource, daexErr := fetchGitHubLatestRelease(ctx, "flamegrain/daex")
 	if daexErr == nil && daexRel != nil {
 		daexInfo.LatestVersion = daexRel.TagName
 		daexInfo.ReleaseName = daexRel.Name

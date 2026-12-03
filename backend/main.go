@@ -607,7 +607,8 @@ func main() {
 
 	// 2.4 System update checks and actions
 	mux.HandleFunc("GET /api/update/check", func(w http.ResponseWriter, r *http.Request) {
-		res, err := checkSystemUpdate(r.Context(), o.DaeBin)
+		force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+		res, err := checkSystemUpdate(r.Context(), o.DaeBin, force)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return

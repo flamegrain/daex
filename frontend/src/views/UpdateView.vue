@@ -102,8 +102,18 @@ const templateMeta = ref({
 
 const overview = ref<UpdateOverview>({
   dae: {
-    currentVersion: 'v2.1.1',
-    latestVersion: 'v2.1.2',
+    currentVersion: '...',
+    latestVersion: '...',
+    hasUpdate: false,
+    releaseName: '',
+    publishedAt: '',
+    changelog: '',
+    downloadUrl: '',
+    arch: 'amd64'
+  },
+  daex: {
+    currentVersion: '...',
+    latestVersion: '...',
     hasUpdate: false,
     releaseName: '',
     publishedAt: '',
@@ -115,7 +125,7 @@ const overview = ref<UpdateOverview>({
     geoip: {
       name: 'geoip.dat',
       path: '/usr/local/share/dae/geoip.dat',
-      size: '15.8 MB',
+      size: '-',
       sizeBytes: 0,
       modTime: '-',
       latestTag: '-',
@@ -126,7 +136,7 @@ const overview = ref<UpdateOverview>({
     geosite: {
       name: 'geosite.dat',
       path: '/usr/local/share/dae/geosite.dat',
-      size: '10.5 MB',
+      size: '-',
       sizeBytes: 0,
       modTime: '-',
       latestTag: '-',
@@ -140,10 +150,28 @@ const overview = ref<UpdateOverview>({
 
 const executionLogs = ref<string[]>([])
 
-async function fetchUpdateCheck() {
+async function fetchLocalVersions() {
+  try {
+    const res = await fetch('/api/dae/status')
+    if (!res.ok) return
+    const st = await res.json()
+    const daeVer = st.installedVersion || st.runningVersion || (st.version ? String(st.version).replace(/^dae version\s+/i, '').trim() : '')
+    if (daeVer && overview.value.dae.currentVersion === '...') {
+      overview.value.dae.currentVersion = daeVer
+    }
+    if (st.daexVersion && overview.value.daex && overview.value.daex.currentVersion === '...') {
+      overview.value.daex.currentVersion = st.daexVersion
+    }
+  } catch {
+    // non-fatal, /api/update/check will still populate full overview
+  }
+}
+
+async function fetchUpdateCheck(force = false) {
   loading.value = true
   try {
-    const res = await fetch('/api/update/check')
+    const url = force ? '/api/update/check?force=1' : '/api/update/check'
+    const res = await fetch(url)
     if (res.ok) {
       overview.value = await res.json()
     }
@@ -190,7 +218,7 @@ async function pollDaeUpdateProgress() {
       daeUpdateResult.value = { success: Boolean(job.success), message: msg }
       listUpdateError.value = !job.success
       listUpdateNotification.value = msg
-      await fetchUpdateCheck()
+      await fetchUpdateCheck(true)
     }
   } catch (e) {
     console.error('Poll dae update progress failed:', e)
@@ -312,7 +340,7 @@ async function handleDaeFileUpload(event: Event) {
       listUpdateNotification.value = null
     }, 7000)
     if (result.success) {
-      await fetchUpdateCheck()
+      await fetchUpdateCheck(true)
     }
   } catch (e: any) {
     listUpdateError.value = true
@@ -346,7 +374,7 @@ async function triggerRulesUpdate(types: string[] = []) {
       setTimeout(() => {
         listUpdateNotification.value = null
       }, 7000)
-      await fetchUpdateCheck()
+      await fetchUpdateCheck(true)
     }
   } catch (e: any) {
     listUpdateError.value = true
@@ -475,7 +503,8 @@ watchEffect(() => {
 
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
-  fetchUpdateCheck()
+  fetchLocalVersions()
+  fetchUpdateCheck(false)
   fetchTemplateInfo()
   fetchRuleLists()
   // Resume live progress display if a dae update job is already running on backend
@@ -523,7 +552,7 @@ onUnmounted(() => {
         <button
           class="action-btn primary"
           :disabled="loading"
-          @click="fetchUpdateCheck"
+          @click="() => fetchUpdateCheck(true)"
         >
           <RefreshCw :size="14" :class="{ spin: loading }" />
           <span>{{ loading ? t('update.checking') : t('update.check') }}</span>
