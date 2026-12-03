@@ -25,7 +25,7 @@
 ## 📸 界面预览 (UI Screenshots)
 
 ### 1. 实时网络流量大盘与节点测速 (Dashboard)
-毫秒级上/下行动态速率折线、内核工作状态、实时出站连通性模拟测试（阿里、Google、GitHub、YouTube、OpenAI）与就绪代理节点概览。
+毫秒级上/下行动态速率折线、内核工作状态、实时出站连通性检测（阿里云、Google、GitHub、YouTube、OpenAI 及自定义目标）、代理/直连双出口公网 IP 探测与就绪代理节点概览。
 <p align="center">
   <img src="docs/screenshots/dashboard.png" width="100%" alt="daeX Dashboard" />
 </p>
@@ -241,11 +241,11 @@ systemctl enable daex
 | 启动标志 (Flag) | 环境变量 (ENV) | 默认值 | 作用说明 |
 |---|---|---|---|
 | `-listen` | `DAE_WEBUI_LISTEN` | `0.0.0.0:9091` | HTTP Web 监听地址与端口 |
-| `-dae-config` | `DAE_CONFIG` | *(必填)* | 关联的 dae 配置文件路径 |
+| `-dae-config` | `DAE_CONFIG` | *(自动探测)* | 关联的 dae 配置文件路径 |
 | `-dae-bin` | `DAE_BIN` | `/usr/local/bin/dae` | dae 核心程序执行路径 |
 | `-dae-service` | `DAE_SERVICE` | `dae` | 底层由 systemd 托管的 dae 服务名称 |
 | `-backup-dir` | `DAE_BACKUP_DIR` | `<config_dir>/backups` | 配置文件历史备份与快照目录 |
-| `-allow-system-config` | `DAE_ALLOW_SYSTEM_CONFIG` | `false` | 允许直接加载 `/etc/dae/` 或 `/usr/local/etc/dae/` 生产目录中的配置文件 |
+| `-allow-system-config` | *(仅命令行参数)* | `false` | 允许直接加载 `/etc/dae/` 或 `/usr/local/etc/dae/` 生产目录中的配置文件 |
 
 ---
 

@@ -130,12 +130,12 @@ async function handleSaveAutomation() {
     const data = await res.json()
     if (res.ok && data.ok) {
       if (data.config) automationCfg.value = { ...automationCfg.value, ...data.config }
-      automationMsg.value = { type: 'success', text: data.message || '自动化调度策略已保存' }
+      automationMsg.value = { type: 'success', text: data.message || t('settings.automation_saved') }
     } else {
-      automationMsg.value = { type: 'error', text: data.error || '保存失败' }
+      automationMsg.value = { type: 'error', text: data.error || t('settings.save_failed') }
     }
   } catch (e: any) {
-    automationMsg.value = { type: 'error', text: '网络请求失败: ' + e.message }
+    automationMsg.value = { type: 'error', text: t('settings.network_req_fail', { error: e.message }) }
   } finally {
     savingAutomation.value = false
   }
@@ -215,14 +215,14 @@ async function handleToggleLanOnly() {
     })
     const data = await res.json()
     if (res.ok && data.ok) {
-      securityMessage.value = { type: 'success', text: data.message || '访问安全策略已更新' }
+      securityMessage.value = { type: 'success', text: data.message || t('settings.security_updated') }
     } else {
       lanOnly.value = !lanOnly.value
-      securityMessage.value = { type: 'error', text: data.error || '更新失败' }
+      securityMessage.value = { type: 'error', text: data.error || t('settings.user_update_fail') }
     }
   } catch (e: any) {
     lanOnly.value = !lanOnly.value
-    securityMessage.value = { type: 'error', text: '网络请求失败: ' + e.message }
+    securityMessage.value = { type: 'error', text: t('settings.network_req_fail', { error: e.message }) }
   } finally {
     savingSecurity.value = false
   }
@@ -306,7 +306,7 @@ async function handleCreateSystemBackup() {
 }
 
 async function handleRestoreBackup(name: string) {
-  if (!(await askConfirm(t('settings.confirm_restore_backup', { name }), '恢复配置备份'))) {
+  if (!(await askConfirm(t('settings.confirm_restore_backup', { name }), t('settings.confirm_restore_title')))) {
     return
   }
   try {
@@ -328,11 +328,11 @@ async function handleRestoreBackup(name: string) {
 }
 
 async function handleDeleteBackup(name: string) {
-  if (!(await askConfirm(t('settings.confirm_delete_backup', { name }), '删除配置备份'))) return
+  if (!(await askConfirm(t('settings.confirm_delete_backup', { name }), t('settings.confirm_delete_title')))) return
   try {
     const res = await fetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('已删除配置备份')
+      toast.success(t('settings.backup_deleted'))
       await fetchSystemBackups()
     } else {
       const data = await res.json()
@@ -539,8 +539,8 @@ onMounted(() => {
           <!-- LAN-Only Security Toggle -->
           <div class="backup-switch-row" style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
             <div class="switch-info">
-              <span class="switch-title">仅允许局域网私网访问 (LAN-Only)</span>
-              <span class="switch-desc">开启后仅放行 RFC1918 私网 IP（10.x / 172.16-31.x / 192.168.x）与本机回环访问 API，防止控制台暴露在公网被未授权访问。</span>
+              <span class="switch-title">{{ t('settings.lan_only_title') }}</span>
+              <span class="switch-desc">{{ t('settings.lan_only_desc') }}</span>
             </div>
             <label class="toggle-switch">
               <input type="checkbox" v-model="lanOnly" :disabled="savingSecurity" @change="handleToggleLanOnly" />
@@ -630,7 +630,7 @@ onMounted(() => {
           <!-- Status Message -->
           <div v-if="autoBackup.lastRunAt" class="feedback-msg success" style="margin-bottom: 10px;">
             <Clock :size="15" />
-            <span>最近自动备份执行：{{ autoBackup.lastRunAt }}（{{ autoBackup.lastStatus || '已执行' }}）</span>
+            <span>{{ t('settings.auto_backup_last_run', { time: autoBackup.lastRunAt, status: autoBackup.lastStatus || t('settings.auto_backup_executed') }) }}</span>
           </div>
           <div
             v-if="backupSettingsMsg"
@@ -753,15 +753,15 @@ onMounted(() => {
       <section class="settings-card">
         <div class="card-title">
           <RefreshCw class="card-icon" :size="18" />
-          <h3>自动化维护调度（订阅刷新 &amp; 规则库更新）</h3>
+          <h3>{{ t('settings.automation_title') }}</h3>
         </div>
 
         <div class="backup-switch-row">
           <div class="switch-info">
-            <span class="switch-title">定时自动刷新机场订阅</span>
+            <span class="switch-title">{{ t('settings.automation_sub_title') }}</span>
             <span class="switch-desc">
-              按设定的小时间隔后台拉取订阅流量/到期信息并重载 dae
-              <template v-if="automationCfg.subLastRunAt"> · 上次执行: {{ automationCfg.subLastRunAt }} ({{ automationCfg.subLastStatus }})</template>
+              {{ t('settings.automation_sub_desc') }}
+              <template v-if="automationCfg.subLastRunAt"> · {{ t('settings.automation_last_run', { time: automationCfg.subLastRunAt, status: automationCfg.subLastStatus || '-' }) }}</template>
             </span>
           </div>
           <label class="toggle-switch">
@@ -772,22 +772,22 @@ onMounted(() => {
 
         <div v-if="automationCfg.subAutoRefresh" class="form-row" style="margin-top: 10px;">
           <div class="form-field">
-            <label>刷新间隔（小时）</label>
+            <label>{{ t('settings.automation_sub_interval') }}</label>
             <select v-model.number="automationCfg.subIntervalHours" class="text-input">
-              <option :value="6">每 6 小时</option>
-              <option :value="12">每 12 小时</option>
-              <option :value="24">每 24 小时</option>
-              <option :value="48">每 48 小时</option>
+              <option :value="6">{{ t('settings.automation_every_hours', { hours: 6 }) }}</option>
+              <option :value="12">{{ t('settings.automation_every_hours', { hours: 12 }) }}</option>
+              <option :value="24">{{ t('settings.automation_every_hours', { hours: 24 }) }}</option>
+              <option :value="48">{{ t('settings.automation_every_hours', { hours: 48 }) }}</option>
             </select>
           </div>
         </div>
 
         <div class="backup-switch-row" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);">
           <div class="switch-info">
-            <span class="switch-title">定时自动更新 GeoIP / GeoSite 规则库</span>
+            <span class="switch-title">{{ t('settings.automation_rules_title') }}</span>
             <span class="switch-desc">
-              按计划自动拉取最新 geoip.dat 与 geosite.dat 并热重载 dae
-              <template v-if="automationCfg.rulesLastRunAt"> · 上次执行: {{ automationCfg.rulesLastRunAt }} ({{ automationCfg.rulesLastStatus }})</template>
+              {{ t('settings.automation_rules_desc') }}
+              <template v-if="automationCfg.rulesLastRunAt"> · {{ t('settings.automation_last_run', { time: automationCfg.rulesLastRunAt, status: automationCfg.rulesLastStatus || '-' }) }}</template>
             </span>
           </div>
           <label class="toggle-switch">
@@ -798,26 +798,26 @@ onMounted(() => {
 
         <div v-if="automationCfg.rulesAutoUpdate" class="form-row" style="margin-top: 10px;">
           <div class="form-field">
-            <label>更新频率</label>
+            <label>{{ t('settings.automation_rules_freq') }}</label>
             <select v-model="automationCfg.rulesFrequency" class="text-input">
-              <option value="weekly">每周更新</option>
-              <option value="daily">每日更新</option>
+              <option value="weekly">{{ t('settings.automation_freq_weekly') }}</option>
+              <option value="daily">{{ t('settings.automation_freq_daily') }}</option>
             </select>
           </div>
           <div v-if="automationCfg.rulesFrequency === 'weekly'" class="form-field">
-            <label>每周几执行</label>
+            <label>{{ t('settings.automation_day_of_week') }}</label>
             <select v-model.number="automationCfg.rulesDayOfWeek" class="text-input">
-              <option :value="1">周一</option>
-              <option :value="2">周二</option>
-              <option :value="3">周三</option>
-              <option :value="4">周四</option>
-              <option :value="5">周五</option>
-              <option :value="6">周六</option>
-              <option :value="7">周日</option>
+              <option :value="1">{{ t('settings.day_mon') }}</option>
+              <option :value="2">{{ t('settings.day_tue') }}</option>
+              <option :value="3">{{ t('settings.day_wed') }}</option>
+              <option :value="4">{{ t('settings.day_thu') }}</option>
+              <option :value="5">{{ t('settings.day_fri') }}</option>
+              <option :value="6">{{ t('settings.day_sat') }}</option>
+              <option :value="7">{{ t('settings.day_sun') }}</option>
             </select>
           </div>
           <div class="form-field">
-            <label>执行时间</label>
+            <label>{{ t('settings.automation_exec_time') }}</label>
             <input v-model="automationCfg.rulesTime" type="time" class="text-input" />
           </div>
         </div>
@@ -831,7 +831,7 @@ onMounted(() => {
         <div class="form-actions" style="margin-top: 14px;">
           <button class="btn-save" :disabled="savingAutomation" @click="handleSaveAutomation">
             <Save :size="15" />
-            <span>{{ savingAutomation ? '保存中...' : '保存自动化策略' }}</span>
+            <span>{{ savingAutomation ? t('common.saving') : t('settings.automation_save_btn') }}</span>
           </button>
         </div>
       </section>

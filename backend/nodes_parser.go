@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func parseMockNodes(configContent string) []NodeItem {
+func parseNodesFromConfig(configContent string) []NodeItem {
 	var nodes []NodeItem
 	inNodeSection := false
 	untaggedIdx := 1
@@ -218,7 +218,7 @@ func fetchSubscriptionNodes(ctx context.Context, tag, subURL, activeConfigFile s
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "clash-meta/v1.18.0 dae/2.1.3")
+		req.Header.Set("User-Agent", "clash-meta/v1.18.0 daex/"+version)
 		client := &http.Client{Timeout: 8 * time.Second}
 		resp, err := client.Do(req)
 		if err != nil {

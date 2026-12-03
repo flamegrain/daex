@@ -217,15 +217,15 @@ async function executeAction(target: 'dae' | 'webui', action: string) {
     })
     const data = await res.json()
     if (res.ok && data.ok) {
-      showToast('success', data.message || `${target} ${action} 成功`)
+      showToast('success', data.message || t('service.action_success', { target, action }))
       await fetchServiceStatus(false)
       if (target === 'dae' && showDaeLogs.value) fetchLogs('dae')
       if (target === 'webui' && showWebuiLogs.value) fetchLogs('webui')
     } else {
-      showToast('error', data.error || (data.details ? `${data.error}: ${data.details}` : '操作失败'))
+      showToast('error', data.error || (data.details ? `${data.error}: ${data.details}` : t('service.action_failed')))
     }
   } catch (err: any) {
-    showToast('error', err.message || '网络请求异常')
+    showToast('error', err.message || t('common.request_failed', { error: String(err) }))
   } finally {
     actionLoading.value[opKey] = false
   }
@@ -246,7 +246,7 @@ function startReconnectFlow() {
         if (res.ok) {
           clearInterval(reconnectTimer)
           restartingWebui.value = false
-          showToast('success', 'WebUI 控制台重连成功！')
+          showToast('success', t('service.webui_reconnected'))
           await fetchServiceStatus(true)
           if (showWebuiLogs.value) fetchLogs('webui')
         }
@@ -258,7 +258,7 @@ function startReconnectFlow() {
     if (reconnectElapsed.value > 30) {
       clearInterval(reconnectTimer)
       restartingWebui.value = false
-      showToast('error', '重连超时，请检查服务状态或手动刷新网页。')
+      showToast('error', t('service.webui_reconnect_timeout'))
     }
   }, 1000)
 }
@@ -321,10 +321,10 @@ onUnmounted(() => {
           class="btn btn-secondary btn-sm"
           :class="{ active: autoPoll }"
           @click="autoPoll = !autoPoll"
-          :title="autoPoll ? '自动轮询 (开启)' : '自动轮询 (暂停)'"
+          :title="autoPoll ? t('service.auto_poll_on') : t('service.auto_poll_off')"
         >
           <component :is="autoPoll ? Pause : Play" :size="13" />
-          <span>{{ t('service.auto_refresh') }} ({{ autoPoll ? '开' : '关' }})</span>
+          <span>{{ t('service.auto_refresh') }} ({{ autoPoll ? t('common.on') : t('common.off') }})</span>
         </button>
 
         <!-- Doctor Self-Check Button -->

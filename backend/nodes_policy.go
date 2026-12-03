@@ -234,7 +234,7 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 	model := parseDaeConfigToModel(content)
 
 	// Parse nodes
-	nodes := parseMockNodes(content)
+	nodes := parseNodesFromConfig(content)
 	if nodes == nil {
 		nodes = []NodeItem{}
 	}
@@ -444,7 +444,7 @@ func pingNodes(keys []string, activeConfigFile string) ([]NodePingResult, int64,
 	if err != nil {
 		return nil, 0, err
 	}
-	nodes := parseMockNodes(string(b))
+	nodes := parseNodesFromConfig(string(b))
 
 	targetKeys := make(map[string]bool)
 	for _, k := range keys {
@@ -497,7 +497,7 @@ func traceRouting(req RouteTraceRequest, activeConfigFile string) (RouteTraceRes
 	}
 	content := string(b)
 	model := parseDaeConfigToModel(content)
-	nodes := parseMockNodes(content)
+	nodes := parseNodesFromConfig(content)
 
 	nodeMap := make(map[string]NodeItem)
 	for _, n := range nodes {

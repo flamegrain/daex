@@ -83,63 +83,7 @@ interface EgressCheckData {
 const dashboardData = ref<any>(null)
 const loading = ref(true)
 
-const connectivityList = ref<ConnectivityItem[]>([
-  {
-    id: 'aliyun',
-    name: '阿里云访问检测',
-    category: '国内直连',
-    url: 'https://www.aliyun.com',
-    expectedOut: '国内直连',
-    status: 'pending',
-    latency: -1,
-    httpCode: 0,
-    message: '等待真实连通检测'
-  },
-  {
-    id: 'google',
-    name: 'Google 访问检测',
-    category: '国际搜索',
-    url: 'https://www.google.com/generate_204',
-    expectedOut: '海外代理',
-    status: 'pending',
-    latency: -1,
-    httpCode: 0,
-    message: '等待真实连通检测'
-  },
-  {
-    id: 'github',
-    name: 'GitHub 访问检测',
-    category: '开发者服务',
-    url: 'https://github.com',
-    expectedOut: '海外代理',
-    status: 'pending',
-    latency: -1,
-    httpCode: 0,
-    message: '等待真实连通检测'
-  },
-  {
-    id: 'youtube',
-    name: 'YouTube 访问检测',
-    category: '流媒体服务',
-    url: 'https://www.youtube.com/generate_204',
-    expectedOut: '海外代理',
-    status: 'pending',
-    latency: -1,
-    httpCode: 0,
-    message: '等待真实连通检测'
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI 访问检测',
-    category: 'AI 大模型',
-    url: 'https://api.openai.com/v1/models',
-    expectedOut: '原生解锁',
-    status: 'pending',
-    latency: -1,
-    httpCode: 0,
-    message: '等待真实连通检测'
-  }
-])
+const connectivityList = ref<ConnectivityItem[]>([])
 
 const readyNodesCount = computed(() => {
   const list: NodeItem[] = dashboardData.value?.nodes || []
@@ -157,7 +101,7 @@ const emergencyDirectBusy = ref(false)
 const emergencyDirectMsg = ref('')
 
 async function triggerEmergencyDirect() {
-  if (!(await askConfirm('确认切换为「安全直连模式」？系统将备份当前配置并把兜底流量临时改为 direct 直连，避免因代理节点不可用导致网关断网。', '安全直连模式'))) {
+  if (!(await askConfirm(t('dashboard.emergency_confirm_msg'), t('dashboard.emergency_confirm_title')))) {
     return
   }
   emergencyDirectBusy.value = true
@@ -166,14 +110,14 @@ async function triggerEmergencyDirect() {
     const res = await fetch('/api/config/emergency-direct', { method: 'POST' })
     const data = await res.json()
     if (res.ok && data.ok) {
-      emergencyDirectMsg.value = data.message || '已切换为安全直连模式'
+      emergencyDirectMsg.value = data.message || t('dashboard.emergency_done')
       toast.success(emergencyDirectMsg.value)
       await fetchDashboard()
     } else {
-      toast.error(data.error || '切换失败')
+      toast.error(data.error || t('dashboard.emergency_failed'))
     }
   } catch (e: any) {
-    toast.error('请求失败: ' + (e?.message || e))
+    toast.error(t('common.request_failed', { error: e?.message || e }))
   } finally {
     emergencyDirectBusy.value = false
   }
@@ -333,12 +277,12 @@ async function addCustomTarget() {
       newTargetName.value = ''
       newTargetUrl.value = ''
       showAddTargetForm.value = false
-      toast.success(`已添加检测目标: ${data.target.name}`)
+      toast.success(t('dashboard.add_target_added', { name: data.target.name }))
     } else {
-      toast.error(data.error || '添加自定义检测目标失败')
+      toast.error(data.error || t('dashboard.add_target_failed'))
     }
   } catch (e: any) {
-    toast.error('添加失败: ' + (e?.message || e))
+    toast.error(t('common.request_failed', { error: e?.message || e }))
   } finally {
     addingTarget.value = false
   }
@@ -350,7 +294,8 @@ async function deleteCustomTarget(id: string) {
       method: 'DELETE'
     })
     if (res.ok) {
-      connectivityList.value = connectivityList.value.filter(t => t.id !== id)
+      connectivityList.value = connectivityList.value.filter(item => item.id !== id)
+      toast.success(t('dashboard.del_target_done'))
     }
   } catch (e) {
     console.error('Delete target error:', e)
@@ -389,21 +334,19 @@ onMounted(() => {
       <div class="cold-start-left">
         <AlertTriangle :size="20" class="cold-icon" />
         <div>
-          <h4>当前未检测到可用代理节点（0 个可达）</h4>
-          <p>
-            示例配置或不可达节点无法承载海外代理流量。请先通过「快速设置」导入真实订阅/节点，或点击「一键安全直连」防止网关断网。
-          </p>
+          <h4>{{ t('dashboard.cold_title') }}</h4>
+          <p>{{ t('dashboard.cold_desc') }}</p>
           <p v-if="emergencyDirectMsg" class="emergency-ok">{{ emergencyDirectMsg }}</p>
         </div>
       </div>
       <div class="cold-start-actions">
         <button class="btn-cs-primary" @click="emit('navigate-tab', 'quick-setup')">
           <Wand2 :size="14" />
-          <span>前往快速设置</span>
+          <span>{{ t('dashboard.cold_goto_quick') }}</span>
         </button>
         <button class="btn-cs-safe" :disabled="emergencyDirectBusy" @click="triggerEmergencyDirect">
           <ShieldCheck :size="14" />
-          <span>{{ emergencyDirectBusy ? '切换中...' : '一键安全直连' }}</span>
+          <span>{{ emergencyDirectBusy ? t('dashboard.cold_switching') : t('dashboard.cold_emergency_btn') }}</span>
         </button>
       </div>
     </div>
@@ -456,7 +399,7 @@ onMounted(() => {
         <div class="metric-sub">
           <span>PID: {{ dashboardData?.dae?.MainPID || '-' }}</span>
           <span class="sep">|</span>
-          <span>{{ dashboardData?.dae?.version?.split(' ')[2] || 'v2.1.1' }}</span>
+          <span>{{ dashboardData?.dae?.runningVersion || dashboardData?.dae?.installedVersion || dashboardData?.dae?.version?.split(' ')[2] || '-' }}</span>
         </div>
       </div>
 
@@ -504,7 +447,7 @@ onMounted(() => {
             <button
               class="btn-add-target"
               @click="showAddTargetForm = !showAddTargetForm"
-              title="添加自定义检测目标"
+              :title="t('dashboard.add_target_tip')"
             >
               <Plus :size="13" />
             </button>
@@ -523,37 +466,37 @@ onMounted(() => {
         <!-- Egress Public IP Strip -->
         <div class="egress-strip">
           <div class="egress-item">
-            <span class="egress-label">代理出口</span>
-            <span v-if="checkingEgress && !egressData" class="egress-val muted">探测中...</span>
+            <span class="egress-label">{{ t('dashboard.egress_proxy') }}</span>
+            <span v-if="checkingEgress && !egressData" class="egress-val muted">{{ t('dashboard.egress_probing') }}</span>
             <span v-else-if="egressData?.proxy?.ip" class="egress-val mono" :title="egressData.proxy.source">
               {{ egressData.proxy.flag }} {{ egressData.proxy.ip }} ({{ egressData.proxy.country }})
             </span>
-            <span v-else class="egress-val err">{{ egressData?.proxy?.error || '不可达' }}</span>
+            <span v-else class="egress-val err">{{ egressData?.proxy?.error || t('dashboard.egress_unreachable') }}</span>
           </div>
           <div class="egress-item">
-            <span class="egress-label">国内直连</span>
-            <span v-if="checkingEgress && !egressData" class="egress-val muted">探测中...</span>
+            <span class="egress-label">{{ t('dashboard.egress_direct') }}</span>
+            <span v-if="checkingEgress && !egressData" class="egress-val muted">{{ t('dashboard.egress_probing') }}</span>
             <span v-else-if="egressData?.direct?.ip" class="egress-val mono" :title="egressData.direct.source">
               {{ egressData.direct.flag }} {{ egressData.direct.ip }}
             </span>
             <span v-else class="egress-val muted">-</span>
           </div>
-          <button class="btn-test-icon" :disabled="checkingEgress" @click="checkEgressIP" title="刷新出口公网 IP">
+          <button class="btn-test-icon" :disabled="checkingEgress" @click="checkEgressIP" :title="t('dashboard.egress_refresh_tip')">
             <RefreshCw :size="11" :class="{ spin: checkingEgress }" />
           </button>
         </div>
 
         <!-- Inline Add Custom Target Form -->
         <div v-if="showAddTargetForm" class="add-target-bar">
-          <input v-model="newTargetName" placeholder="名称 (如 Claude)" class="add-target-input name" />
+          <input v-model="newTargetName" :placeholder="t('dashboard.add_target_name_ph')" class="add-target-input name" />
           <input
             v-model="newTargetUrl"
-            placeholder="https://claude.ai"
+            :placeholder="t('dashboard.add_target_url_ph')"
             class="add-target-input url"
             @keydown.enter="addCustomTarget"
           />
           <button class="btn-add-submit" :disabled="addingTarget" @click="addCustomTarget">
-            {{ addingTarget ? '...' : '添加' }}
+            {{ addingTarget ? '...' : t('common.add') }}
           </button>
         </div>
 
@@ -672,7 +615,7 @@ onMounted(() => {
                 v-if="item.custom"
                 class="btn-test-icon del"
                 @click="deleteCustomTarget(item.id)"
-                title="删除自定义目标"
+                :title="t('dashboard.del_target_tip')"
               >
                 <X :size="11" />
               </button>

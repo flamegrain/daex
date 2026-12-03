@@ -100,14 +100,14 @@ async function addQuickRule(target: string, action: 'direct' | 'proxy' | 'block'
     })
     const data = await res.json()
     if (res.ok && data.ok) {
-      quickRuleMsg.value = data.message || `已添加分流规则: ${host} -> ${action}`
+      quickRuleMsg.value = data.message || t('logs.quick_added', { host, action })
       toast.success(quickRuleMsg.value)
       setTimeout(() => { quickRuleMsg.value = '' }, 6000)
     } else {
-      toast.error(data.error || '添加快捷规则失败')
+      toast.error(data.error || t('logs.quick_failed'))
     }
   } catch (e: any) {
-    toast.error('请求失败: ' + (e?.message || e))
+    toast.error(t('common.request_failed', { error: e?.message || e }))
   } finally {
     quickRuleBusy.value = ''
   }
@@ -262,11 +262,11 @@ function downloadBackupItem(name: string) {
 }
 
 async function deleteBackupItem(name: string) {
-  if (!(await askConfirm(t('logs.confirm_delete_backup', { name }), '删除日志备份'))) return
+  if (!(await askConfirm(t('logs.confirm_delete_backup', { name }), t('logs.confirm_delete_title')))) return
   try {
     const res = await fetch(`/api/logs/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('已删除日志备份')
+      toast.success(t('logs.deleted_backup'))
       await fetchBackups()
     }
   } catch (e: any) {
@@ -681,7 +681,7 @@ onUnmounted(() => {
         @click="activeViewTab = 'logs'"
       >
         <Terminal :size="14" />
-        <span>实时运行日志</span>
+        <span>{{ t('logs.tab_runtime') }}</span>
       </button>
       <button
         class="subtab-btn"
@@ -689,7 +689,7 @@ onUnmounted(() => {
         @click="activeViewTab = 'connections'; fetchConnectionsAudit()"
       >
         <Search :size="14" />
-        <span>实时连接审计与快捷分流</span>
+        <span>{{ t('logs.tab_connections') }}</span>
         <span v-if="connEvents.length > 0" class="subtab-count">{{ connEvents.length }}</span>
       </button>
     </div>
@@ -702,13 +702,13 @@ onUnmounted(() => {
           <input
             v-model="connSearch"
             type="text"
-            placeholder="按目标域名、IP、来源设备或出站策略过滤..."
+            :placeholder="t('logs.conn_search_ph')"
             class="search-input"
           />
         </div>
         <button class="btn btn-secondary btn-sm" :disabled="connLoading" @click="fetchConnectionsAudit">
           <RefreshCw :size="13" :class="{ spin: connLoading }" />
-          <span>刷新连接审计</span>
+          <span>{{ t('logs.conn_refresh') }}</span>
         </button>
       </div>
 
@@ -721,12 +721,12 @@ onUnmounted(() => {
         <table class="audit-table">
           <thead>
             <tr>
-              <th style="width: 110px;">时间</th>
-              <th style="width: 130px;">来源 IP</th>
-              <th>目标域名 / 地址</th>
-              <th style="width: 80px;">协议</th>
-              <th style="width: 110px;">命中出站</th>
-              <th style="width: 210px; text-align: right;">一键加入分流规则</th>
+              <th style="width: 110px;">{{ t('logs.conn_col_time') }}</th>
+              <th style="width: 130px;">{{ t('logs.conn_col_src') }}</th>
+              <th>{{ t('logs.conn_col_dst') }}</th>
+              <th style="width: 80px;">{{ t('logs.conn_col_proto') }}</th>
+              <th style="width: 110px;">{{ t('logs.conn_col_outbound') }}</th>
+              <th style="width: 210px; text-align: right;">{{ t('logs.conn_col_quick') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -744,23 +744,23 @@ onUnmounted(() => {
                     class="qr-btn direct"
                     :disabled="!!quickRuleBusy"
                     @click="addQuickRule(ev.domain || ev.destination || '', 'direct')"
-                  >加直连</button>
+                  >{{ t('logs.quick_direct') }}</button>
                   <button
                     class="qr-btn proxy"
                     :disabled="!!quickRuleBusy"
                     @click="addQuickRule(ev.domain || ev.destination || '', 'proxy')"
-                  >加代理</button>
+                  >{{ t('logs.quick_proxy') }}</button>
                   <button
                     class="qr-btn block"
                     :disabled="!!quickRuleBusy"
                     @click="addQuickRule(ev.domain || ev.destination || '', 'block')"
-                  >加阻断</button>
+                  >{{ t('logs.quick_block') }}</button>
                 </div>
               </td>
             </tr>
             <tr v-if="filteredConnections.length === 0">
               <td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">
-                {{ connLoading ? '正在从 journalctl 解析 dae 连接审计记录...' : '暂无近期连接审计记录（确保 dae.service 的 log_level 为 info 或 debug）' }}
+                {{ connLoading ? t('logs.conn_loading') : t('logs.conn_empty') }}
               </td>
             </tr>
           </tbody>

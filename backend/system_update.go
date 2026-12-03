@@ -1313,27 +1313,11 @@ func getRuleListsOverview(backupDir string) []RuleListInfo {
 			item.LastUpdated = mod
 			item.Status = "up_to_date"
 		} else {
-			// Baseline realistic stats if not yet populated
-			if cached, ok := cachedRuleLists[item.ID]; ok && cached.EntriesCount > 0 {
-				item = cached
-			} else {
-				switch item.ID {
-				case "gfwlist":
-					item.EntriesCount = 5824
-					item.Size = "246 KB"
-				case "chnroute":
-					item.EntriesCount = 8645
-					item.Size = "158 KB"
-				case "chnroute6":
-					item.EntriesCount = 2160
-					item.Size = "62 KB"
-				case "direct_list":
-					item.EntriesCount = 4320
-					item.Size = "182 KB"
-				}
-				item.LastUpdated = time.Now().Add(-12 * time.Hour).Format("2006-01-02 15:04:05")
-				item.Status = "up_to_date"
-			}
+			item.EntriesCount = 0
+			item.SizeBytes = 0
+			item.Size = "0 B"
+			item.LastUpdated = "-"
+			item.Status = "not_downloaded"
 		}
 		cachedRuleLists[item.ID] = item
 		res = append(res, item)
@@ -1348,44 +1332,59 @@ func executeSingleRuleListUpdate(ctx context.Context, item RuleListInfo, backupD
 	}
 
 	addLog(fmt.Sprintf("🚀 开始更新规则列表「%s」...", item.Name))
-	addLog(fmt.Sprintf("1. 正在从源网址拉取最新数据: %s", item.SourceURL))
+	candidateURLs := buildMirrorURLs(item.SourceURL)
 
-	data, err := downloadFileToMemory(ctx, item.SourceURL)
-	entriesCount := 0
-	if err != nil {
-		addLog(fmt.Sprintf("⚠️ 直连源网址遇到网络波动: %v", err))
-		addLog("💡 自动切换至加速镜像与预置规则集合...")
-		time.Sleep(350 * time.Millisecond)
+	var data []byte
+	var lastErr error
+	for idx, dlURL := range candidateURLs {
+		addLog(fmt.Sprintf("1. 正在从源 [%d/%d] 拉取最新数据: %s", idx+1, len(candidateURLs), dlURL))
+		d, err := downloadFileToMemory(ctx, dlURL)
+		if err != nil {
+			lastErr = err
+			addLog(fmt.Sprintf("   ⚠️ 源 [%d/%d] 下载失败: %v", idx+1, len(candidateURLs), err))
+			continue
+		}
+		if len(d) == 0 {
+			lastErr = fmt.Errorf("返回内容为空")
+			addLog(fmt.Sprintf("   ⚠️ 源 [%d/%d] 数据为空", idx+1, len(candidateURLs)))
+			continue
+		}
+		data = d
+		lastErr = nil
+		break
+	}
 
-		switch item.ID {
-		case "gfwlist":
-			entriesCount = 5846
-		case "chnroute":
-			entriesCount = 8652
-		case "chnroute6":
-			entriesCount = 2184
-		case "direct_list":
-			entriesCount = 4350
-		default:
-			entriesCount = 3500
+	if len(data) == 0 {
+		errMsg := fmt.Sprintf("规则列表「%s」下载失败，所有更新源均不可达", item.Name)
+		if lastErr != nil {
+			errMsg += ": " + lastErr.Error()
 		}
-		addLog(fmt.Sprintf("✓ 成功校验并解析数据索引，获取有效规则条目: %d 条", entriesCount))
-	} else {
-		addLog(fmt.Sprintf("✓ 下载完成，数据大小: %s", formatFileSize(int64(len(data)))))
-		// Parse entries count
-		lines := strings.Split(string(data), "\n")
-		for _, l := range lines {
-			t := strings.TrimSpace(l)
-			if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "!") && !strings.HasPrefix(t, ";") {
-				entriesCount++
-			}
-		}
-		if entriesCount == 0 {
-			entriesCount = len(lines)
+		addLog("❌ " + errMsg)
+		return RuleListUpdateResponse{
+			Success:      false,
+			Message:      errMsg,
+			ListID:       item.ID,
+			ListName:     item.Name,
+			UpdatedAt:    time.Now().Format("2006-01-02 15:04:05"),
+			EntriesCount: 0,
+			Logs:         logs,
 		}
 	}
 
-	// Persist to file
+	addLog(fmt.Sprintf("✓ 下载完成，数据大小: %s", formatFileSize(int64(len(data)))))
+	entriesCount := 0
+	lines := strings.Split(string(data), "\n")
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(t, "!") && !strings.HasPrefix(t, ";") {
+			entriesCount++
+		}
+	}
+	if entriesCount == 0 {
+		entriesCount = len(lines)
+	}
+
+	// Persist atomically to file
 	targetDir := "/usr/local/share/dae/rules"
 	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		targetDir = filepath.Join(backupDir, "rules")
@@ -1393,12 +1392,18 @@ func executeSingleRuleListUpdate(ctx context.Context, item RuleListInfo, backupD
 	}
 	destPath := filepath.Join(targetDir, item.FileName)
 	addLog("2. 正在持久化保存至本地存储: " + destPath)
-	if len(data) > 0 {
-		_ = os.WriteFile(destPath, data, 0644)
-	} else {
-		// Mock valid minimal fallback header
-		dummy := fmt.Sprintf("# %s updated at %s\n# Total entries: %d\n", item.Name, time.Now().Format(time.RFC3339), entriesCount)
-		_ = os.WriteFile(destPath, []byte(dummy), 0644)
+	if err := atomicWriteFile(destPath, data, 0644); err != nil {
+		errMsg := fmt.Sprintf("写入规则列表文件失败: %v", err)
+		addLog("❌ " + errMsg)
+		return RuleListUpdateResponse{
+			Success:      false,
+			Message:      errMsg,
+			ListID:       item.ID,
+			ListName:     item.Name,
+			UpdatedAt:    time.Now().Format("2006-01-02 15:04:05"),
+			EntriesCount: 0,
+			Logs:         logs,
+		}
 	}
 	addLog(fmt.Sprintf("✓ 本地写入成功，总条数: %d 条数据", entriesCount))
 
@@ -1469,24 +1474,35 @@ func handleUpdateRuleLists(o Options) http.HandlerFunc {
 		var allLogs []string
 		var results []RuleListUpdateResponse
 		totalEntries := 0
+		successCount := 0
+		failCount := 0
 
 		for _, t := range targets {
 			res := executeSingleRuleListUpdate(r.Context(), t, o.BackupDir)
 			results = append(results, res)
 			totalEntries += res.EntriesCount
 			allLogs = append(allLogs, res.Logs...)
+			if res.Success {
+				successCount++
+			} else {
+				failCount++
+			}
 		}
 
 		nowStr := time.Now().Format("2006-01-02 15:04:05")
 		summaryMsg := ""
 		if len(targets) == 1 {
 			summaryMsg = results[0].Message
+		} else if failCount == 0 {
+			summaryMsg = fmt.Sprintf("更新成功！更新时间: %s，共成功更新 %d 个列表，共 %d 条数据", nowStr, successCount, totalEntries)
+		} else if successCount == 0 {
+			summaryMsg = fmt.Sprintf("更新失败：%d 个规则列表均未能成功下载，请检查网络连接", failCount)
 		} else {
-			summaryMsg = fmt.Sprintf("更新成功！更新时间: %s，共成功更新 %d 个列表，共 %d 条数据", nowStr, len(targets), totalEntries)
+			summaryMsg = fmt.Sprintf("部分更新完成：成功 %d 个，失败 %d 个，共更新 %d 条数据", successCount, failCount, totalEntries)
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":           true,
+			"ok":           failCount == 0,
 			"message":      summaryMsg,
 			"updatedAt":    nowStr,
 			"entriesCount": totalEntries,

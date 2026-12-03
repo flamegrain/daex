@@ -170,7 +170,7 @@ function formatTrafficGB(bytes: number): string {
 }
 
 function formatExpireDate(unixSec: number): string {
-  if (!unixSec || unixSec <= 0) return '长期 / 未知'
+  if (!unixSec || unixSec <= 0) return t('nodes.subs_expire_unknown')
   const d = new Date(unixSec * 1000)
   return d.toLocaleDateString('zh-CN')
 }
@@ -653,11 +653,11 @@ onMounted(() => {
       <section v-else-if="activeTab === 'groups'" class="groups-container">
         <div class="groups-action-banner">
           <div class="banner-text">
-            <h4 class="m-0 text-main">策略分组调度管理 ({{ overview.groups.length }})</h4>
-            <span class="subtext">支持多策略分组管理、节点订阅联动与 fixed(N) 固定节点绑定</span>
+            <h4 class="m-0 text-main">{{ t('nodes.groups_header', { count: overview.groups.length }) }}</h4>
+            <span class="subtext">{{ t('nodes.groups_subtext') }}</span>
           </div>
           <button class="btn btn-primary btn-sm" @click="emit('navigate-tab', 'config')">
-            <Layers :size="13" /> 前往配置管理新建/调整策略分组
+            <Layers :size="13" /> {{ t('nodes.groups_manage_btn') }}
           </button>
         </div>
 
@@ -742,8 +742,8 @@ onMounted(() => {
       <section v-else-if="activeTab === 'subscriptions'" class="subs-container">
         <div class="groups-action-banner" style="margin-bottom: 16px;">
           <div class="banner-text">
-            <h4 class="m-0 text-main">机场订阅流量与到期监控 ({{ overview.subscriptions.length }})</h4>
-            <span class="subtext">自动解析 HTTP Subscription-Userinfo 响应头，支持一键拉取最新流量余量与到期时间</span>
+            <h4 class="m-0 text-main">{{ t('nodes.subs_header', { count: overview.subscriptions.length }) }}</h4>
+            <span class="subtext">{{ t('nodes.subs_subtext') }}</span>
           </div>
           <button
             class="action-btn primary"
@@ -751,7 +751,7 @@ onMounted(() => {
             @click="refreshSubscriptions('')"
           >
             <RefreshCw :size="13" :class="{ spin: refreshingAllSubs }" />
-            <span>{{ refreshingAllSubs ? '正在拉取订阅信息...' : '一键刷新全部订阅' }}</span>
+            <span>{{ refreshingAllSubs ? t('nodes.subs_refreshing_all') : t('nodes.subs_refresh_all') }}</span>
           </button>
         </div>
 
@@ -783,7 +783,7 @@ onMounted(() => {
               <template v-else>
                 <div v-if="subMetas[sub.tag].totalBytes > 0" class="sub-usage-wrap">
                   <div class="sub-usage-row">
-                    <span>已用 {{ formatTrafficGB((subMetas[sub.tag].uploadBytes || 0) + (subMetas[sub.tag].downloadBytes || 0)) }} / {{ formatTrafficGB(subMetas[sub.tag].totalBytes) }}</span>
+                    <span>{{ t('nodes.subs_used', { used: formatTrafficGB((subMetas[sub.tag].uploadBytes || 0) + (subMetas[sub.tag].downloadBytes || 0)), total: formatTrafficGB(subMetas[sub.tag].totalBytes) }) }}</span>
                     <strong>{{ getSubUsagePercent(subMetas[sub.tag]) }}%</strong>
                   </div>
                   <div class="sub-progress-bg">
@@ -795,8 +795,8 @@ onMounted(() => {
                   </div>
                 </div>
                 <div class="sub-meta-footer">
-                  <span>到期时间: {{ formatExpireDate(subMetas[sub.tag].expireUnix) }}</span>
-                  <span>更新于: {{ subMetas[sub.tag].lastUpdated || '-' }}</span>
+                  <span>{{ t('nodes.subs_expire', { date: formatExpireDate(subMetas[sub.tag].expireUnix) }) }}</span>
+                  <span>{{ t('nodes.subs_updated', { time: subMetas[sub.tag].lastUpdated || '-' }) }}</span>
                 </div>
               </template>
             </div>
@@ -810,7 +810,7 @@ onMounted(() => {
                 @click="refreshSubscriptions(sub.tag)"
               >
                 <RefreshCw :size="12" :class="{ spin: refreshingSub === sub.tag }" />
-                <span>{{ refreshingSub === sub.tag ? '刷新中...' : '拉取流量/节点' }}</span>
+                <span>{{ refreshingSub === sub.tag ? t('nodes.subs_refreshing') : t('nodes.subs_refresh_single') }}</span>
               </button>
             </div>
           </div>

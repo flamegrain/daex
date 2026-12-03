@@ -1078,7 +1078,7 @@ onMounted(async () => {
                 <input
                   v-model="ruleSearchQuery"
                   type="text"
-                  placeholder="搜索规则条件或出站目标..."
+                  :placeholder="t('routing.search_ph')"
                   class="search-input"
                   style="padding: 5px 10px 5px 28px; font-size: 12px;"
                 />
@@ -1196,9 +1196,9 @@ onMounted(async () => {
                       class="btn-icon"
                       :class="{ 'rule-off-btn': rule.disabled, 'rule-on-btn': !rule.disabled }"
                       @click="toggleRuleDisabled(idx)"
-                      :title="rule.disabled ? '当前已停用，点击重新启用' : '点击临时停用此规则（注释保留，不删除）'"
+                      :title="rule.disabled ? t('routing.toggle_enable_tip') : t('routing.toggle_disable_tip')"
                     >
-                      <span style="font-size: 11px; font-weight: 700;">{{ rule.disabled ? '停用' : '启用' }}</span>
+                      <span style="font-size: 11px; font-weight: 700;">{{ rule.disabled ? t('routing.state_disabled') : t('routing.state_enabled') }}</span>
                     </button>
                     <button
                       class="btn-icon"

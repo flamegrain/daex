@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { t } from './useSettings'
 
 export type ToastType = 'success' | 'error' | 'warn' | 'info'
 
@@ -45,25 +46,25 @@ export const toast = {
 
 export const confirmState = ref<ConfirmState>({
   visible: false,
-  title: '确认操作',
+  title: '',
   message: '',
-  confirmText: '确认',
-  cancelText: '取消'
+  confirmText: '',
+  cancelText: ''
 })
 
 let confirmResolver: ((ok: boolean) => void) | null = null
 
-export function askConfirm(message: string, title = '确认操作'): Promise<boolean> {
+export function askConfirm(message: string, title?: string): Promise<boolean> {
   if (confirmResolver) {
     confirmResolver(false)
     confirmResolver = null
   }
   confirmState.value = {
     visible: true,
-    title,
+    title: title || t('common.confirm_action'),
     message,
-    confirmText: '确认',
-    cancelText: '取消'
+    confirmText: t('common.confirm'),
+    cancelText: t('common.cancel')
   }
   return new Promise<boolean>((resolve) => {
     confirmResolver = resolve

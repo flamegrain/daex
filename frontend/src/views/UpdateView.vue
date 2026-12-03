@@ -215,7 +215,7 @@ async function pollDaeUpdateProgress() {
     } else if (job.done) {
       stopDaePolling()
       updatingDae.value = false
-      const msg = job.message || (job.success ? 'dae 核心主程序升级成功并已重启生效' : 'dae 核心主程序升级失败')
+      const msg = job.message || (job.success ? t('update.dae.success') : t('update.dae.failed'))
       daeUpdateResult.value = { success: Boolean(job.success), message: msg }
       listUpdateError.value = !job.success
       listUpdateNotification.value = msg
@@ -231,7 +231,7 @@ async function triggerDaeUpdate() {
   updatingDae.value = true
   daeUpdateResult.value = null
   daeUpdatePercent.value = 5
-  daeUpdatePhase.value = '正在启动更新任务...'
+  daeUpdatePhase.value = t('update.dae.starting')
   executionLogs.value = [
     t('update.log_prepare_dae', { time: new Date().toLocaleTimeString(), version: overview.value.dae.latestVersion })
   ]
@@ -277,10 +277,10 @@ async function triggerDaeUpdate() {
 
 async function triggerDaexUpdate() {
   if (updatingDaex.value) return
-  if (!(await askConfirm('确认在线升级 daeX 控制台主程序？更新完成后服务将自动重启约 2 秒。', '升级 daeX 控制台'))) return
+  if (!(await askConfirm(t('update.daex.confirm_msg'), t('update.daex.confirm_title')))) return
   updatingDaex.value = true
   executionLogs.value = [
-    `[${new Date().toLocaleTimeString()}] 🚀 正在准备升级 daeX 控制台 (${overview.value.daex?.latestVersion || 'latest'})...`
+    t('update.daex.log_prepare', { time: new Date().toLocaleTimeString(), version: overview.value.daex?.latestVersion || 'latest' })
   ]
   try {
     const res = await fetch('/api/update/daex', {
@@ -295,14 +295,15 @@ async function triggerDaexUpdate() {
       executionLogs.value = result.logs
     }
     listUpdateError.value = !result.success
-    listUpdateNotification.value = result.message || (result.success ? 'daeX 控制台更新成功，即将自动刷新页面' : 'daeX 控制台更新失败')
+    listUpdateNotification.value = result.message || (result.success ? t('update.daex.success') : t('update.daex.failed'))
     if (result.success) {
       setTimeout(() => window.location.reload(), 3500)
     }
   } catch (e: any) {
     listUpdateError.value = true
-    listUpdateNotification.value = '请求异常: ' + (e?.message || e)
-    executionLogs.value.push('请求异常: ' + (e?.message || e))
+    const errText = t('update.log_req_failed', { error: e?.message || e })
+    listUpdateNotification.value = errText
+    executionLogs.value.push(errText)
   } finally {
     updatingDaex.value = false
   }
@@ -336,7 +337,7 @@ async function handleDaeFileUpload(event: Event) {
       executionLogs.value = result.logs
     }
     listUpdateError.value = !result.success
-    listUpdateNotification.value = result.message || (result.success ? 'dae 离线安装包升级成功' : 'dae 离线安装包升级失败')
+    listUpdateNotification.value = result.message || (result.success ? t('update.dae.upload_success') : t('update.dae.upload_failed'))
     setTimeout(() => {
       listUpdateNotification.value = null
     }, 7000)
@@ -371,7 +372,7 @@ async function triggerRulesUpdate(types: string[] = []) {
         executionLogs.value = result.logs
       }
       listUpdateError.value = !result.success
-      listUpdateNotification.value = result.message || (result.success ? '规则库更新成功' : '规则库更新失败')
+      listUpdateNotification.value = result.message || (result.success ? t('update.rules.success') : t('update.rules.failed'))
       setTimeout(() => {
         listUpdateNotification.value = null
       }, 7000)
@@ -486,7 +487,7 @@ async function triggerRuleListUpdate(listId?: string) {
 function handleBeforeUnload(e: BeforeUnloadEvent) {
   if (isSystemUpdating.value) {
     e.preventDefault()
-    e.returnValue = '当前系统更新正在进行中，离开页面会导致更新进度中断。'
+    e.returnValue = t('update.leave_warning')
   }
 }
 
@@ -516,7 +517,7 @@ onMounted(async () => {
       if (job.running) {
         updatingDae.value = true
         daeUpdatePercent.value = job.percent || 10
-        daeUpdatePhase.value = job.phase || '更新进行中...'
+        daeUpdatePhase.value = job.phase || t('update.dae.running')
         if (Array.isArray(job.logs) && job.logs.length > 0) {
           executionLogs.value = job.logs
           scrollLogsToBottom()
@@ -666,7 +667,7 @@ onUnmounted(() => {
           <div class="dae-progress-header">
             <span class="dae-progress-phase">
               <RefreshCw :size="13" class="spin" />
-              {{ daeUpdatePhase || '正在执行更新任务...' }}
+              {{ daeUpdatePhase || t('update.dae.running') }}
             </span>
             <span class="dae-progress-pct mono">{{ daeUpdatePercent }}%</span>
           </div>
@@ -715,7 +716,7 @@ onUnmounted(() => {
         <div class="card-top">
           <div class="card-title">
             <Sparkles :size="18" class="card-icon" />
-            <h3>daeX 控制台主程序（自更新）</h3>
+            <h3>{{ t('update.daex.card_title') }}</h3>
           </div>
           <div class="status-badge-group">
             <div
@@ -727,28 +728,28 @@ onUnmounted(() => {
               }"
             >
               <component :is="(overview.daex.hasUpdate || overview.daex.checkError) ? AlertCircle : CheckCircle2" :size="14" />
-              <span>{{ overview.daex.hasUpdate ? '发现新版本' : (overview.daex.checkError ? '离线状态' : '已是最新版本') }}</span>
+              <span>{{ overview.daex.hasUpdate ? t('update.dae.has_update') : (overview.daex.checkError ? t('update.dae.offline') : t('update.dae.is_latest')) }}</span>
             </div>
           </div>
         </div>
 
         <div class="meta-grid">
           <div class="meta-item">
-            <span class="meta-lbl">当前版本</span>
+            <span class="meta-lbl">{{ t('update.dae.curr_ver') }}</span>
             <span class="meta-val mono bold">{{ overview.daex.currentVersion }}</span>
           </div>
           <div class="meta-item">
-            <span class="meta-lbl">最新版本</span>
+            <span class="meta-lbl">{{ t('update.dae.latest_ver') }}</span>
             <span class="meta-val mono bold" :class="{ highlight: overview.daex.hasUpdate }">
               {{ overview.daex.latestVersion }}
             </span>
           </div>
           <div class="meta-item">
-            <span class="meta-lbl">系统架构</span>
+            <span class="meta-lbl">{{ t('update.dae.arch') }}</span>
             <span class="meta-val mono">{{ overview.daex.arch }}</span>
           </div>
           <div class="meta-item">
-            <span class="meta-lbl">发布时间</span>
+            <span class="meta-lbl">{{ t('update.dae.pub_date') }}</span>
             <span class="meta-val">{{ overview.daex.publishedAt || '-' }}</span>
           </div>
         </div>
@@ -760,7 +761,7 @@ onUnmounted(() => {
             @click="triggerDaexUpdate"
           >
             <DownloadCloud :size="14" :class="{ spin: updatingDaex }" />
-            <span>{{ updatingDaex ? '正在下载并重启 daeX...' : '一键自更新 daeX 控制台' }}</span>
+            <span>{{ updatingDaex ? t('update.daex.upgrading') : t('update.daex.upgrade_btn') }}</span>
           </button>
         </div>
       </section>
@@ -902,7 +903,8 @@ onUnmounted(() => {
                 </td>
 
                 <td class="mono entries-cell">
-                  <span class="entries-pill">{{ item.entriesCount.toLocaleString() }} 条</span>
+                  <span v-if="item.entriesCount > 0" class="entries-pill">{{ t('update.list_entries_unit', { count: item.entriesCount.toLocaleString() }) }}</span>
+                  <span v-else class="entries-pill muted">{{ t('update.list_not_downloaded') }}</span>
                 </td>
 
                 <td class="mono">{{ item.size }}</td>

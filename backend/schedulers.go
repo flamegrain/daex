@@ -132,7 +132,7 @@ func refreshSingleSubscription(ctx context.Context, cfgDir, activeConfigFile, ta
 	if err != nil {
 		meta.LastSyncErr = err.Error()
 	} else {
-		req.Header.Set("User-Agent", "clash-meta/v1.18.0 dae/2.1.2")
+		req.Header.Set("User-Agent", "clash-meta/v1.18.0 daex/"+version)
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, doErr := client.Do(req)
 		if doErr != nil {

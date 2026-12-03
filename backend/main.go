@@ -285,10 +285,14 @@ func main() {
 		ovw, _ := getNodesOverview(o.DaeConfig)
 		nodes := ovw.Nodes
 
-		// Country stats aggregation
+		// Country stats aggregation using resolved node flags
 		countryMap := make(map[string]int)
+		countryFlags := make(map[string]string)
 		for _, n := range nodes {
 			countryMap[n.Country]++
+			if n.Flag != "" && countryFlags[n.Country] == "" {
+				countryFlags[n.Country] = n.Flag
+			}
 		}
 		type CountryCount struct {
 			Name  string `json:"name"`
@@ -296,16 +300,8 @@ func main() {
 			Flag  string `json:"flag"`
 		}
 		var countryList []CountryCount
-		flagMap := map[string]string{
-			"中国香港":  "🇭🇰",
-			"日本":    "🇯🇵",
-			"新加坡":   "🇸🇬",
-			"美国":    "🇺🇸",
-			"中国台湾":  "🇹🇼",
-			"未知/示例": "🌐",
-		}
 		for c, cnt := range countryMap {
-			f := flagMap[c]
+			f := countryFlags[c]
 			if f == "" {
 				f = "🌐"
 			}

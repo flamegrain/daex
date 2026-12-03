@@ -232,11 +232,11 @@ systemctl enable daex
 | Flag | ENV | Default | Description |
 |---|---|---|---|
 | `-listen` | `DAE_WEBUI_LISTEN` | `0.0.0.0:9091` | HTTP bind address and port |
-| `-dae-config` | `DAE_CONFIG` | *(Required)* | Path to dae configuration |
+| `-dae-config` | `DAE_CONFIG` | *(Auto-detected)* | Path to dae configuration |
 | `-dae-bin` | `DAE_BIN` | `/usr/local/bin/dae` | Executable path of dae |
 | `-dae-service` | `DAE_SERVICE` | `dae` | Systemd service unit name |
 | `-backup-dir` | `DAE_BACKUP_DIR` | `<config_dir>/backups` | Configuration snapshots directory |
-| `-allow-system-config` | `DAE_ALLOW_SYSTEM_CONFIG` | `false` | Allow loading `/etc/dae/` in production |
+| `-allow-system-config` | *(CLI flag only)* | `false` | Allow loading `/etc/dae/` or `/usr/local/etc/dae/` in production |
 
 ---
 

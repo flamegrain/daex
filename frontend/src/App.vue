@@ -30,6 +30,7 @@ const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue
 const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
 const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
 import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
+import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
 
@@ -46,11 +47,11 @@ if (typeof window !== 'undefined') {
     }
   })
 
-  window.addEventListener('hashchange', () => {
+  window.addEventListener('hashchange', async () => {
     const h = window.location.hash.replace(/^#\/?/, '') as Tab
     if (validTabs.includes(h) && activeTab.value !== h) {
       if (isSystemUpdating.value && activeTab.value === 'update' && h !== 'update') {
-        const confirmed = confirm('当前系统更新正在进行中，切换页面会导致更新进度中断或停止，是否确认切换？')
+        const confirmed = await askConfirm(t('app.confirm_leave_updating'), t('app.leave_updating_title'))
         if (!confirmed) {
           window.location.hash = '#update'
           return
@@ -87,9 +88,9 @@ const rollbackStatus = ref<RollbackStatus>({ active: false })
 const rollbackActionBusy = ref(false)
 let rollbackTimer: any = null
 
-function selectTab(tab: Tab) {
+async function selectTab(tab: Tab) {
   if (isSystemUpdating.value && activeTab.value === 'update' && tab !== 'update') {
-    const confirmed = confirm('当前系统更新正在进行中，切换页面会导致更新进度中断或停止，是否确认切换？')
+    const confirmed = await askConfirm(t('app.confirm_leave_updating'), t('app.leave_updating_title'))
     if (!confirmed) {
       return
     }
@@ -130,7 +131,7 @@ async function checkAuth() {
 async function handleLogin() {
   loginError.value = ''
   if (!loginUsername.value.trim() || !loginPassword.value) {
-    loginError.value = '请输入用户名和密码'
+    loginError.value = t('auth.err_empty')
     return
   }
   loggingIn.value = true
@@ -152,10 +153,10 @@ async function handleLogin() {
       refreshDaeStatus()
       pollRollbackStatus()
     } else {
-      loginError.value = data.error || '登录失败'
+      loginError.value = data.error || t('auth.err_failed')
     }
   } catch (e: any) {
-    loginError.value = '网络请求失败: ' + (e?.message || e)
+    loginError.value = t('common.request_failed', { error: e?.message || e })
   } finally {
     loggingIn.value = false
   }
@@ -288,13 +289,13 @@ onUnmounted(() => {
         </div>
         <div>
           <h1>daeX</h1>
-          <p>eBPF 透明代理控制台 · 管理员登录</p>
+          <p>{{ t('auth.subtitle') }}</p>
         </div>
       </div>
 
       <form class="login-form" @submit.prevent="handleLogin">
         <div class="login-field">
-          <label>用户名</label>
+          <label>{{ t('auth.username') }}</label>
           <input
             v-model="loginUsername"
             type="text"
@@ -305,11 +306,11 @@ onUnmounted(() => {
         </div>
 
         <div class="login-field">
-          <label>登录密码</label>
+          <label>{{ t('auth.password') }}</label>
           <input
             v-model="loginPassword"
             type="password"
-            placeholder="默认密码: admin123"
+            :placeholder="t('auth.password_ph')"
             autocomplete="current-password"
           />
         </div>
@@ -321,12 +322,12 @@ onUnmounted(() => {
 
         <button type="submit" class="login-submit" :disabled="loggingIn">
           <Lock :size="15" />
-          <span>{{ loggingIn ? '正在验证...' : '登录控制台' }}</span>
+          <span>{{ loggingIn ? t('auth.signing_in') : t('auth.sign_in') }}</span>
         </button>
       </form>
 
       <div class="login-hint">
-        首次安装默认账号 <code>admin</code> / <code>admin123</code>，登录后请在「系统设置」中及时修改密码。
+        {{ t('auth.default_hint_prefix') }} <code>admin</code> / <code>admin123</code>{{ t('auth.default_hint_suffix') }}
       </div>
     </div>
   </div>
@@ -480,7 +481,7 @@ onUnmounted(() => {
           <div class="status-meta">
             <div class="meta-row">
               <span>dae {{ t('status.version') }}:</span>
-              <span class="version-tag">{{ daeStatus?.runningVersion || daeStatus?.installedVersion || daeStatus?.version?.split(' ')[2] || '未运行' }}</span>
+              <span class="version-tag">{{ daeStatus?.runningVersion || daeStatus?.installedVersion || daeStatus?.version?.split(' ')[2] || t('dashboard.status_inactive') }}</span>
             </div>
             <div class="meta-row">
               <span>daeX:</span>
@@ -507,7 +508,7 @@ onUnmounted(() => {
             <button
               class="logout-btn"
               @click="handleLogout"
-              :title="`退出登录 (${authUsername})`"
+              :title="t('auth.logout_tip', { user: authUsername })"
             >
               <LogOut :size="12" />
             </button>
@@ -522,9 +523,9 @@ onUnmounted(() => {
       <div v-if="isDefaultPassword" class="default-pwd-banner">
         <div class="banner-left">
           <ShieldAlert :size="15" />
-          <span>安全提醒：当前仍在使用默认密码 <code>admin123</code>，建议立即修改管理员密码以保障网关安全。</span>
+          <span>{{ t('auth.default_pwd_warn_prefix') }} <code>admin123</code>{{ t('auth.default_pwd_warn_suffix') }}</span>
         </div>
-        <button class="banner-link-btn" @click="selectTab('settings')">前往修改密码</button>
+        <button class="banner-link-btn" @click="selectTab('settings')">{{ t('auth.goto_change_pwd') }}</button>
       </div>
 
       <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
@@ -545,14 +546,14 @@ onUnmounted(() => {
         <div class="rollback-header">
           <ShieldAlert :size="24" class="text-amber" />
           <div>
-            <h3>安全应用倒计时 · 防失联保护</h3>
-            <p>新配置已重载生效。若未在倒计时结束前确认，系统将自动回滚至变更前的备份配置。</p>
+            <h3>{{ t('safe_apply.title') }}</h3>
+            <p>{{ t('safe_apply.desc') }}</p>
           </div>
         </div>
 
         <div class="rollback-countdown">
           <span class="countdown-num">{{ rollbackStatus.remainingSec ?? 0 }}</span>
-          <span class="countdown-unit">秒后自动回滚</span>
+          <span class="countdown-unit">{{ t('safe_apply.unit') }}</span>
         </div>
 
         <div class="rollback-actions">
@@ -562,7 +563,7 @@ onUnmounted(() => {
             @click="cancelSafeApply"
           >
             <RotateCcw :size="15" />
-            <span>立即回滚旧配置</span>
+            <span>{{ t('safe_apply.btn_rollback') }}</span>
           </button>
           <button
             class="btn-rb-confirm"
@@ -570,7 +571,7 @@ onUnmounted(() => {
             @click="confirmSafeApply"
           >
             <CheckCircle2 :size="15" />
-            <span>确认网络正常，保留新配置</span>
+            <span>{{ t('safe_apply.btn_confirm') }}</span>
           </button>
         </div>
       </div>

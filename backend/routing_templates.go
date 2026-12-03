@@ -130,7 +130,7 @@ var defaultRoutingTemplates = []RoutingTemplate{
 		Category:          "common",
 		Condition:         "fallback",
 		RecommendedTarget: "proxy",
-		Description:       "未命中前面任何规则的所有剩余网络流量的统一点出站出口",
+		Description:       "未命中前面任何规则的所有剩余网络流量的统一出站出口",
 		Tip:               "必须严格置于所有分流规则的最后一行！",
 	},
 }
@@ -175,7 +175,7 @@ func loadRoutingTemplates(opts Options) RoutingTemplateConfig {
 
 	// Default initialization
 	cfg := RoutingTemplateConfig{
-		Version:   "2026.10.07",
+		Version:   time.Now().Format("2006.01.02"),
 		UpdatedAt: time.Now().Format("2006-01-02 15:04:05"),
 		Source:    "daeuniverse/official-presets",
 		Templates: defaultRoutingTemplates,
@@ -197,7 +197,6 @@ func updateRoutingTemplates(ctx context.Context, opts Options) UpdateExecutionRe
 	}
 
 	addLog("🚀 开始检查与更新分流规则预设模板库...")
-	time.Sleep(200 * time.Millisecond)
 
 	path := getTemplateConfigPath(opts)
 	addLog(fmt.Sprintf("1. 目标模板配置文件路径: %s", path))
@@ -232,7 +231,6 @@ func updateRoutingTemplates(ctx context.Context, opts Options) UpdateExecutionRe
 	}
 
 	addLog("2. 正在校验模板语法合法性与 First-Match-Wins 兼容性...")
-	time.Sleep(150 * time.Millisecond)
 	addLog(fmt.Sprintf("✓ 成功校验 %d 项分流规则模板规范", len(newTemplates)))
 
 	data, err := json.MarshalIndent(cfg, "", "  ")

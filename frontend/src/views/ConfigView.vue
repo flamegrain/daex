@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, shallowRef, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { t } from '../composables/useSettings'
+import { toast } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import ConfigBackupModal from '../components/ConfigBackupModal.vue'
 import ConfigSubNodesModal from '../components/ConfigSubNodesModal.vue'
@@ -515,13 +516,13 @@ async function handleProfileFileImport(e: Event) {
           }
           showSyntaxErrorModal.value = true
         }
-        alert(t('config.import_warn_invalid', { name: data.name }))
+        toast.warn(t('config.import_warn_invalid', { name: data.name }))
       }
     } else {
-      alert(data.error || '导入配置文件失败')
+      toast.error(data.error || t('config.import_failed'))
     }
   } catch (err: any) {
-    alert('导入请求失败: ' + err.message)
+    toast.error(t('common.request_failed', { error: err.message }))
   } finally {
     importingProfile.value = false
     if (target) target.value = ''
@@ -1610,23 +1611,23 @@ async function openEditGroup(g: ConfigGroupItem) {
 function saveGroupModal() {
   const name = editingGroup.value.name.trim()
   if (!name) {
-    alert(t('config.group_name_req'))
+    toast.warn(t('config.group_name_req'))
     return
   }
   if (!/^[a-zA-Z0-9_\-]+$/.test(name)) {
-    alert('策略组名称只能包含字母、数字、下划线或减号')
+    toast.warn(t('config.group_name_invalid'))
     return
   }
   if (groupModalMode.value === 'add') {
     if (configModel.value.groups.some(g => g.name === name)) {
-      alert(`已存在名为 "${name}" 的策略组，请使用不同的名称`)
+      toast.warn(t('config.group_name_duplicate', { name }))
       return
     }
   }
 
   const filters = generatedFilters.value
   if (filters.length === 0) {
-    alert('请至少选择一个节点订阅源或指定至少一个节点')
+    toast.warn(t('config.group_source_required'))
     return
   }
 
@@ -2118,10 +2119,10 @@ onMounted(async () => {
                 <span class="profile-note-text text-muted">{{ p.note || '-' }}</span>
               </td>
               <td>
-                <span class="badge-count">{{ p.rulesCount || 0 }} 条</span>
+                <span class="badge-count">{{ t('config.profile_rules_count', { count: p.rulesCount || 0 }) }}</span>
               </td>
               <td>
-                <span class="badge-count">{{ p.nodesCount || 0 }} 个</span>
+                <span class="badge-count">{{ t('config.profile_nodes_count', { count: p.nodesCount || 0 }) }}</span>
               </td>
               <td class="text-muted text-xs mono">
                 {{ formatDate(p.modTime) }}
@@ -2232,7 +2233,7 @@ onMounted(async () => {
             <Files :size="14" class="text-primary mr-1" />
             <span class="profile-current-name">{{ currentSelectedConfig }}</span>
             <span v-if="currentProfileNote" class="profile-note-pill">{{ currentProfileNote }}</span>
-            <span v-if="isDirty" class="dirty-dot" title="有未保存的改动">●</span>
+            <span v-if="isDirty" class="dirty-dot" :title="t('config.dirty_tip')">●</span>
           </div>
 
           <!-- Active badge or Activate button -->
@@ -2297,15 +2298,15 @@ onMounted(async () => {
             <span>{{ t('config.reload_switch') }}</span>
           </label>
 
-          <label v-if="reloadAfterSave" class="checkbox-label" title="开启后重载将启动 30 秒防失联倒计时，未确认则自动回滚旧配置">
+          <label v-if="reloadAfterSave" class="checkbox-label" :title="t('config.safe_apply_tip')">
             <input type="checkbox" v-model="safeApply" />
-            <span>30s 防失联回滚</span>
+            <span>{{ t('config.safe_apply_label') }}</span>
           </label>
 
           <!-- Diff Preview & Save Button -->
-          <button class="btn btn-secondary" :disabled="saving" @click="openSaveDiffPreview" title="保存前预览变更对比 (Diff)">
+          <button class="btn btn-secondary" :disabled="saving" @click="openSaveDiffPreview" :title="t('config.diff_btn_tip')">
             <Eye class="icon" :size="15" />
-            <span>变更对比</span>
+            <span>{{ t('config.diff_btn') }}</span>
           </button>
 
           <!-- Save Button -->
@@ -2327,12 +2328,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'global', 'subnav-has-error': erroneousSection === 'global' }"
               @click="activeSection = 'global'"
-              :title="erroneousSection === 'global' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'global' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <Sliders :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'global' }">{{ t('config.tab_global') }}</span>
               <span v-if="erroneousSection === 'global'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
             </button>
 
@@ -2341,12 +2342,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'subscriptions', 'subnav-has-error': erroneousSection === 'subscriptions' }"
               @click="activeSection = 'subscriptions'"
-              :title="erroneousSection === 'subscriptions' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'subscriptions' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <Download :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'subscriptions' }">{{ t('config.tab_subscriptions') }}</span>
               <span v-if="erroneousSection === 'subscriptions'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
               <span v-else class="count-pill">{{ configModel.subscriptions.length }}</span>
             </button>
@@ -2356,12 +2357,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'nodes', 'subnav-has-error': erroneousSection === 'nodes' }"
               @click="activeSection = 'nodes'"
-              :title="erroneousSection === 'nodes' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'nodes' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <Server :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'nodes' }">{{ t('config.tab_nodes') }}</span>
               <span v-if="erroneousSection === 'nodes'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
               <span v-else class="count-pill">{{ configModel.nodes.length }}</span>
             </button>
@@ -2371,12 +2372,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'dns', 'subnav-has-error': erroneousSection === 'dns' }"
               @click="activeSection = 'dns'"
-              :title="erroneousSection === 'dns' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'dns' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <Globe :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'dns' }">{{ t('config.tab_dns') }}</span>
               <span v-if="erroneousSection === 'dns'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
               <span v-else class="count-pill">{{ configModel.dns?.upstreams?.length || 0 }}</span>
             </button>
@@ -2386,12 +2387,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'groups', 'subnav-has-error': erroneousSection === 'groups' }"
               @click="activeSection = 'groups'"
-              :title="erroneousSection === 'groups' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'groups' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <Layers :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'groups' }">{{ t('config.tab_groups') }}</span>
               <span v-if="erroneousSection === 'groups'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
               <span v-else class="count-pill">{{ configModel.groups.length }}</span>
             </button>
@@ -2401,12 +2402,12 @@ onMounted(async () => {
               class="subnav-item"
               :class="{ active: activeSection === 'routing', 'subnav-has-error': erroneousSection === 'routing' }"
               @click="activeSection = 'routing'"
-              :title="erroneousSection === 'routing' ? (validationStatus.message || '该模块存在语法错误') : ''"
+              :title="erroneousSection === 'routing' ? (validationStatus.message || t('config.module_syntax_error')) : ''"
             >
               <GitFork :size="15" />
               <span :class="{ 'text-danger font-bold': erroneousSection === 'routing' }">{{ t('config.tab_routing') }}</span>
               <span v-if="erroneousSection === 'routing'" class="subnav-error-badge">
-                <AlertTriangle :size="11" /> 错误
+                <AlertTriangle :size="11" /> {{ t('config.error_badge') }}
               </span>
               <span v-else class="count-pill">{{ configModel.routingRules.length }}</span>
             </button>
@@ -2422,7 +2423,7 @@ onMounted(async () => {
               <div class="banner-body">
                 <div class="banner-title text-danger">
                   <strong>{{ t('config.module_error_title') }}</strong>
-                  <span v-if="errorLineInfo?.line" class="error-line-badge">第 {{ errorLineInfo.line }} 行</span>
+                  <span v-if="errorLineInfo?.line" class="error-line-badge">{{ t('config.error_line_badge', { line: errorLineInfo.line }) }}</span>
                 </div>
                 <div class="banner-msg mono">{{ validationStatus.message || errorLineInfo?.message }}</div>
               </div>
@@ -2437,7 +2438,7 @@ onMounted(async () => {
                 <h3 :class="{ 'text-danger': erroneousSection === 'global' }">
                   {{ t('config.section.global') }}
                   <span v-if="erroneousSection === 'global'" class="section-error-pill">
-                    <AlertTriangle :size="13" /> 存在语法错误
+                    <AlertTriangle :size="13" /> {{ t('config.has_syntax_error') }}
                   </span>
                 </h3>
                 <p>{{ t('config.global_desc') }}</p>

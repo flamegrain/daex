@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Eye, Save, X } from 'lucide-vue-next'
+import { t } from '../composables/useSettings'
 
 interface DiffLine {
   type: 'same' | 'add' | 'del'
@@ -59,13 +60,13 @@ const changedCount = computed(() =>
       <div class="diff-modal-header">
         <div class="diff-header-title">
           <Eye :size="18" class="text-sky" />
-          <h3>保存前配置变更对比 (Diff) · {{ configName }}</h3>
+          <h3>{{ t('config.diff_title', { name: configName }) }}</h3>
         </div>
         <button class="diff-icon-btn" @click="emit('close')"><X :size="16" /></button>
       </div>
       <div class="diff-summary-bar">
-        <span v-if="changedCount === 0">当前配置与上次加载内容完全一致（无变更行）。</span>
-        <span v-else>检测到 <strong>{{ changedCount }}</strong> 处行变更（绿色为新增，红色为删除）。</span>
+        <span v-if="changedCount === 0">{{ t('config.diff_no_change') }}</span>
+        <span v-else>{{ t('config.diff_changed_prefix') }} <strong>{{ changedCount }}</strong> {{ t('config.diff_changed_suffix') }}</span>
       </div>
       <div class="diff-body mono">
         <div
@@ -79,10 +80,10 @@ const changedCount = computed(() =>
         </div>
       </div>
       <div class="diff-modal-footer">
-        <button class="diff-btn secondary" @click="emit('close')">取消</button>
+        <button class="diff-btn secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
         <button class="diff-btn primary" :disabled="saving" @click="emit('confirm-save')">
           <Save :size="14" />
-          <span>{{ reloadAfterSave && safeApply ? '确认保存并启动 30s 防失联重载' : '确认保存配置' }}</span>
+          <span>{{ reloadAfterSave && safeApply ? t('config.diff_confirm_safe') : t('config.diff_confirm_save') }}</span>
         </button>
       </div>
     </div>

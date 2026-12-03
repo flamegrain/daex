@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/rand"
 	"net/http"
 	"os"
 	"os/exec"
@@ -88,32 +87,27 @@ func getBuiltinModes() []RoutingMode {
 				{
 					ID: "aliyun", Name: "阿里云骨干访问", Url: "https://www.aliyun.com", Category: "国内直连",
 					ExpectedOut: "国内直连 (direct)", MatchedRule: "dip(geoip:cn) -> direct",
-					Status: "ok", Latency: 16, HttpCode: 200, Message: "国内骨干高速直连，不消耗代理节点流量",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "baidu", Name: "百度搜索服务", Url: "https://www.baidu.com", Category: "国内直连",
 					ExpectedOut: "国内直连 (direct)", MatchedRule: "domain(geosite:cn) -> direct",
-					Status: "ok", Latency: 12, HttpCode: 200, Message: "未匹配 gfwlist，命中国内域名库直接放行",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "google", Name: "Google 搜索检测", Url: "https://www.google.com/generate_204", Category: "GFW 代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "domain(geosite:gfw) -> proxy",
-					Status: "ok", Latency: 62, HttpCode: 204, Message: "命中 gfw 规则库，安全路由至代理节点出口",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "youtube", Name: "YouTube 流媒体", Url: "https://www.youtube.com/generate_204", Category: "GFW 代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "domain(geosite:gfw) -> proxy",
-					Status: "ok", Latency: 68, HttpCode: 204, Message: "命中 gfw 规则库，走代理分流保障流畅播放",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
-					ID: "openai", Name: "OpenAI API 服务", Url: "https://api.openai.com", Category: "GFW 代理",
+					ID: "openai", Name: "OpenAI API 服务", Url: "https://api.openai.com/v1/models", Category: "GFW 代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "domain(geosite:gfw) -> proxy",
-					Status: "ok", Latency: 98, HttpCode: 200, Message: "命中 gfwlist 规则，代理链路通信正常",
-				},
-				{
-					ID: "lan", Name: "局域网路由器管理", Url: "http://192.168.1.1", Category: "内网直连",
-					ExpectedOut: "局域网直连 (direct)", MatchedRule: "dip(geoip:private) -> direct",
-					Status: "ok", Latency: 2, HttpCode: 200, Message: "局域网私网强直连保护，防止内网断联",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 			},
 		},
@@ -147,32 +141,27 @@ func getBuiltinModes() []RoutingMode {
 				{
 					ID: "aliyun", Name: "阿里云访问检测", Url: "https://www.aliyun.com", Category: "国内直连",
 					ExpectedOut: "国内直连 (direct)", MatchedRule: "dip(geoip:cn) -> direct",
-					Status: "ok", Latency: 15, HttpCode: 200, Message: "命中 geoip:cn，本地运营商光纤直连畅通",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
-					ID: "baidu", Name: "百度网盘与搜索", Url: "https://www.baidu.com", Category: "国内直连",
+					ID: "baidu", Name: "百度搜索服务", Url: "https://www.baidu.com", Category: "国内直连",
 					ExpectedOut: "国内直连 (direct)", MatchedRule: "domain(geosite:cn) -> direct",
-					Status: "ok", Latency: 14, HttpCode: 200, Message: "命中 geosite:cn，国内流量不走代理",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "google", Name: "Google 全系服务", Url: "https://www.google.com/generate_204", Category: "海外代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 58, HttpCode: 204, Message: "境外目标非中国列表，走代理高速通道",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "github", Name: "GitHub 开源社区", Url: "https://github.com", Category: "海外代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 78, HttpCode: 200, Message: "代码托管与 Releases 加速通道通畅",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "youtube", Name: "YouTube 视频流", Url: "https://www.youtube.com/generate_204", Category: "海外代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 65, HttpCode: 204, Message: "境外视频 CDN 节点连通正常",
-				},
-				{
-					ID: "lan", Name: "局域网网关管理", Url: "http://192.168.1.1", Category: "内网直连",
-					ExpectedOut: "局域网直连 (direct)", MatchedRule: "dip(geoip:private) -> direct",
-					Status: "ok", Latency: 2, HttpCode: 200, Message: "内网通信安全直连，完全隔离代理流量",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 			},
 		},
@@ -205,27 +194,22 @@ func getBuiltinModes() []RoutingMode {
 				{
 					ID: "aliyun", Name: "阿里云骨干机房", Url: "https://www.aliyun.com", Category: "定向代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "dip(geoip:cn) -> proxy",
-					Status: "ok", Latency: 35, HttpCode: 200, Message: "命中 geoip:cn，通过代理节点反向加速中转",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "bilibili", Name: "哔哩哔哩视频源", Url: "https://www.bilibili.com", Category: "定向代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "domain(geosite:cn) -> proxy",
-					Status: "ok", Latency: 32, HttpCode: 200, Message: "命中 geosite:cn，成功解锁大陆内网与版权限制",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "google", Name: "Google 搜索服务", Url: "https://www.google.com/generate_204", Category: "境外直连",
 					ExpectedOut: "境外直连 (direct)", MatchedRule: "fallback -> direct",
-					Status: "ok", Latency: 18, HttpCode: 204, Message: "非中国列表流量本地网络直接发起连接",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "github", Name: "GitHub 开发者服务", Url: "https://github.com", Category: "境外直连",
 					ExpectedOut: "境外直连 (direct)", MatchedRule: "fallback -> direct",
-					Status: "ok", Latency: 22, HttpCode: 200, Message: "境外服务器本地网络极速直达",
-				},
-				{
-					ID: "lan", Name: "局域网网关管理", Url: "http://192.168.1.1", Category: "内网直连",
-					ExpectedOut: "局域网直连 (direct)", MatchedRule: "dip(geoip:private) -> direct",
-					Status: "ok", Latency: 2, HttpCode: 200, Message: "局域网内网保护免代理直通",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 			},
 		},
@@ -254,32 +238,27 @@ func getBuiltinModes() []RoutingMode {
 				{
 					ID: "aliyun", Name: "阿里云访问服务", Url: "https://www.aliyun.com", Category: "全局代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 72, HttpCode: 200, Message: "全局代理生效，国内网站亦经由代理节点转发",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "baidu", Name: "百度搜索服务", Url: "https://www.baidu.com", Category: "全局代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 68, HttpCode: 200, Message: "所有 HTTP/HTTPS 外网流量均由代理接管",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "google", Name: "Google 搜索服务", Url: "https://www.google.com/generate_204", Category: "全局代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 60, HttpCode: 204, Message: "国际流量由代理策略出口安全转发",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
 					ID: "youtube", Name: "YouTube 视频流", Url: "https://www.youtube.com/generate_204", Category: "全局代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 65, HttpCode: 204, Message: "视频流媒体链路顺畅",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 				{
-					ID: "openai", Name: "OpenAI 接口访问", Url: "https://api.openai.com", Category: "全局代理",
+					ID: "openai", Name: "OpenAI 接口访问", Url: "https://api.openai.com/v1/models", Category: "全局代理",
 					ExpectedOut: "代理分流 (proxy)", MatchedRule: "fallback -> proxy",
-					Status: "ok", Latency: 92, HttpCode: 200, Message: "隐藏本地真实 IP，全局加密传输",
-				},
-				{
-					ID: "lan", Name: "局域网网关访问", Url: "http://192.168.1.1", Category: "内网直连",
-					ExpectedOut: "局域网直连 (direct)", MatchedRule: "dip(geoip:private) -> direct",
-					Status: "ok", Latency: 2, HttpCode: 200, Message: "局域网白名单直连保护，管理后台不走代理",
+					Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 				},
 			},
 		},
@@ -529,22 +508,17 @@ func handleCreateCustomMode(o Options) http.HandlerFunc {
 			}
 		}
 
-		// Generate default test items for custom mode
+		// Generate default test items for custom mode (pending real live probe)
 		testItems := []FastTestItem{
 			{
 				ID: "aliyun", Name: "阿里云访问服务", Url: "https://www.aliyun.com", Category: "国内常用",
 				ExpectedOut: "国内直连", MatchedRule: "dip(geoip:cn) 或自定义规则",
-				Status: "ok", Latency: 18 + rand.Intn(10), HttpCode: 200, Message: "国内网络连通性评估正常",
+				Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 			},
 			{
 				ID: "google", Name: "Google 国际搜索", Url: "https://www.google.com/generate_204", Category: "国际服务",
 				ExpectedOut: "代理分流", MatchedRule: "fallback 或自定义匹配",
-				Status: "ok", Latency: 65 + rand.Intn(15), HttpCode: 204, Message: "海外链路探针返回正常",
-			},
-			{
-				ID: "lan", Name: "局域网网关管理", Url: "http://192.168.1.1", Category: "内网直连",
-				ExpectedOut: "局域网直连", MatchedRule: "dip(geoip:private) -> direct",
-				Status: "ok", Latency: 2, HttpCode: 200, Message: "局域网内网安全直连",
+				Status: "pending", Latency: -1, HttpCode: 0, Message: "等待检测",
 			},
 		}
 

@@ -101,21 +101,21 @@ const emit = defineEmits<{
       </div>
       <div class="pm-body">
         <div class="pm-danger-box">
-          <strong>{{ t('config.status_invalid') }}</strong>: 该配置文件未能通过 dae 核心引擎有效性校验，无法作为生效配置运行。请先修复语法错误。
+          <strong>{{ t('config.status_invalid') }}</strong>: {{ t('config.syntax_modal_desc') }}
         </div>
-        <label class="pm-label">dae validate 语法错误信息:</label>
+        <label class="pm-label">{{ t('config.syntax_modal_label') }}</label>
         <div class="pm-console mono">
-          <pre>{{ errorProfileMsg || '未能获取详细错误信息' }}</pre>
+          <pre>{{ errorProfileMsg || t('config.syntax_modal_empty') }}</pre>
         </div>
         <div class="pm-actions">
           <button class="pm-btn secondary" @click="emit('close-error')">{{ t('common.close') }}</button>
           <button class="pm-btn secondary" @click="emit('fix-edit', errorProfileName)">
             <Edit2 :size="14" />
-            <span>{{ t('config.action_edit') }}修复</span>
+            <span>{{ t('config.syntax_modal_edit_fix') }}</span>
           </button>
           <button class="pm-btn primary" @click="emit('fix-code', errorProfileName)">
             <Code :size="14" />
-            <span>源码定位修复</span>
+            <span>{{ t('config.syntax_modal_code_fix') }}</span>
           </button>
         </div>
       </div>
