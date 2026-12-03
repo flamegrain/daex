@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   Server,
   Zap,
@@ -22,6 +22,7 @@ import {
   Play
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
+import { toast } from '../composables/useToast'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -101,10 +102,38 @@ interface RouteTraceResult {
   traceSteps: string[]
 }
 
+interface DomainDiagResult {
+  input: string
+  host: string
+  port: string
+  checkedAt: string
+  route: RouteTraceResult
+  dns: {
+    host: string
+    latencyMs: number
+    ips: { ip: string; version: string; country: string; flag: string }[]
+    error?: string
+  }
+  http: {
+    url: string
+    status: string
+    httpCode: number
+    latencyMs: number
+    diagnosis?: string
+    message: string
+  }
+}
+
 const activeTab = ref<'nodes' | 'groups' | 'subscriptions'>('nodes')
 const loading = ref(true)
 const pingingAll = ref(false)
 const pingingKeys = ref<Set<string>>(new Set())
+const switchingGroup = ref<string | null>(null)
+const diagMode = ref<'simple' | 'advanced'>('simple')
+const diagTarget = ref('www.google.com')
+const diagLoading = ref(false)
+const diagResult = ref<DomainDiagResult | null>(null)
+const diagQuickBusy = ref(false)
 const subMetas = ref<Record<string, SubscriptionMetaItem>>({})
 const refreshingSub = ref<string | null>(null)
 const refreshingAllSubs = ref(false)
@@ -335,10 +364,103 @@ async function runRoutingSimulator() {
   }
 }
 
-function applyPreset(domain: string, ip: string, desc: string) {
-  simDomain.value = domain
-  simIP.value = ip
-  runRoutingSimulator()
+const nodeByKey = computed<Record<string, NodeItem>>(() => {
+  const m: Record<string, NodeItem> = {}
+  for (const n of overview.value.nodes) {
+    m[n.key] = n
+  }
+  return m
+})
+
+function isGroupNodePinned(group: GroupOverviewItem, idx: number): boolean {
+  return group.policy.trim() === `fixed(${idx})`
+}
+
+async function selectGroupPolicy(groupName: string, policy: string) {
+  if (!policy || switchingGroup.value) return
+  switchingGroup.value = groupName
+  try {
+    const res = await fetch('/api/nodes/group/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ group: groupName, policy })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      toast.success(t('nodes.group_switched', { group: groupName, policy }))
+      await fetchOverview()
+    } else {
+      toast.error(data.error || t('nodes.group_switch_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    switchingGroup.value = null
+  }
+}
+
+async function runDomainDiagnostics() {
+  if (!diagTarget.value.trim()) return
+  diagLoading.value = true
+  diagResult.value = null
+  try {
+    const res = await fetch('/api/diagnostics/domain-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: diagTarget.value.trim() })
+    })
+    const data = await res.json()
+    if (res.ok) {
+      diagResult.value = data
+    } else {
+      toast.error(data.error || t('common.failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    diagLoading.value = false
+  }
+}
+
+async function addDiagQuickRule(action: 'direct' | 'proxy' | 'block') {
+  const host = diagResult.value?.host
+  if (!host || diagQuickBusy.value) return
+  diagQuickBusy.value = true
+  try {
+    const res = await fetch('/api/connections/quick-rule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain: host, target: action })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      toast.success(data.message || t('logs.quick_added', { host, action }))
+      await runDomainDiagnostics()
+    } else {
+      toast.error(data.error || t('logs.quick_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    diagQuickBusy.value = false
+  }
+}
+
+function handleNodesKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && showSimulator.value) {
+    showSimulator.value = false
+  }
+}
+
+function applyPreset(domain: string, ip: string, _desc: string) {
+  if (diagMode.value === 'simple') {
+    diagTarget.value = domain === 'router.local' ? ip : domain
+    runDomainDiagnostics()
+  } else {
+    simDomain.value = domain
+    simIP.value = ip
+    runRoutingSimulator()
+  }
 }
 
 function formatTime(ts?: number) {
@@ -350,6 +472,11 @@ function formatTime(ts?: number) {
 onMounted(() => {
   fetchOverview()
   fetchSubscriptionMetas()
+  window.addEventListener('keydown', handleNodesKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleNodesKeydown)
 })
 </script>
 
@@ -687,9 +814,24 @@ onMounted(() => {
                       : t('nodes.group_e2e_error', { ok: group.e2eHealth.okCount, total: group.e2eHealth.totalCount })
                   }}
                 </span>
-                <span class="policy-pill">
-                  {{ group.policy }}
-                </span>
+                <select
+                  class="policy-select mono"
+                  :value="group.policy"
+                  :disabled="switchingGroup === group.name"
+                  :title="t('nodes.group_policy_select')"
+                  @change="selectGroupPolicy(group.name, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="min_moving_avg">min_moving_avg</option>
+                  <option value="min_avg10">min_avg10</option>
+                  <option value="min">min</option>
+                  <option value="random">random</option>
+                  <option
+                    v-if="group.policy.startsWith('fixed(')"
+                    :value="group.policy"
+                  >
+                    {{ group.policy }}
+                  </option>
+                </select>
               </div>
             </div>
 
@@ -711,6 +853,34 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- Clickable Candidate Nodes (1-click fixed(N) switching) -->
+            <div v-if="group.nodeKeys && group.nodeKeys.length > 0" class="group-candidates-box">
+              <div class="filter-title">{{ t('nodes.group_click_pin_hint') }}</div>
+              <div class="candidate-chips">
+                <button
+                  v-for="(nKey, idx) in group.nodeKeys"
+                  :key="nKey"
+                  class="cand-chip"
+                  :class="{
+                    pinned: isGroupNodePinned(group, idx),
+                    selected: group.selectedNode?.key === nKey
+                  }"
+                  :disabled="switchingGroup === group.name"
+                  @click="selectGroupPolicy(group.name, `fixed(${idx})`)"
+                  :title="`${nKey} -> fixed(${idx})`"
+                >
+                  <span class="cand-flag">{{ nodeByKey[nKey]?.flag || '🌐' }}</span>
+                  <span class="cand-name truncate">{{ nodeByKey[nKey]?.name || nKey }}</span>
+                  <span
+                    class="cand-lat mono"
+                    :class="nodeByKey[nKey]?.latency > 0 ? (nodeByKey[nKey].latency > 200 ? 'slow' : 'fast') : 'dead'"
+                  >
+                    {{ nodeByKey[nKey]?.latency > 0 ? `${nodeByKey[nKey].latency}ms` : '-' }}
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <!-- Filter Rules inside Group -->
             <div class="group-filters-section">
               <div class="filter-title">{{ t('nodes.group.filters') }}:</div>
@@ -729,6 +899,7 @@ onMounted(() => {
             <div class="group-footer">
               <span class="node-count-label">
                 {{ t('nodes.group.nodes_count') }}: <strong>{{ group.nodeCount }}</strong>
+                <span v-if="switchingGroup === group.name" class="switching-tag">{{ t('nodes.group_switching') }}</span>
               </span>
               <div class="node-keys-preview mono truncate">
                 {{ (group.nodeKeys || []).join(', ') || '-' }}
@@ -824,7 +995,23 @@ onMounted(() => {
         <div class="modal-header">
           <div class="modal-title">
             <Compass :size="18" class="sim-icon" />
-            <h3>{{ t('nodes.sim.title') }}</h3>
+            <h3>{{ diagMode === 'simple' ? t('nodes.diag.title') : t('nodes.sim.title') }}</h3>
+          </div>
+          <div class="diag-mode-tabs">
+            <button
+              class="diag-tab-btn"
+              :class="{ active: diagMode === 'simple' }"
+              @click="diagMode = 'simple'"
+            >
+              {{ t('nodes.diag.mode_simple') }}
+            </button>
+            <button
+              class="diag-tab-btn"
+              :class="{ active: diagMode === 'advanced' }"
+              @click="diagMode = 'advanced'"
+            >
+              {{ t('nodes.diag.mode_advanced') }}
+            </button>
           </div>
           <button class="close-btn" @click="showSimulator = false">
             <X :size="18" />
@@ -873,6 +1060,102 @@ onMounted(() => {
             </button>
           </div>
 
+          <!-- Mode 1: All-in-One 3-in-1 Domain Diagnostics -->
+          <template v-if="diagMode === 'simple'">
+            <div class="diag-input-bar">
+              <div class="form-field" style="flex: 1;">
+                <label>{{ t('nodes.diag.input_label') }}</label>
+                <input
+                  v-model="diagTarget"
+                  type="text"
+                  :placeholder="t('nodes.diag.input_ph')"
+                  class="sim-input mono"
+                  @keydown.enter="runDomainDiagnostics"
+                />
+              </div>
+              <button
+                class="btn-run-sim"
+                style="align-self: flex-end;"
+                :disabled="diagLoading"
+                @click="runDomainDiagnostics"
+              >
+                <Play :size="14" :class="{ spin: diagLoading }" />
+                <span>{{ diagLoading ? t('nodes.diag.running') : t('nodes.diag.run') }}</span>
+              </button>
+            </div>
+
+            <div v-if="diagResult" class="diag-sections">
+              <!-- 1. Routing Match -->
+              <div class="diag-sec-card">
+                <div class="diag-sec-title">{{ t('nodes.diag.sec_route') }}</div>
+                <div class="summary-top">
+                  <div class="res-target-badge" :class="diagResult.route.targetType">
+                    <span class="label">{{ t('nodes.sim.target') }}:</span>
+                    <strong>{{ diagResult.route.target }}</strong>
+                    <span class="type-tag">({{ diagResult.route.targetType }})</span>
+                  </div>
+                  <div class="hit-rule-box">
+                    <span class="lbl">{{ t('nodes.sim.rule') }}:</span>
+                    <code class="rule-code">{{ diagResult.route.matchedRule }}</code>
+                  </div>
+                </div>
+                <div v-if="diagResult.route.selectedNode" class="result-node-card" style="margin-top: 8px;">
+                  <span class="sel-tag">🚀 {{ t('nodes.sim.node') }}:</span>
+                  <div class="node-chip">
+                    <span class="flag">{{ diagResult.route.selectedNode.flag }}</span>
+                    <strong>{{ diagResult.route.selectedNode.name }}</strong>
+                    <span class="proto-tag">{{ diagResult.route.selectedNode.protocol }}</span>
+                    <span class="latency-tag mono">{{ diagResult.route.selectedNode.latency }} ms</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. Live DNS Resolution -->
+              <div class="diag-sec-card">
+                <div class="diag-sec-title">
+                  {{ t('nodes.diag.sec_dns') }}
+                  <span class="diag-meta mono">{{ diagResult.dns.latencyMs }} ms</span>
+                </div>
+                <div v-if="diagResult.dns.error" class="diag-err-line">{{ diagResult.dns.error }}</div>
+                <div v-else-if="diagResult.dns.ips && diagResult.dns.ips.length > 0" class="dns-ip-chips">
+                  <span v-for="ip in diagResult.dns.ips" :key="ip.ip" class="dns-ip-chip mono">
+                    <span>{{ ip.flag }}</span>
+                    <strong>{{ ip.ip }}</strong>
+                    <span class="dns-ver">{{ ip.version }}</span>
+                    <span class="dns-cc">{{ ip.country }}</span>
+                  </span>
+                </div>
+                <div v-else class="diag-muted">{{ t('nodes.diag.dns_empty') }}</div>
+              </div>
+
+              <!-- 3. Real HTTP/TLS Reachability -->
+              <div class="diag-sec-card">
+                <div class="diag-sec-title">
+                  {{ t('nodes.diag.sec_http') }}
+                  <span class="diag-meta mono">{{ diagResult.http.url }}</span>
+                </div>
+                <div class="http-probe-row">
+                  <span class="http-status-pill" :class="diagResult.http.status">
+                    {{ diagResult.http.status === 'ok' ? `HTTP ${diagResult.http.httpCode} · ${diagResult.http.latencyMs} ms` : (diagResult.http.diagnosis || diagResult.http.message) }}
+                  </span>
+                  <span class="diag-muted" v-if="diagResult.http.status === 'ok'">{{ diagResult.http.message }}</span>
+                </div>
+              </div>
+
+              <!-- Quick Action Bar -->
+              <div class="diag-quick-bar">
+                <span class="diag-muted">{{ t('nodes.diag.quick_actions') }} <strong class="mono">{{ diagResult.host }}</strong></span>
+                <div class="diag-quick-btns">
+                  <button class="dq-btn direct" :disabled="diagQuickBusy" @click="addDiagQuickRule('direct')">{{ t('logs.quick_direct') }}</button>
+                  <button class="dq-btn proxy" :disabled="diagQuickBusy" @click="addDiagQuickRule('proxy')">{{ t('logs.quick_proxy') }}</button>
+                  <button class="dq-btn block" :disabled="diagQuickBusy" @click="addDiagQuickRule('block')">{{ t('logs.quick_block') }}</button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Mode 2: Advanced Routing Simulator -->
+          <template v-else>
           <!-- Input Form -->
           <div class="sim-form-grid">
             <div class="form-field">
@@ -972,6 +1255,7 @@ onMounted(() => {
               </div>
             </div>
           </div>
+          </template>
         </div>
       </div>
     </div>
@@ -2052,4 +2336,202 @@ onMounted(() => {
   border: 1px solid rgba(239, 68, 68, 0.4);
   color: #f87171;
 }
+/* v1.4.0 Group Quick Switch & 3-in-1 Domain Diagnostics */
+.policy-select {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+  color: #38bdf8;
+  cursor: pointer;
+}
+.policy-select:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.group-candidates-box {
+  margin-top: 10px;
+}
+.candidate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.cand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-main, #090d16);
+  color: var(--text-main, #e2e8f0);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cand-chip:hover:not(:disabled) {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+.cand-chip.selected {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.12);
+}
+.cand-chip.pinned {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.15);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3);
+}
+.cand-lat {
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+.cand-lat.fast { color: #10b981; }
+.cand-lat.slow { color: #f59e0b; }
+.cand-lat.dead { color: #ef4444; }
+.switching-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  color: #38bdf8;
+}
+.diag-mode-tabs {
+  display: inline-flex;
+  background: var(--bg-main, #090d16);
+  border: 1px solid var(--border-color, #1e293b);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.diag-tab-btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.diag-tab-btn.active {
+  background: #0ea5e9;
+  color: #fff;
+}
+.diag-input-bar {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+.diag-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.diag-sec-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-main, #090d16);
+}
+.diag-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main, #e2e8f0);
+  margin-bottom: 8px;
+}
+.diag-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted, #94a3b8);
+}
+.dns-ip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dns-ip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg-card, #0f172a);
+  border: 1px solid var(--border-color, #1e293b);
+  font-size: 12px;
+}
+.dns-ver {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+.dns-cc {
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+}
+.diag-err-line {
+  font-size: 12.5px;
+  color: #f87171;
+}
+.diag-muted {
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
+}
+.http-probe-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.http-status-pill {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.http-status-pill.ok {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+.http-status-pill.error {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+.diag-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+}
+.diag-quick-btns {
+  display: flex;
+  gap: 6px;
+}
+.dq-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.dq-btn.direct { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+.dq-btn.proxy { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); }
+.dq-btn.block { background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
 </style>

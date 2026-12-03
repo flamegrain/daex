@@ -35,6 +35,7 @@ import {
   RotateCcw
 } from 'lucide-vue-next'
 import { t, lang } from '../composables/useSettings'
+import { toast, askConfirm } from '../composables/useToast'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -138,7 +139,7 @@ function reuseSystemNodes() {
 
 async function handleFetchSub() {
   if (!subUrl.value.trim()) {
-    alert(t('quick.msg_invalid_sub_url'))
+    toast.warn(t('quick.msg_invalid_sub_url'))
     return
   }
   fetchingSub.value = true
@@ -168,10 +169,10 @@ async function handleFetchSub() {
       subMessage.value = t('quick.msg_sub_fetched', { count: data.nodes.length, added })
       subUrl.value = ''
     } else {
-      alert(data.error || t('quick.msg_no_sub_nodes'))
+      toast.warn(data.error || t('quick.msg_no_sub_nodes'))
     }
   } catch (err: any) {
-    alert(t('quick.msg_sub_failed') + err.message)
+    toast.error(t('quick.msg_sub_failed') + err.message)
   } finally {
     fetchingSub.value = false
   }
@@ -204,9 +205,9 @@ function handleAddSingleNode() {
   }
   if (added > 0) {
     singleNodeLink.value = ''
-    alert(t('quick.msg_nodes_added', { count: added }))
+    toast.success(t('quick.msg_nodes_added', { count: added }))
   } else {
-    alert(t('quick.msg_invalid_node_link'))
+    toast.warn(t('quick.msg_invalid_node_link'))
   }
 }
 
@@ -323,7 +324,7 @@ function openCreateMode() {
 
 async function saveCustomMode() {
   if (!newModeForm.value.name.trim()) {
-    alert(t('quick.msg_mode_name_required'))
+    toast.warn(t('quick.msg_mode_name_required'))
     return
   }
   const rawLines = newModeForm.value.rulesText.split('\n')
@@ -340,7 +341,7 @@ async function saveCustomMode() {
     }
   }
   if (rules.length === 0) {
-    alert(t('quick.msg_rule_required'))
+    toast.warn(t('quick.msg_rule_required'))
     return
   }
 
@@ -363,19 +364,19 @@ async function saveCustomMode() {
       showNewModeModal.value = false
       await fetchModes()
       selectedModeId.value = data.id || newModeForm.value.name.trim()
-      alert(t('quick.msg_mode_created'))
+      toast.success(t('quick.msg_mode_created'))
     } else {
-      alert(data.error || t('quick.msg_mode_create_failed'))
+      toast.error(data.error || t('quick.msg_mode_create_failed'))
     }
   } catch (err: any) {
-    alert(err.message || 'Error')
+    toast.error(err.message || 'Error')
   } finally {
     savingNewMode.value = false
   }
 }
 
 async function deleteCustomMode(mode: RoutingModeItem) {
-  if (!confirm(t('quick.msg_confirm_delete_mode', { name: mode.name }))) return
+  if (!(await askConfirm(t('quick.msg_confirm_delete_mode', { name: mode.name })))) return
   try {
     const res = await fetch(`/api/config/modes/${mode.id}`, { method: 'DELETE' })
     if (res.ok) {
@@ -559,7 +560,7 @@ function getSpeedQuality(item: FastTestItem) {
 
 async function applyAndActivate() {
   if (existingNodes.value.length === 0) {
-    alert(t('quick.msg_no_nodes_error'))
+    toast.warn(t('quick.msg_no_nodes_error'))
     currentStep.value = 2
     return
   }
@@ -643,7 +644,7 @@ async function applyAndActivate() {
     await runStep4Diagnostics()
     applySuccess.value = true
   } catch (err: any) {
-    alert(t('quick.msg_apply_failed') + err.message)
+    toast.error(t('quick.msg_apply_failed') + err.message)
   } finally {
     applying.value = false
   }

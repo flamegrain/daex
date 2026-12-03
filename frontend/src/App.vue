@@ -18,7 +18,10 @@ import {
   Menu,
   X,
   RotateCcw,
-  CheckCircle2
+  CheckCircle2,
+  Sun,
+  Moon,
+  Languages
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
@@ -29,7 +32,7 @@ const UpdateView = defineAsyncComponent(() => import('./views/UpdateView.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
 const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
 const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
-import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
+import { t, theme, lang, applyTheme, toggleTheme, toggleLang, isSystemUpdating, hasUnsavedChanges } from './composables/useSettings'
 import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
@@ -57,6 +60,14 @@ if (typeof window !== 'undefined') {
           return
         }
         isSystemUpdating.value = false
+      }
+      if (hasUnsavedChanges.value) {
+        const confirmed = await askConfirm(t('app.confirm_leave_unsaved'), t('app.leave_unsaved_title'))
+        if (!confirmed) {
+          window.location.hash = `#${activeTab.value}`
+          return
+        }
+        hasUnsavedChanges.value = false
       }
       activeTab.value = h
     }
@@ -89,12 +100,23 @@ const rollbackActionBusy = ref(false)
 let rollbackTimer: any = null
 
 async function selectTab(tab: Tab) {
+  if (activeTab.value === tab) {
+    mobileMenuOpen.value = false
+    return
+  }
   if (isSystemUpdating.value && activeTab.value === 'update' && tab !== 'update') {
     const confirmed = await askConfirm(t('app.confirm_leave_updating'), t('app.leave_updating_title'))
     if (!confirmed) {
       return
     }
     isSystemUpdating.value = false
+  }
+  if (hasUnsavedChanges.value) {
+    const confirmed = await askConfirm(t('app.confirm_leave_unsaved'), t('app.leave_unsaved_title'))
+    if (!confirmed) {
+      return
+    }
+    hasUnsavedChanges.value = false
   }
   activeTab.value = tab
   mobileMenuOpen.value = false
@@ -260,11 +282,19 @@ useVisibilityPolling(
   }
 )
 
+function onBeforeUnloadGuard(e: BeforeUnloadEvent) {
+  if (hasUnsavedChanges.value) {
+    e.preventDefault()
+    e.returnValue = t('app.confirm_leave_unsaved')
+  }
+}
+
 onMounted(() => {
   applyTheme(theme.value)
   checkAuth()
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.addEventListener('daex-session-expired', onSessionExpiredEvent)
+  window.addEventListener('beforeunload', onBeforeUnloadGuard)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
       pollRollbackStatus()
@@ -275,6 +305,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.removeEventListener('daex-session-expired', onSessionExpiredEvent)
+  window.removeEventListener('beforeunload', onBeforeUnloadGuard)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })
 </script>
@@ -485,7 +516,7 @@ onUnmounted(() => {
             </div>
             <div class="meta-row">
               <span>daeX:</span>
-              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.3.0' }}</span>
+              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.4.0' }}</span>
             </div>
             <div class="meta-row">
               <span>{{ t('status.env') }}:</span>
@@ -504,6 +535,22 @@ onUnmounted(() => {
             >
               <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />
               <span>{{ loadingStatus ? t('status.refreshing') : t('status.refresh') }}</span>
+            </button>
+            <button
+              class="quick-pref-btn"
+              @click="toggleTheme"
+              :title="t('app.toggle_theme_tip')"
+            >
+              <Sun v-if="theme === 'dark'" :size="12" />
+              <Moon v-else :size="12" />
+            </button>
+            <button
+              class="quick-pref-btn lang-btn"
+              @click="toggleLang"
+              :title="t('app.toggle_lang_tip')"
+            >
+              <Languages :size="11" />
+              <span>{{ lang === 'zh-CN' ? 'EN' : '中' }}</span>
             </button>
             <button
               class="logout-btn"
@@ -1562,5 +1609,24 @@ html, body {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+.quick-pref-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-main);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.quick-pref-btn:hover {
+  color: var(--text-main);
+  border-color: var(--accent-primary);
 }
 </style>

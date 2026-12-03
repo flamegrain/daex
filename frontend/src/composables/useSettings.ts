@@ -20,6 +20,15 @@ const savedLang = getInitialLang()
 export const theme = ref<ThemeMode>(savedTheme)
 export const lang = ref<LangType>(savedLang)
 export const isSystemUpdating = ref<boolean>(false)
+export const hasUnsavedChanges = ref<boolean>(false)
+
+export function toggleTheme() {
+  applyTheme(theme.value === 'dark' ? 'light' : 'dark')
+}
+
+export function toggleLang() {
+  setLang(lang.value === 'zh-CN' ? 'en-US' : 'zh-CN')
+}
 
 // Apply theme to document element
 export function applyTheme(t: ThemeMode) {
@@ -1339,7 +1348,47 @@ const messages: Record<LangType, Record<string, string>> = {
     'config.group_name_invalid': '策略组名称只能包含字母、数字、下划线或减号',
     'config.group_name_duplicate': '已存在名为 "{name}" 的策略组，请使用不同的名称',
     'config.group_source_required': '请至少选择一个节点订阅源或指定至少一个节点',
-    'config.import_failed': '导入配置文件失败'
+    'config.import_failed': '导入配置文件失败',
+
+    // v1.4.0 Features: Quick Switch, 3-in-1 Domain Diagnostics, Unsaved Guard, Backup Diff, LAN Devices
+    'app.confirm_leave_unsaved': '当前页面有尚未保存的配置改动，切换页面将丢失这些修改，是否确认离开？',
+    'app.leave_unsaved_title': '放弃未保存改动',
+    'app.toggle_theme_tip': '切换深色 / 浅色主题',
+    'app.toggle_lang_tip': '切换中文 / English',
+    'nodes.group_policy_select': '策略调度',
+    'nodes.group_click_pin_hint': '点击下方候选节点即可直接固定切换 (fixed(N))：',
+    'nodes.group_switched': '策略组 [{group}] 已切换为 {policy}',
+    'nodes.group_switch_failed': '切换策略组失败',
+    'nodes.group_switching': '切换中...',
+    'nodes.diag.title': '一站式域名诊断（路由 + DNS + 连通）',
+    'nodes.diag.btn': '域名诊断',
+    'nodes.diag.input_label': '目标域名、IP 或完整 URL',
+    'nodes.diag.input_ph': '例如: api.openai.com 或 https://www.google.com',
+    'nodes.diag.run': '开始全面诊断',
+    'nodes.diag.running': '正在并行诊断...',
+    'nodes.diag.sec_route': '1. 分流路由命中',
+    'nodes.diag.sec_dns': '2. 实时 DNS 解析',
+    'nodes.diag.sec_http': '3. 端到端 HTTP/TLS 探测',
+    'nodes.diag.dns_empty': '未解析到任何 IP 地址',
+    'nodes.diag.quick_actions': '对此域名一键添加分流规则：',
+    'nodes.diag.mode_simple': '一站式全面诊断',
+    'nodes.diag.mode_advanced': '高级参数仿真',
+    'backup.diff_btn': '对比差异',
+    'backup.diff_title': '备份差异对比 · 当前配置 vs {name}',
+    'backup.diff_confirm_restore': '确认恢复此备份',
+    'backup.diff_load_failed': '加载备份内容失败',
+    'logs.tab_devices': '局域网设备',
+    'logs.devices_refresh': '刷新设备列表',
+    'logs.devices_col_ip': '设备 IP / MAC',
+    'logs.devices_col_conns': '近期连接',
+    'logs.devices_col_outbounds': '出站分布',
+    'logs.devices_col_domains': '近期访问目标',
+    'logs.devices_col_quick': '按设备 IP 快捷分流 (sip)',
+    'logs.devices_empty': '暂未从近期日志中发现局域网设备记录（请确保 dae 正在承载局域网流量且日志级别为 info/debug）',
+    'logs.devices_sip_direct': '设备直连',
+    'logs.devices_sip_proxy': '设备代理',
+    'logs.devices_sip_added': '已为设备 {ip} 添加分流规则 -> {action}',
+    'service.confirm_action_title': '确认服务操作'
   },
   'en-US': {
     // Common
@@ -2633,7 +2682,47 @@ const messages: Record<LangType, Record<string, string>> = {
     'config.group_name_invalid': 'Group name may only contain letters, digits, underscores, or hyphens',
     'config.group_name_duplicate': 'A policy group named "{name}" already exists. Please choose another name.',
     'config.group_source_required': 'Please select at least one subscription source or specify at least one node',
-    'config.import_failed': 'Failed to import configuration file'
+    'config.import_failed': 'Failed to import configuration file',
+
+    // v1.4.0 Features: Quick Switch, 3-in-1 Domain Diagnostics, Unsaved Guard, Backup Diff, LAN Devices
+    'app.confirm_leave_unsaved': 'You have unsaved changes on this page. Leaving now will discard them. Continue anyway?',
+    'app.leave_unsaved_title': 'Discard Unsaved Changes',
+    'app.toggle_theme_tip': 'Toggle Dark / Light Theme',
+    'app.toggle_lang_tip': 'Switch Language (EN / 中文)',
+    'nodes.group_policy_select': 'Policy',
+    'nodes.group_click_pin_hint': 'Click any candidate node below to pin it immediately (fixed(N)):',
+    'nodes.group_switched': 'Group [{group}] switched to {policy}',
+    'nodes.group_switch_failed': 'Failed to switch policy group',
+    'nodes.group_switching': 'Switching...',
+    'nodes.diag.title': 'All-in-One Domain Diagnostics (Route + DNS + HTTP)',
+    'nodes.diag.btn': 'Domain Diagnostics',
+    'nodes.diag.input_label': 'Target Domain, IP, or Full URL',
+    'nodes.diag.input_ph': 'e.g. api.openai.com or https://www.google.com',
+    'nodes.diag.run': 'Run Full Diagnostics',
+    'nodes.diag.running': 'Running checks...',
+    'nodes.diag.sec_route': '1. Routing Match',
+    'nodes.diag.sec_dns': '2. Live DNS Resolution',
+    'nodes.diag.sec_http': '3. End-to-End HTTP/TLS Probe',
+    'nodes.diag.dns_empty': 'No IP addresses resolved',
+    'nodes.diag.quick_actions': 'Quickly add a routing rule for this host:',
+    'nodes.diag.mode_simple': 'All-in-One Diagnostics',
+    'nodes.diag.mode_advanced': 'Advanced Simulator',
+    'backup.diff_btn': 'Diff',
+    'backup.diff_title': 'Backup Diff · Current Config vs {name}',
+    'backup.diff_confirm_restore': 'Confirm Restore Backup',
+    'backup.diff_load_failed': 'Failed to load backup content',
+    'logs.tab_devices': 'LAN Devices',
+    'logs.devices_refresh': 'Refresh Devices',
+    'logs.devices_col_ip': 'Device IP / MAC',
+    'logs.devices_col_conns': 'Recent Conns',
+    'logs.devices_col_outbounds': 'Outbound Split',
+    'logs.devices_col_domains': 'Recent Destinations',
+    'logs.devices_col_quick': 'Per-Device Rule (sip)',
+    'logs.devices_empty': 'No LAN client devices found in recent logs (ensure dae handles LAN traffic with log_level info/debug)',
+    'logs.devices_sip_direct': 'Direct',
+    'logs.devices_sip_proxy': 'Proxy',
+    'logs.devices_sip_added': 'Added per-device rule for {ip} -> {action}',
+    'service.confirm_action_title': 'Confirm Service Action'
   }
 }
 

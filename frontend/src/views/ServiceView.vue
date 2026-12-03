@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { askConfirm } from '../composables/useToast'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 
 interface ServiceDetail {
@@ -184,11 +185,11 @@ async function executeAction(target: 'dae' | 'webui', action: string) {
 
   // Confirmations for risky actions
   if (target === 'dae') {
-    if (action === 'stop' && !confirm(t('service.confirm_stop_dae'))) return
-    if (action === 'restart' && !confirm(t('service.confirm_restart_dae'))) return
-    if (action === 'reload' && !confirm(t('service.confirm_reload_dae'))) return
+    if (action === 'stop' && !(await askConfirm(t('service.confirm_stop_dae'), t('service.confirm_action_title')))) return
+    if (action === 'restart' && !(await askConfirm(t('service.confirm_restart_dae'), t('service.confirm_action_title')))) return
+    if (action === 'reload' && !(await askConfirm(t('service.confirm_reload_dae'), t('service.confirm_action_title')))) return
   } else if (target === 'webui' && action === 'restart') {
-    if (!confirm(t('service.confirm_restart_webui'))) return
+    if (!(await askConfirm(t('service.confirm_restart_webui'), t('service.confirm_action_title')))) return
   }
 
   actionLoading.value[opKey] = true

@@ -27,7 +27,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.3.0"
+var version = "v1.4.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -337,7 +337,7 @@ func main() {
 		writeJSON(w, http.StatusOK, overview)
 	})
 
-	// 2.2 Node ping latency test
+	// 2.2 Node ping latency test & quick group policy selection
 	mux.HandleFunc("POST /api/nodes/ping", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Keys []string `json:"keys"`
@@ -354,6 +354,7 @@ func main() {
 			"lastTestedAt": ts,
 		})
 	})
+	mux.HandleFunc("POST /api/nodes/group/select", handleSelectGroupPolicy(o))
 
 	// 2.3 Routing simulation and trace
 	mux.HandleFunc("POST /api/routing/trace", func(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +381,7 @@ func main() {
 	mux.HandleFunc("POST /api/diagnostics/connectivity/targets", handleAddConnectivityTarget(o.DaeConfig))
 	mux.HandleFunc("DELETE /api/diagnostics/connectivity/targets/{id}", handleDeleteConnectivityTarget(o.DaeConfig))
 	mux.HandleFunc("GET /api/diagnostics/egress", handleCheckEgressIP())
+	mux.HandleFunc("POST /api/diagnostics/domain-check", handleDomainDiagnostics(o))
 
 	// 2.3.3 System network interfaces for wizard and config
 	mux.HandleFunc("GET /api/system/interfaces", func(w http.ResponseWriter, r *http.Request) {
@@ -548,6 +550,7 @@ func main() {
 
 	mux.HandleFunc("GET /api/connections/recent", handleGetConnectionsAudit(o))
 	mux.HandleFunc("GET /api/connections/stream", handleStreamConnectionsAudit(o))
+	mux.HandleFunc("GET /api/connections/devices", handleGetLANDevices(o))
 	mux.HandleFunc("POST /api/connections/quick-rule", handleQuickAddRoutingRule(o))
 
 	mux.HandleFunc("POST /api/configs/activate", func(w http.ResponseWriter, r *http.Request) {
@@ -1066,6 +1069,7 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
+	mux.HandleFunc("GET /api/backups/{name}/content", handleGetBackupContent(o))
 	mux.HandleFunc("GET /api/backups/{name}/download", func(w http.ResponseWriter, r *http.Request) {
 		name := filepath.Base(r.PathValue("name"))
 		target := filepath.Join(o.BackupDir, name)

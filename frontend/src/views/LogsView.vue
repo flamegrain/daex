@@ -22,7 +22,8 @@ import {
   FileText,
   ChevronDown,
   X,
-  Plus
+  Plus,
+  Laptop
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
@@ -53,10 +54,22 @@ interface ConnectionAuditEvent {
   raw: string
 }
 
-const activeViewTab = ref<'logs' | 'connections'>('logs')
+interface LANDeviceItem {
+  ip: string
+  mac?: string
+  iface?: string
+  connCount: number
+  outbounds: Record<string, number>
+  recentDomains: string[]
+  lastSeen: string
+}
+
+const activeViewTab = ref<'logs' | 'connections' | 'devices'>('logs')
 const connEvents = ref<ConnectionAuditEvent[]>([])
 const connLoading = ref(false)
 const connSearch = ref('')
+const lanDevices = ref<LANDeviceItem[]>([])
+const devicesLoading = ref(false)
 const quickRuleMsg = ref('')
 const quickRuleBusy = ref('')
 
@@ -84,6 +97,43 @@ async function fetchConnectionsAudit() {
     console.error('Fetch connections audit error:', e)
   } finally {
     connLoading.value = false
+  }
+}
+
+async function fetchLANDevices() {
+  devicesLoading.value = true
+  try {
+    const res = await fetch('/api/connections/devices')
+    if (res.ok) {
+      const data = await res.json()
+      lanDevices.value = data.devices || []
+    }
+  } catch (e) {
+    console.error('Fetch LAN devices error:', e)
+  } finally {
+    devicesLoading.value = false
+  }
+}
+
+async function addDeviceQuickRule(ip: string, action: 'direct' | 'proxy') {
+  if (!ip) return
+  quickRuleBusy.value = `sip-${ip}-${action}`
+  try {
+    const res = await fetch('/api/connections/quick-rule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain: ip, target: action, matchType: 'sip' })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      toast.success(data.message || t('logs.devices_sip_added', { ip, action }))
+    } else {
+      toast.error(data.error || t('logs.quick_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    quickRuleBusy.value = ''
   }
 }
 
@@ -692,7 +742,84 @@ onUnmounted(() => {
         <span>{{ t('logs.tab_connections') }}</span>
         <span v-if="connEvents.length > 0" class="subtab-count">{{ connEvents.length }}</span>
       </button>
+      <button
+        class="subtab-btn"
+        :class="{ active: activeViewTab === 'devices' }"
+        @click="activeViewTab = 'devices'; fetchLANDevices()"
+      >
+        <Laptop :size="14" />
+        <span>{{ t('logs.tab_devices') }}</span>
+        <span v-if="lanDevices.length > 0" class="subtab-count">{{ lanDevices.length }}</span>
+      </button>
     </div>
+
+    <!-- LAN Devices Overview Tab -->
+    <section v-if="activeViewTab === 'devices'" class="connections-audit-panel">
+      <div class="audit-toolbar">
+        <div style="flex: 1;"></div>
+        <button class="btn btn-secondary btn-sm" :disabled="devicesLoading" @click="fetchLANDevices">
+          <RefreshCw :size="13" :class="{ spin: devicesLoading }" />
+          <span>{{ t('logs.devices_refresh') }}</span>
+        </button>
+      </div>
+
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th style="width: 190px;">{{ t('logs.devices_col_ip') }}</th>
+              <th style="width: 90px;">{{ t('logs.devices_col_conns') }}</th>
+              <th style="width: 190px;">{{ t('logs.devices_col_outbounds') }}</th>
+              <th>{{ t('logs.devices_col_domains') }}</th>
+              <th style="width: 190px; text-align: right;">{{ t('logs.devices_col_quick') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="dev in lanDevices" :key="dev.ip">
+              <td class="mono">
+                <div><strong>{{ dev.ip }}</strong></div>
+                <div v-if="dev.mac" class="text-muted" style="font-size: 11px;">{{ dev.mac }} <span v-if="dev.iface">({{ dev.iface }})</span></div>
+              </td>
+              <td class="mono">{{ dev.connCount }}</td>
+              <td>
+                <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                  <span
+                    v-for="(cnt, out) in dev.outbounds"
+                    :key="out"
+                    class="audit-out-badge"
+                    :class="String(out)"
+                  >
+                    {{ out }}: {{ cnt }}
+                  </span>
+                </div>
+              </td>
+              <td class="mono" style="font-size: 11.5px; color: var(--text-muted);">
+                {{ (dev.recentDomains || []).slice(0, 5).join(', ') || '-' }}
+              </td>
+              <td style="text-align: right;">
+                <div class="quick-rule-btns">
+                  <button
+                    class="qr-btn direct"
+                    :disabled="!!quickRuleBusy"
+                    @click="addDeviceQuickRule(dev.ip, 'direct')"
+                  >{{ t('logs.devices_sip_direct') }}</button>
+                  <button
+                    class="qr-btn proxy"
+                    :disabled="!!quickRuleBusy"
+                    @click="addDeviceQuickRule(dev.ip, 'proxy')"
+                  >{{ t('logs.devices_sip_proxy') }}</button>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="lanDevices.length === 0">
+              <td colspan="5" style="text-align: center; padding: 36px; color: var(--text-muted);">
+                {{ devicesLoading ? t('common.loading') : t('logs.devices_empty') }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <!-- Connections Audit Tab -->
     <section v-if="activeViewTab === 'connections'" class="connections-audit-panel">

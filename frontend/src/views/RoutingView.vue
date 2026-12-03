@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { t } from '../composables/useSettings'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { t, hasUnsavedChanges } from '../composables/useSettings'
+import { toast, askConfirm } from '../composables/useToast'
 import {
   GitFork,
   Plus,
@@ -38,9 +39,11 @@ import {
   type ConflictSeverity
 } from '../utils/routingAnalyzer'
 import {
-  ROUTING_SYNTAX_GUIDE,
+  getRoutingSyntaxGuide,
   type SyntaxDocSection
 } from '../utils/routingPresets'
+
+const syntaxGuideSections = computed<SyntaxDocSection[]>(() => getRoutingSyntaxGuide())
 
 interface ConfigProfile {
   name: string
@@ -97,7 +100,7 @@ const configModel = ref<DaeConfigModel>({
 // 2. Routing Templates State
 const templatesLoading = ref(false)
 const templatesUpdating = ref(false)
-const templateVersion = ref('2026.10.07')
+const templateVersion = ref('-')
 const templateUpdatedAt = ref('-')
 const routingTemplates = ref<RoutingTemplateItem[]>([])
 const templateSearchQuery = ref('')
@@ -235,7 +238,7 @@ async function loadConfig(profileName?: string) {
     }
     await fetchConfigProfiles()
   } catch (e: any) {
-    alert(t('routing.load_failed', { error: e.message }))
+    toast.error(t('routing.load_failed', { error: e.message }))
   } finally {
     loading.value = false
   }
@@ -270,7 +273,7 @@ async function syncModelToBackend() {
 }
 
 async function activateCurrentConfig() {
-  if (!confirm(t('routing.confirm_activate', { name: currentSelectedConfig.value }))) {
+  if (!(await askConfirm(t('routing.confirm_activate', { name: currentSelectedConfig.value })))) {
     return
   }
   activatingConfig.value = true
@@ -282,11 +285,11 @@ async function activateCurrentConfig() {
     })
     const data = await res.json()
     if (res.ok) {
-      alert(t('routing.activate_success', { message: data.message || '' }))
+      toast.success(t('routing.activate_success', { message: data.message || '' }))
       await fetchConfigProfiles()
       await loadConfig(currentSelectedConfig.value)
     } else {
-      alert(t('routing.activate_failed', { error: data.error || '' }))
+      toast.error(t('routing.activate_failed', { error: data.error || '' }))
     }
   } finally {
     activatingConfig.value = false
@@ -300,7 +303,7 @@ async function loadRoutingTemplatesFromAPI() {
     const res = await fetch('/api/routing/templates')
     if (res.ok) {
       const data: RoutingTemplateResponse = await res.json()
-      templateVersion.value = data.version || '2026.10.07'
+      templateVersion.value = data.version || '-'
       templateUpdatedAt.value = data.updatedAt || '-'
       routingTemplates.value = data.templates || []
     }
@@ -317,13 +320,13 @@ async function updateRoutingTemplatesFromAPI() {
     const res = await fetch('/api/routing/templates/update', { method: 'POST' })
     const data = await res.json()
     if (res.ok && data.success) {
-      alert(t('routing.tmpl_sync_success', { message: data.message || '' }))
+      toast.success(t('routing.tmpl_sync_success', { message: data.message || '' }))
       await loadRoutingTemplatesFromAPI()
     } else {
-      alert(t('routing.tmpl_sync_failed', { error: data.message || 'Error' }))
+      toast.error(t('routing.tmpl_sync_failed', { error: data.message || 'Error' }))
     }
   } catch (e: any) {
-    alert(t('routing.tmpl_sync_failed', { error: e.message }))
+    toast.error(t('routing.tmpl_sync_failed', { error: e.message }))
   } finally {
     templatesUpdating.value = false
   }
@@ -495,7 +498,7 @@ async function saveRuleFromEditor() {
   }
 
   if (!cond || !finalTarget) {
-    alert(t('routing.condition_target_required'))
+    toast.warn(t('routing.condition_target_required'))
     return
   }
 
@@ -529,8 +532,8 @@ async function saveRuleFromEditor() {
   await syncModelToBackend()
 }
 
-function deleteRule(idx: number) {
-  if (!confirm(t('routing.confirm_delete_rule', { index: idx + 1 }))) return
+async function deleteRule(idx: number) {
+  if (!(await askConfirm(t('routing.confirm_delete_rule', { index: idx + 1 })))) return
   configModel.value.routingRules.splice(idx, 1)
   syncModelToBackend()
 }
@@ -632,10 +635,33 @@ function fixFallbackOrder() {
   }
 }
 
+watch(isDirty, (val) => {
+  hasUnsavedChanges.value = Boolean(val)
+})
+
+function handleRoutingKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    if (isEditorOpen.value) {
+      saveRuleFromEditor()
+    } else if (!saving.value) {
+      syncModelToBackend()
+    }
+  } else if (e.key === 'Escape' && isEditorOpen.value) {
+    isEditorOpen.value = false
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleRoutingKeydown)
   await fetchConfigProfiles()
   await loadConfig()
   await loadRoutingTemplatesFromAPI()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleRoutingKeydown)
+  hasUnsavedChanges.value = false
 })
 </script>
 
@@ -1390,7 +1416,7 @@ onMounted(async () => {
         <!-- Single Column Syntax Docs List -->
         <div class="syntax-single-col-list">
           <div
-            v-for="(sec, sIdx) in ROUTING_SYNTAX_GUIDE"
+            v-for="(sec, sIdx) in syntaxGuideSections"
             :key="sIdx"
             class="syntax-doc-row"
           >

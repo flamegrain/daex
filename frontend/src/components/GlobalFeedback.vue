@@ -1,6 +1,16 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-vue-next'
 import { toasts, removeToast, confirmState, resolveConfirm } from '../composables/useToast'
+
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && confirmState.value.visible) {
+    resolveConfirm(false)
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 </script>
 
 <template>

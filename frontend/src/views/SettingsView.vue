@@ -21,10 +21,12 @@ import {
   Calendar,
   FolderArchive,
   Plus,
-  RefreshCw
+  RefreshCw,
+  Eye
 } from 'lucide-vue-next'
 import { theme, lang, applyTheme, setLang, t, type ThemeMode, type LangType } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
+import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 
 interface WebUIUserInfo {
   username: string
@@ -302,6 +304,28 @@ async function handleCreateSystemBackup() {
     backupActionMsg.value = { type: 'error', text: t('settings.backup_create_fail') + ': ' + e.message }
   } finally {
     creatingBackup.value = false
+  }
+}
+
+const showBackupDiffModal = ref(false)
+const backupDiffName = ref('')
+const backupDiffCurrent = ref('')
+const backupDiffTarget = ref('')
+
+async function handlePreviewBackupDiff(name: string) {
+  try {
+    const res = await fetch(`/api/backups/${encodeURIComponent(name)}/content`)
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      backupDiffName.value = name
+      backupDiffCurrent.value = data.currentContent || ''
+      backupDiffTarget.value = data.backupContent || ''
+      showBackupDiffModal.value = true
+    } else {
+      toast.error(data.error || t('backup.diff_load_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
   }
 }
 
@@ -722,6 +746,13 @@ onMounted(() => {
                 <td class="time-cell">{{ formatDate(b.modTime) }}</td>
                 <td class="actions-cell">
                   <button
+                    class="btn-cell-action download"
+                    @click="handlePreviewBackupDiff(b.name)"
+                    :title="t('backup.diff_btn')"
+                  >
+                    <Eye :size="13" />
+                  </button>
+                  <button
                     class="btn-cell-action restore"
                     @click="handleRestoreBackup(b.name)"
                     :title="t('settings.btn_restore')"
@@ -863,6 +894,21 @@ onMounted(() => {
         </div>
       </section>
     </div>
+
+    <!-- Backup Diff Preview Modal -->
+    <ConfigDiffModal
+      :visible="showBackupDiffModal"
+      :config-name="backupDiffName"
+      :original-content="backupDiffCurrent"
+      :current-content="backupDiffTarget"
+      :saving="false"
+      :reload-after-save="false"
+      :safe-apply="false"
+      :custom-title="t('backup.diff_title', { name: backupDiffName })"
+      :confirm-label="t('backup.diff_confirm_restore')"
+      @close="showBackupDiffModal = false"
+      @confirm-save="() => { showBackupDiffModal = false; handleRestoreBackup(backupDiffName) }"
+    />
   </div>
 </template>
 

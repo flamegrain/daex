@@ -18,6 +18,8 @@ const props = defineProps<{
   saving: boolean
   reloadAfterSave: boolean
   safeApply: boolean
+  customTitle?: string
+  confirmLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -60,7 +62,7 @@ const changedCount = computed(() =>
       <div class="diff-modal-header">
         <div class="diff-header-title">
           <Eye :size="18" class="text-sky" />
-          <h3>{{ t('config.diff_title', { name: configName }) }}</h3>
+          <h3>{{ customTitle || t('config.diff_title', { name: configName }) }}</h3>
         </div>
         <button class="diff-icon-btn" @click="emit('close')"><X :size="16" /></button>
       </div>
@@ -83,7 +85,7 @@ const changedCount = computed(() =>
         <button class="diff-btn secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
         <button class="diff-btn primary" :disabled="saving" @click="emit('confirm-save')">
           <Save :size="14" />
-          <span>{{ reloadAfterSave && safeApply ? t('config.diff_confirm_safe') : t('config.diff_confirm_save') }}</span>
+          <span>{{ confirmLabel || (reloadAfterSave && safeApply ? t('config.diff_confirm_safe') : t('config.diff_confirm_save')) }}</span>
         </button>
       </div>
     </div>

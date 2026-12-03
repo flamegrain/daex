@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Archive, Download, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Archive, Download, RotateCcw, Trash2, Eye } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 
 export interface ConfigBackupItem {
@@ -17,6 +17,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'create', label: string): void
+  (e: 'diff', name: string): void
   (e: 'restore', name: string): void
   (e: 'delete', name: string): void
 }>()
@@ -77,11 +78,14 @@ function formatBytes(bytes: number) {
                 <td>{{ formatDate(b.modTime) }}</td>
                 <td>{{ formatBytes(b.size) }}</td>
                 <td class="action-cell">
-                  <a :href="`/api/backups/${encodeURIComponent(b.name)}/download`" target="_blank" class="btn-icon">
+                  <button class="btn-icon" :title="t('backup.diff_btn')" @click="emit('diff', b.name)">
+                    <Eye :size="14" />
+                  </button>
+                  <a :href="`/api/backups/${encodeURIComponent(b.name)}/download`" target="_blank" class="btn-icon" :title="t('common.download')">
                     <Download :size="14" />
                   </a>
-                  <button class="btn-icon restore" @click="emit('restore', b.name)"><RotateCcw :size="14" /></button>
-                  <button class="btn-icon delete" @click="emit('delete', b.name)"><Trash2 :size="14" /></button>
+                  <button class="btn-icon restore" :title="t('common.restore')" @click="emit('restore', b.name)"><RotateCcw :size="14" /></button>
+                  <button class="btn-icon delete" :title="t('common.delete')" @click="emit('delete', b.name)"><Trash2 :size="14" /></button>
                 </td>
               </tr>
             </tbody>

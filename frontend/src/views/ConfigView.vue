@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, shallowRef, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-import { t } from '../composables/useSettings'
-import { toast } from '../composables/useToast'
+import { t, hasUnsavedChanges } from '../composables/useSettings'
+import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import ConfigBackupModal from '../components/ConfigBackupModal.vue'
 import ConfigSubNodesModal from '../components/ConfigSubNodesModal.vue'
@@ -63,11 +63,14 @@ import {
   type ConflictSeverity
 } from '../utils/routingAnalyzer'
 import {
-  ROUTING_PRESETS,
-  ROUTING_SYNTAX_GUIDE,
+  getRoutingPresets,
+  getRoutingSyntaxGuide,
   type RoutingPreset,
   type SyntaxDocSection
 } from '../utils/routingPresets'
+
+const routingPresetsList = computed<RoutingPreset[]>(() => getRoutingPresets())
+const routingSyntaxGuideList = computed<SyntaxDocSection[]>(() => getRoutingSyntaxGuide())
 import { EditorState, StateField, StateEffect } from '@codemirror/state'
 import { EditorView, lineNumbers, keymap, Decoration, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
@@ -496,7 +499,7 @@ async function handleProfileFileImport(e: Event) {
       }
 
       if (data.valid) {
-        alert(t('config.import_success_valid', { name: data.name }))
+        toast.success(t('config.import_success_valid', { name: data.name }))
       } else {
         const found = configProfiles.value.find(p => p.name === data.name)
         if (found) {
@@ -965,7 +968,7 @@ async function loadConfig(profileName?: string) {
     await fetchNodesOverview()
     isDirty.value = false
   } catch (err: any) {
-    alert(t('config.load_fail', { error: err.message }))
+    toast.error(t('config.load_fail', { error: err.message }))
   } finally {
     loading.value = false
   }
@@ -1068,7 +1071,7 @@ function moveDnsRequestRule(index: number, direction: 'up' | 'down') {
 
 async function handleSelectProfile(name: string) {
   if (isDirty.value) {
-    if (!confirm(t('config.confirm_unsaved_switch'))) {
+    if (!(await askConfirm(t('config.confirm_unsaved_switch')))) {
       return
     }
   }
@@ -1080,11 +1083,11 @@ async function activateSelectedProfile(name?: string) {
   const target = name || currentSelectedConfig.value
   const targetProfile = configProfiles.value.find(p => p.name === target)
   if (targetProfile && targetProfile.isValid === false) {
-    alert(t('config.cannot_activate_invalid', { name: target, error: targetProfile.errorMsg || '语法校验未通过' }))
+    toast.error(t('config.cannot_activate_invalid', { name: target, error: targetProfile.errorMsg || t('config.val_invalid') }))
     openErrorModal(targetProfile)
     return
   }
-  if (!confirm(t('config.confirm_activate', { name: target }))) {
+  if (!(await askConfirm(t('config.confirm_activate', { name: target })))) {
     return
   }
   activatingConfig.value = true
@@ -1101,16 +1104,16 @@ async function activateSelectedProfile(name?: string) {
       }
       activeRunningConfig.value = data.currentActive || target
       selectedProfileNames.value = selectedProfileNames.value.filter(n => n !== target)
-      alert(t('config.activate_success', { message: data.message || '' }))
+      toast.success(t('config.activate_success', { message: data.message || '' }))
       await fetchConfigProfiles()
       if (viewLevel.value === 'detail') {
         await loadConfig(target)
       }
     } else {
-      alert(t('config.activate_fail', { error: data.error || '', details: data.details || '' }))
+      toast.error(t('config.activate_fail', { error: data.error || '', details: data.details || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   } finally {
     activatingConfig.value = false
   }
@@ -1125,7 +1128,7 @@ function openCreateProfileModal() {
 async function createNewProfile() {
   let name = newProfileName.value.trim()
   if (!name) {
-    alert(t('config.name_required'))
+    toast.warn(t('config.name_required'))
     return
   }
   if (!name.endsWith('.dae')) {
@@ -1141,47 +1144,47 @@ async function createNewProfile() {
     const data = await res.json()
     if (res.ok) {
       showNewProfileModal.value = false
-      alert(t('config.create_success', { name: data.name }))
+      toast.success(t('config.create_success', { name: data.name }))
       await fetchConfigProfiles()
       viewLevel.value = 'list'
     } else {
-      alert(t('config.create_fail', { error: data.error || '', details: data.details || '' }))
+      toast.error(t('config.create_fail', { error: data.error || '', details: data.details || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   }
 }
 
 async function deleteProfile(name: string) {
   if (name === activeRunningConfig.value) {
-    alert(t('config.cannot_delete_active'))
+    toast.warn(t('config.cannot_delete_active'))
     return
   }
-  if (!confirm(t('config.confirm_delete_profile', { name }))) return
+  if (!(await askConfirm(t('config.confirm_delete_profile', { name })))) return
   try {
     const res = await fetch(`/api/configs/${encodeURIComponent(name)}`, { method: 'DELETE' })
     const data = await res.json()
     if (res.ok) {
-      alert(t('config.delete_success'))
+      toast.success(t('config.delete_success'))
       await fetchConfigProfiles()
       if (currentSelectedConfig.value === name) {
         await handleSelectProfile(activeRunningConfig.value)
       }
     } else {
-      alert(t('config.delete_fail', { error: data.error || '' }))
+      toast.error(t('config.delete_fail', { error: data.error || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   }
 }
 
 async function batchDeleteProfiles() {
   const targets = selectedProfileNames.value.filter(name => name !== activeRunningConfig.value)
   if (targets.length === 0) {
-    alert(t('config.batch_delete_no_selection'))
+    toast.warn(t('config.batch_delete_no_selection'))
     return
   }
-  if (!confirm(t('config.batch_delete_confirm', { count: targets.length }))) {
+  if (!(await askConfirm(t('config.batch_delete_confirm', { count: targets.length })))) {
     return
   }
   batchDeleting.value = true
@@ -1203,9 +1206,9 @@ async function batchDeleteProfiles() {
   batchDeleting.value = false
   await fetchConfigProfiles()
   if (failCount > 0) {
-    alert(t('config.batch_delete_partial', { success: successCount, fail: failCount }))
+    toast.warn(t('config.batch_delete_partial', { success: successCount, fail: failCount }))
   } else {
-    alert(t('config.batch_delete_success', { count: successCount }))
+    toast.success(t('config.batch_delete_success', { count: successCount }))
   }
 }
 
@@ -1222,7 +1225,7 @@ function openCopyProfileModal() {
 async function copyCurrentProfile() {
   let name = copyProfileName.value.trim()
   if (!name) {
-    alert(t('config.copy_name_required'))
+    toast.warn(t('config.copy_name_required'))
     return
   }
   if (!name.endsWith('.dae')) {
@@ -1237,14 +1240,14 @@ async function copyCurrentProfile() {
     const data = await res.json()
     if (res.ok) {
       showCopyProfileModal.value = false
-      alert(t('config.copy_success', { name: data.name }))
+      toast.success(t('config.copy_success', { name: data.name }))
       await fetchConfigProfiles()
       await handleSelectProfile(data.name)
     } else {
-      alert(t('config.copy_fail', { error: data.error || '', details: data.details || '' }))
+      toast.error(t('config.copy_fail', { error: data.error || '', details: data.details || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   }
 }
 
@@ -1286,11 +1289,11 @@ async function fetchSubNodes(sub: ConfigSubItem) {
       }))
       selectAllSubNodes.value = true
     } else {
-      alert(t('config.sub_read_fail', { error: data.error || '' }))
+      toast.error(t('config.sub_read_fail', { error: data.error || '' }))
       showSubNodesModal.value = false
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
     showSubNodesModal.value = false
   } finally {
     fetchingSubNodes.value = false
@@ -1311,7 +1314,7 @@ const selectedSubNodesCount = computed(() => {
 function importSelectedSubNodes() {
   const selected = subFetchedNodes.value.filter(n => n.selected)
   if (selected.length === 0) {
-    alert(t('config.select_at_least_one_node'))
+    toast.warn(t('config.select_at_least_one_node'))
     return
   }
 
@@ -1338,7 +1341,7 @@ function importSelectedSubNodes() {
   isDirty.value = true
   syncModelToCode()
   showSubNodesModal.value = false
-  alert(t('config.import_success', { count: importedCount, name: currentSelectedConfig.value }))
+  toast.success(t('config.import_success', { count: importedCount, name: currentSelectedConfig.value }))
   activeSection.value = 'nodes'
 }
 
@@ -1424,7 +1427,7 @@ async function validateContent(content: string, showAlert = true) {
         highlightErrorLineInEditor(err.line)
       }
       if (showAlert) {
-        alert(t('config.val_error_alert', { message: data.message }))
+        toast.error(t('config.val_error_alert', { message: data.message }))
       }
     } else {
       activeSyntaxError.value = null
@@ -1449,7 +1452,7 @@ async function saveConfig() {
   }
 
   if (!validationStatus.value.valid && validationStatus.value.checked) {
-    if (!confirm(t('config.confirm_force_save'))) {
+    if (!(await askConfirm(t('config.confirm_force_save')))) {
       return
     }
   }
@@ -1476,7 +1479,7 @@ async function saveConfig() {
       if (data.rollback?.active) {
         window.dispatchEvent(new Event('daex-rollback-started'))
       } else {
-        alert(t('config.save_success', { name: currentSelectedConfig.value }) + (data.reloaded ? t('config.reloaded_notice') : ''))
+        toast.success(t('config.save_success', { name: currentSelectedConfig.value }) + (data.reloaded ? t('config.reloaded_notice') : ''))
       }
       loadConfig(currentSelectedConfig.value)
     } else {
@@ -1492,10 +1495,10 @@ async function saveConfig() {
           highlightErrorLineInEditor(err.line)
         }
       }
-      alert(t('config.save_fail', { error: data.error || '', details: data.details || '' }))
+      toast.error(t('config.save_fail', { error: data.error || '', details: data.details || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   } finally {
     saving.value = false
   }
@@ -1523,7 +1526,7 @@ function openEditNode(node: ConfigNodeItem) {
 
 function saveNodeModal() {
   if (!editingNode.value.key || !editingNode.value.url) {
-    alert(t('config.node_key_url_req'))
+    toast.warn(t('config.node_key_url_req'))
     return
   }
   if (nodeModalMode.value === 'add') {
@@ -1539,8 +1542,8 @@ function saveNodeModal() {
   syncModelToCode()
 }
 
-function deleteNode(key: string) {
-  if (!confirm(t('config.confirm_delete_node', { key }))) return
+async function deleteNode(key: string) {
+  if (!(await askConfirm(t('config.confirm_delete_node', { key })))) return
   configModel.value.nodes = configModel.value.nodes.filter(n => n.key !== key)
   isDirty.value = true
   syncModelToCode()
@@ -1653,8 +1656,8 @@ function saveGroupModal() {
   syncModelToCode()
 }
 
-function deleteGroup(name: string) {
-  if (!confirm(t('config.confirm_delete_group', { name }))) return
+async function deleteGroup(name: string) {
+  if (!(await askConfirm(t('config.confirm_delete_group', { name })))) return
   configModel.value.groups = configModel.value.groups.filter(g => g.name !== name)
   isDirty.value = true
   syncModelToCode()
@@ -1715,7 +1718,7 @@ function updateConditionFromBuilder() {
 
 function applyPreset(presetId: string) {
   selectedPresetId.value = presetId
-  const p = ROUTING_PRESETS.find(x => x.id === presetId)
+  const p = routingPresetsList.value.find(x => x.id === presetId)
   if (!p) return
   editingRoute.value.condition = p.condition
   if (!editingRoute.value.target || editingRoute.value.target === 'proxy' || editingRoute.value.target === 'direct') {
@@ -1760,7 +1763,7 @@ function openEditRoute(r: ConfigRouteRule, idx: number) {
     customVal = r.target
   }
 
-  const matchedPreset = ROUTING_PRESETS.find(p => p.condition === r.condition)
+  const matchedPreset = routingPresetsList.value.find(p => p.condition === r.condition)
   if (matchedPreset) {
     routeInputMode.value = 'preset'
     selectedPresetId.value = matchedPreset.id
@@ -1787,7 +1790,7 @@ function saveRouteModal() {
     finalTarget = editingRoute.value.customTarget.trim()
   }
   if (!editingRoute.value.condition || !finalTarget) {
-    alert(t('routing.condition_target_required'))
+    toast.warn(t('routing.condition_target_required'))
     return
   }
 
@@ -1914,7 +1917,7 @@ async function handleFileSelect(e: Event) {
   reader.onload = async (event) => {
     const content = event.target?.result as string
     if (typeof content === 'string') {
-      if (confirm(t('config.confirm_import_file', { name: file.name }))) {
+      if (await askConfirm(t('config.confirm_import_file', { name: file.name }))) {
         setEditorText(content)
         isDirty.value = true
         validateContent(content, true)
@@ -1955,12 +1958,34 @@ async function createManualBackup() {
       await fetchBackups()
     }
   } catch (e) {
-    alert(t('config.save_fail', { error: String(e), details: '' }))
+    toast.error(t('config.save_fail', { error: String(e), details: '' }))
+  }
+}
+
+const showBackupDiffModal = ref(false)
+const backupDiffName = ref('')
+const backupDiffCurrent = ref('')
+const backupDiffTarget = ref('')
+
+async function previewBackupDiff(name: string) {
+  try {
+    const res = await fetch(`/api/backups/${encodeURIComponent(name)}/content`)
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      backupDiffName.value = name
+      backupDiffCurrent.value = data.currentContent || ''
+      backupDiffTarget.value = data.backupContent || ''
+      showBackupDiffModal.value = true
+    } else {
+      toast.error(data.error || t('backup.diff_load_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
   }
 }
 
 async function restoreBackup(name: string) {
-  if (!confirm(t('config.confirm_rollback_backup', { name }))) return
+  if (!(await askConfirm(t('config.confirm_rollback_backup', { name })))) return
   try {
     const res = await fetch('/api/backups/restore', {
       method: 'POST',
@@ -1969,24 +1994,24 @@ async function restoreBackup(name: string) {
     })
     const data = await res.json()
     if (res.ok) {
-      alert(t('config.rollback_success'))
+      toast.success(t('config.rollback_success'))
       showBackupModal.value = false
       loadConfig()
     } else {
-      alert(t('config.rollback_fail', { error: data.error || '' }))
+      toast.error(t('config.rollback_fail', { error: data.error || '' }))
     }
   } catch (e: any) {
-    alert(t('config.req_fail', { error: e.message }))
+    toast.error(t('config.req_fail', { error: e.message }))
   }
 }
 
 async function deleteBackup(name: string) {
-  if (!confirm(t('config.confirm_delete_backup', { name }))) return
+  if (!(await askConfirm(t('config.confirm_delete_backup', { name })))) return
   try {
     const res = await fetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) await fetchBackups()
   } catch (e) {
-    alert(t('config.delete_fail', { error: String(e) }))
+    toast.error(t('config.delete_fail', { error: String(e) }))
   }
 }
 
@@ -2003,12 +2028,39 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleString('zh-CN', { hour12: false })
 }
 
+watch(isDirty, (val) => {
+  hasUnsavedChanges.value = Boolean(val)
+})
+
+function handleConfigKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && viewLevel.value === 'detail') {
+    e.preventDefault()
+    if (!saving.value) saveConfig()
+  } else if (e.key === 'Escape') {
+    if (showDiffModal.value) showDiffModal.value = false
+    else if (showBackupModal.value) showBackupModal.value = false
+    else if (showSubNodesModal.value) showSubNodesModal.value = false
+    else if (showNewProfileModal.value) showNewProfileModal.value = false
+    else if (showCopyProfileModal.value) showCopyProfileModal.value = false
+    else if (showSyntaxErrorModal.value) showSyntaxErrorModal.value = false
+    else if (showNodeModal.value) showNodeModal.value = false
+    else if (showGroupModal.value) showGroupModal.value = false
+    else if (showRouteModal.value) showRouteModal.value = false
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleConfigKeydown)
   await fetchConfigProfiles()
   if (configProfiles.value.length > 0) {
     const active = configProfiles.value.find(p => p.isActive)
     currentSelectedConfig.value = active ? active.name : configProfiles.value[0].name
   }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleConfigKeydown)
+  hasUnsavedChanges.value = false
 })
 </script>
 
@@ -3788,13 +3840,13 @@ onMounted(async () => {
             <div class="field">
               <label>{{ t('routing.select_preset_label') }}</label>
               <select v-model="selectedPresetId" @change="applyPreset(selectedPresetId)">
-                <option v-for="p in ROUTING_PRESETS" :key="p.id" :value="p.id">
+                <option v-for="p in routingPresetsList" :key="p.id" :value="p.id">
                   {{ p.name }} ({{ p.description }})
                 </option>
               </select>
-              <div class="preset-tip-box" v-if="ROUTING_PRESETS.find(x => x.id === selectedPresetId)?.tip">
+              <div class="preset-tip-box" v-if="routingPresetsList.find(x => x.id === selectedPresetId)?.tip">
                 <Info :size="13" />
-                <span>{{ ROUTING_PRESETS.find(x => x.id === selectedPresetId)?.tip }}</span>
+                <span>{{ routingPresetsList.find(x => x.id === selectedPresetId)?.tip }}</span>
               </div>
             </div>
           </div>
@@ -3980,7 +4032,7 @@ onMounted(async () => {
 
           <div class="syntax-docs-grid">
             <div
-              v-for="(sec, sIdx) in ROUTING_SYNTAX_GUIDE"
+              v-for="(sec, sIdx) in routingSyntaxGuideList"
               :key="sIdx"
               class="syntax-card"
             >
@@ -4047,8 +4099,24 @@ onMounted(async () => {
       :backups="backups"
       @close="showBackupModal = false"
       @create="(lbl) => { newBackupLabel = lbl; createManualBackup() }"
+      @diff="previewBackupDiff"
       @restore="restoreBackup"
       @delete="deleteBackup"
+    />
+
+    <!-- Backup Diff Preview Modal -->
+    <ConfigDiffModal
+      :visible="showBackupDiffModal"
+      :config-name="backupDiffName"
+      :original-content="backupDiffCurrent"
+      :current-content="backupDiffTarget"
+      :saving="false"
+      :reload-after-save="false"
+      :safe-apply="false"
+      :custom-title="t('backup.diff_title', { name: backupDiffName })"
+      :confirm-label="t('backup.diff_confirm_restore')"
+      @close="showBackupDiffModal = false"
+      @confirm-save="() => { showBackupDiffModal = false; restoreBackup(backupDiffName) }"
     />
 
     <!-- New Profile / Copy Profile / Syntax Error Modals -->

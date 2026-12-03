@@ -31,7 +31,7 @@ var (
 	reValidQuickRuleTarget = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 )
 
-func validateQuickRuleInput(domainOrIP, target string) (cond string, err error) {
+func validateQuickRuleInputWithType(domainOrIP, target, matchType string) (cond string, err error) {
 	d := strings.TrimSpace(strings.TrimSuffix(domainOrIP, "."))
 	t := strings.TrimSpace(target)
 	if d == "" || t == "" {
@@ -40,6 +40,16 @@ func validateQuickRuleInput(domainOrIP, target string) (cond string, err error) 
 	if !reValidQuickRuleTarget.MatchString(t) {
 		return "", fmt.Errorf("目标出口包含非法字符: %q", t)
 	}
+	if strings.EqualFold(strings.TrimSpace(matchType), "sip") {
+		ip := net.ParseIP(d)
+		if ip == nil {
+			if _, ipNet, cErr := net.ParseCIDR(d); cErr == nil && ipNet != nil {
+				return fmt.Sprintf("sip(%s)", ipNet.String()), nil
+			}
+			return "", fmt.Errorf("来源设备 IP 格式非法: %q", d)
+		}
+		return fmt.Sprintf("sip(%s)", ip.String()), nil
+	}
 	if ip := net.ParseIP(d); ip != nil {
 		return fmt.Sprintf("dip(%s)", ip.String()), nil
 	}
@@ -47,6 +57,10 @@ func validateQuickRuleInput(domainOrIP, target string) (cond string, err error) 
 		return "", fmt.Errorf("域名或 IP 格式非法: %q", d)
 	}
 	return fmt.Sprintf("domain(suffix: %s)", strings.ToLower(d)), nil
+}
+
+func validateQuickRuleInput(domainOrIP, target string) (cond string, err error) {
+	return validateQuickRuleInputWithType(domainOrIP, target, "")
 }
 
 // resolveQuickRuleTarget maps generic "proxy" requests to the active config's actual fallback/first proxy group
@@ -197,14 +211,15 @@ func handleGetConnectionsAudit(o Options) http.HandlerFunc {
 func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Domain string `json:"domain"`
-			Target string `json:"target"` // "direct", "proxy", "block", or group name
+			Domain    string `json:"domain"`
+			Target    string `json:"target"`    // "direct", "proxy", "block", or group name
+			MatchType string `json:"matchType"` // "" (auto domain/dip) or "sip" (LAN client source IP)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效请求参数"})
 			return
 		}
-		cond, vErr := validateQuickRuleInput(req.Domain, req.Target)
+		cond, vErr := validateQuickRuleInputWithType(req.Domain, req.Target, req.MatchType)
 		if vErr != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": vErr.Error()})
 			return

@@ -1,3 +1,5 @@
+import { lang } from '../composables/useSettings'
+
 export interface RoutingPreset {
   id: string
   name: string
@@ -8,7 +10,7 @@ export interface RoutingPreset {
   tip?: string
 }
 
-export const ROUTING_PRESETS: RoutingPreset[] = [
+const ROUTING_PRESETS_ZH: RoutingPreset[] = [
   {
     id: 'lan-private',
     name: '局域网私网直连 (推荐置顶)',
@@ -110,6 +112,114 @@ export const ROUTING_PRESETS: RoutingPreset[] = [
   }
 ]
 
+const ROUTING_PRESETS_EN: RoutingPreset[] = [
+  {
+    id: 'lan-private',
+    name: 'LAN Private IP Direct (Pin to Top)',
+    category: 'common',
+    condition: 'dip(geoip:private)',
+    recommendedTarget: 'direct',
+    description: 'Bypass proxy for LAN traffic so local devices and router admin pages remain reachable',
+    tip: 'Strongly recommended as the very first rule!'
+  },
+  {
+    id: 'cn-domains',
+    name: 'Mainland China Domains Direct',
+    category: 'common',
+    condition: 'domain(geosite:cn)',
+    recommendedTarget: 'direct',
+    description: 'Match domestic domains via geosite:cn and connect directly for faster response'
+  },
+  {
+    id: 'cn-ip',
+    name: 'Mainland China Destination IPs Direct',
+    category: 'common',
+    condition: 'dip(geoip:cn)',
+    recommendedTarget: 'direct',
+    description: 'Route Mainland China IPv4/IPv6 destinations directly using GeoIP'
+  },
+  {
+    id: 'block-ads',
+    name: 'Ad & Tracker Blocking',
+    category: 'security',
+    condition: 'domain(geosite:category-ads-all)',
+    recommendedTarget: 'block',
+    description: 'Drop known advertising, telemetry, and malicious tracking domains'
+  },
+  {
+    id: 'upstream-dns',
+    name: 'Upstream DNS Loop Protection',
+    category: 'security',
+    condition: 'dport(53)',
+    recommendedTarget: 'must_direct',
+    description: 'Force port 53 DNS traffic direct and bypass local DNS sniffing to prevent recursion loops',
+    tip: 'Recommended target: must_direct'
+  },
+  {
+    id: 'google-youtube',
+    name: 'Google & YouTube Services',
+    category: 'media',
+    condition: 'domain(geosite:google, geosite:youtube)',
+    recommendedTarget: 'proxy',
+    description: 'Route Google services and YouTube streaming through your proxy group'
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram Messaging',
+    category: 'common',
+    condition: 'domain(geosite:telegram) || dip(geoip:telegram)',
+    recommendedTarget: 'proxy',
+    description: 'Route Telegram domains and official datacenter IP ranges through proxy'
+  },
+  {
+    id: 'github-dev',
+    name: 'GitHub & GitLab Developer Platforms',
+    category: 'dev',
+    condition: 'domain(geosite:github, geosite:gitlab)',
+    recommendedTarget: 'proxy',
+    description: 'Accelerate git clones, pull requests, and release asset downloads'
+  },
+  {
+    id: 'openai-ai',
+    name: 'OpenAI & Claude AI Services',
+    category: 'dev',
+    condition: 'domain(geosite:openai, geosite:anthropic)',
+    recommendedTarget: 'proxy',
+    description: 'Route AI API and web traffic to a dedicated outbound group'
+  },
+  {
+    id: 'streaming-media',
+    name: 'Global Streaming (Netflix / Disney+ / Spotify)',
+    category: 'media',
+    condition: 'domain(geosite:netflix, geosite:disney, geosite:spotify)',
+    recommendedTarget: 'proxy',
+    description: 'Direct streaming traffic to media-unlocking outbound groups'
+  },
+  {
+    id: 'web-ports',
+    name: 'Standard Web Ports (HTTP / HTTPS)',
+    category: 'advanced',
+    condition: 'dport(80, 443)',
+    recommendedTarget: 'proxy',
+    description: 'Proxy only standard web ports while leaving other protocols direct'
+  },
+  {
+    id: 'fallback-rule',
+    name: 'Global Fallback Rule (Must Be Last)',
+    category: 'common',
+    condition: 'fallback',
+    recommendedTarget: 'proxy',
+    description: 'Default outbound for all remaining traffic that did not match earlier rules',
+    tip: 'Must be placed on the last line of your routing block!'
+  }
+]
+
+export const ROUTING_PRESETS: RoutingPreset[] = ROUTING_PRESETS_ZH
+
+export function getRoutingPresets(): RoutingPreset[] {
+  return lang.value === 'en-US' ? ROUTING_PRESETS_EN : ROUTING_PRESETS_ZH
+}
+
 export interface SyntaxDocSection {
   title: string
   summary: string
@@ -117,7 +227,7 @@ export interface SyntaxDocSection {
   examples: { code: string; explain: string }[]
 }
 
-export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = [
+const ROUTING_SYNTAX_GUIDE_ZH: SyntaxDocSection[] = [
   {
     title: 'domain(...) 域名匹配规则',
     summary: '支持按 geosite 规则库、域名后缀、关键字、完整匹配或正则表达式匹配目标域名。',
@@ -128,7 +238,7 @@ export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = [
       { code: 'domain(suffix: google.com)', explain: '后缀匹配，匹配以 .google.com 结尾的所有域名' },
       { code: 'domain(keyword: bilibili)', explain: '关键字匹配，域名包含 bilibili 即命中' },
       { code: 'domain(full: api.openai.com)', explain: '全域名精准匹配，不包含子域名' },
-      { code: 'domain(regex: \'^.*\\.apple\\.com$\')', explain: '正则表达式匹配特定格式域名' }
+      { code: "domain(regex: '^.*\\.apple\\.com$')", explain: '正则表达式匹配特定格式域名' }
     ]
   },
   {
@@ -156,11 +266,11 @@ export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = [
   {
     title: 'sip(...) 客户端源 IP 与 mac(...) 物理地址',
     summary: '在网关部署模式下，根据内网不同客户端设备、IP 网段或 MAC 地址进行分流。',
-    syntax: 'sip(ip[/cidr]) / mac(\'xx:xx:xx:xx:xx:xx\')',
+    syntax: "sip(ip[/cidr]) / mac('xx:xx:xx:xx:xx:xx')",
     examples: [
       { code: 'sip(192.168.1.100)', explain: '针对内网某台特定电脑/电视盒子单独配置分流' },
       { code: 'sip(192.168.1.0/24)', explain: '针对某个特定 VLAN 或内网子网进行分流' },
-      { code: 'mac(\'00:11:22:33:44:55\')', explain: '按客户端物理网卡 MAC 地址精准识别设备' }
+      { code: "mac('00:11:22:33:44:55')", explain: '按客户端物理网卡 MAC 地址精准识别设备' }
     ]
   },
   {
@@ -205,3 +315,98 @@ export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = [
     ]
   }
 ]
+
+const ROUTING_SYNTAX_GUIDE_EN: SyntaxDocSection[] = [
+  {
+    title: 'domain(...) Domain Matcher',
+    summary: 'Match destination domains by geosite list, suffix, keyword, exact domain, or regular expression.',
+    syntax: 'domain( [type:]pattern [, ...] )',
+    examples: [
+      { code: 'domain(geosite:cn)', explain: 'Match all Mainland China domains in geosite.dat' },
+      { code: 'domain(geosite:google, geosite:youtube)', explain: 'Match multiple geosite categories separated by commas' },
+      { code: 'domain(suffix: google.com)', explain: 'Suffix match for google.com and all subdomains' },
+      { code: 'domain(keyword: bilibili)', explain: 'Keyword match when domain contains "bilibili"' },
+      { code: 'domain(full: api.openai.com)', explain: 'Exact full-domain match (excludes subdomains)' },
+      { code: "domain(regex: '^.*\\.apple\\.com$')", explain: 'Regular expression match' }
+    ]
+  },
+  {
+    title: 'dip(...) Destination IP Matcher',
+    summary: 'Match destination IPs using GeoIP lists, single IPs, or CIDR subnets.',
+    syntax: 'dip( [geoip:tag | ip/cidr] [, ...] )',
+    examples: [
+      { code: 'dip(geoip:private)', explain: 'Match private LAN subnets (10/8, 172.16/12, 192.168/16, etc.)' },
+      { code: 'dip(geoip:cn)', explain: 'Match Mainland China IP ranges in geoip.dat' },
+      { code: 'dip(223.5.5.5, 119.29.29.29)', explain: 'Match specific upstream DNS server IPs' },
+      { code: 'dip(192.168.1.0/24, 10.0.0.0/8)', explain: 'Match specified CIDR ranges' }
+    ]
+  },
+  {
+    title: 'dport(...) & sport(...) Port Matchers',
+    summary: 'Match destination port (dport) or source port (sport) with single ports, lists, or ranges.',
+    syntax: 'dport(port[, port, ... | start:end])',
+    examples: [
+      { code: 'dport(80, 443)', explain: 'Match standard HTTP / HTTPS web ports' },
+      { code: 'dport(53)', explain: 'Match DNS port 53' },
+      { code: 'dport(22)', explain: 'Match SSH port 22' },
+      { code: 'dport(10000:20000)', explain: 'Match port range 10000–20000' }
+    ]
+  },
+  {
+    title: 'sip(...) Source IP & mac(...) Hardware Address',
+    summary: 'In gateway mode, apply per-device routing by LAN client IP, subnet, or MAC address.',
+    syntax: "sip(ip[/cidr]) / mac('xx:xx:xx:xx:xx:xx')",
+    examples: [
+      { code: 'sip(192.168.1.100)', explain: 'Route a specific LAN device (PC / Apple TV / console)' },
+      { code: 'sip(192.168.1.0/24)', explain: 'Route an entire VLAN or subnet' },
+      { code: "mac('00:11:22:33:44:55')", explain: 'Identify a client device precisely by MAC address' }
+    ]
+  },
+  {
+    title: 'l4proto(...) Transport Protocol & pname(...) Process',
+    summary: 'Match by transport protocol (TCP/UDP) or local process name on the dae host.',
+    syntax: 'l4proto(tcp | udp) / pname(process_name[, ...])',
+    examples: [
+      { code: 'l4proto(tcp)', explain: 'Match TCP connections only' },
+      { code: 'l4proto(udp)', explain: 'Match UDP packets only' },
+      { code: 'pname(curl, wget)', explain: 'Match traffic originated by local curl or wget processes' },
+      { code: 'pname(chrome, telegram)', explain: 'Match traffic from local Chrome or Telegram clients' }
+    ]
+  },
+  {
+    title: 'Logical AND (&&) & Negation (!)',
+    summary: 'Combine multiple matchers in a single rule using && and invert any matcher with !.',
+    syntax: 'condition1 && condition2 && !condition3',
+    examples: [
+      { code: 'domain(geosite:cn) && dport(443)', explain: 'Mainland China domains on HTTPS port 443' },
+      { code: 'dip(geoip:cn) && !dport(80, 443)', explain: 'China destination IPs excluding standard web ports' },
+      { code: 'l4proto(udp) && !dport(53, 443)', explain: 'UDP traffic excluding DNS and QUIC' }
+    ]
+  },
+  {
+    title: 'Target Outbound Actions',
+    summary: 'When a rule matches, traffic is dispatched to the specified built-in action or policy group.',
+    syntax: 'direct | must_direct | block | <group_name>',
+    examples: [
+      { code: 'direct', explain: 'Send directly without proxy' },
+      { code: 'must_direct', explain: 'Force direct and bypass dae local DNS interception (recommended for upstream DNS)' },
+      { code: 'block', explain: 'Drop packets immediately (used for ads and trackers)' },
+      { code: 'my_proxy_group', explain: 'Route through a policy group defined in group {}' }
+    ]
+  },
+  {
+    title: 'fallback: Default Outbound',
+    summary: 'Final catch-all target when no preceding rule matches. Only one fallback is allowed and it must be placed last.',
+    syntax: 'fallback: <target>',
+    examples: [
+      { code: 'fallback: proxy', explain: 'Send unmatched traffic through the proxy group by default' },
+      { code: 'fallback: direct', explain: 'Allowlist mode: proxy only matched rules and send all other traffic direct' }
+    ]
+  }
+]
+
+export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = ROUTING_SYNTAX_GUIDE_ZH
+
+export function getRoutingSyntaxGuide(): SyntaxDocSection[] {
+  return lang.value === 'en-US' ? ROUTING_SYNTAX_GUIDE_EN : ROUTING_SYNTAX_GUIDE_ZH
+}
