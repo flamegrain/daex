@@ -8,11 +8,11 @@ COPY frontend/ ./
 RUN pnpm build
 
 # Stage 2: Build Go Backend with embedded SPA
-FROM golang:1.24-alpine AS backend-builder
+FROM golang:1.27-alpine AS backend-builder
 ARG VERSION=v1.2.0
 WORKDIR /src/backend
 COPY backend/ ./
-COPY --from=frontend-builder /src/frontend/dist ./internal/webui/dist
+COPY --from=frontend-builder /src/backend/internal/webui/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/daex .
 
 # Stage 3: Minimal Runtime Image

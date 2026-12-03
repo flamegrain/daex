@@ -821,43 +821,48 @@ func installDaeBinaryFromPackage(daeBin string, pkgData []byte, addLog func(stri
 		}
 	}
 
-	// Backup old binary if exists
-	backupPath := daeBin + ".bak"
-	if _, err := os.Stat(daeBin); err == nil {
-		addLog("正在备份当前旧版主程序至: " + backupPath)
-		_ = os.Rename(daeBin, backupPath)
-	}
-
-	// Write new binary
-	addLog("正在写入新版主程序至目标路径: " + daeBin)
-	err = os.WriteFile(daeBin, daeBinaryData, 0755)
-	if err != nil {
-		addLog("❌ 写入目标二进制失败: " + err.Error())
-		if _, bErr := os.Stat(backupPath); bErr == nil {
-			addLog("↺ 正在回滚还原旧版文件...")
-			_ = os.Rename(backupPath, daeBin)
-		}
+	// Write new binary to a staging file in the same directory first and validate BEFORE touching live daeBin
+	tmpNew := daeBin + ".new"
+	addLog("正在写入新版主程序至暂存路径: " + tmpNew)
+	if err := atomicWriteFile(tmpNew, daeBinaryData, 0755); err != nil {
+		addLog("❌ 写入暂存二进制失败: " + err.Error())
 		return UpdateExecutionResult{
 			Success: false,
-			Message: "写入主程序失败: " + err.Error(),
+			Message: "写入新主程序暂存文件失败: " + err.Error(),
 		}
 	}
 
-	// Verify the new binary actually runs on this CPU architecture
-	verOut, verErr := exec.Command(daeBin, "--version").CombinedOutput()
+	// Verify the staged binary actually runs on this CPU architecture before replacing live binary
+	verOut, verErr := exec.Command(tmpNew, "--version").CombinedOutput()
 	if verErr != nil {
-		addLog(fmt.Sprintf("❌ 新程序执行自检 (`dae --version`) 失败: %v (%s)", verErr, strings.TrimSpace(string(verOut))))
-		if _, bErr := os.Stat(backupPath); bErr == nil {
-			addLog("↺ 检测到架构不兼容或文件损坏，已自动回滚旧版主程序！")
-			_ = os.Rename(backupPath, daeBin)
-		}
+		_ = os.Remove(tmpNew)
+		addLog(fmt.Sprintf("❌ 新程序执行自检 (`%s --version`) 失败: %v (%s)", tmpNew, verErr, strings.TrimSpace(string(verOut))))
+		addLog("↺ 已清理暂存文件，现行主程序未受任何影响！")
 		return UpdateExecutionResult{
 			Success: false,
-			Message: "新主程序自检运行失败（可能架构不匹配），已安全回滚至旧版本",
+			Message: "新主程序自检运行失败（可能架构不匹配），已中止替换并保留旧版本",
+		}
+	}
+	addLog("✓ 新主程序架构与执行自检通过，权限 0755")
+
+	// Backup old binary via copy before atomic rename (avoids ETXTBSY and zero-binary window)
+	backupPath := daeBin + ".bak"
+	if oldBytes, rErr := os.ReadFile(daeBin); rErr == nil {
+		if bErr := atomicWriteFile(backupPath, oldBytes, 0755); bErr == nil {
+			addLog("已备份当前旧版主程序至: " + backupPath)
 		}
 	}
 
-	addLog("✓ 新主程序架构与执行自检通过，权限 0755")
+	// Atomically replace target binary inode (safe even while dae is running)
+	addLog("正在原子替换目标主程序: " + daeBin)
+	if err := os.Rename(tmpNew, daeBin); err != nil {
+		_ = os.Remove(tmpNew)
+		addLog("❌ 原子替换目标二进制失败: " + err.Error())
+		return UpdateExecutionResult{
+			Success: false,
+			Message: "替换主程序失败: " + err.Error(),
+		}
+	}
 
 	// Restart or reload service if available
 	addLog("正在重启 dae 系统服务使新版本生效...")
@@ -1511,7 +1516,7 @@ func executeDaexSelfUpdate(ctx context.Context, downloadURL string) UpdateExecut
 	}
 
 	tmpNew := selfPath + ".new"
-	if err := os.WriteFile(tmpNew, binData, 0755); err != nil {
+	if err := atomicWriteFile(tmpNew, binData, 0755); err != nil {
 		addLog("❌ 写入临时二进制失败: " + err.Error())
 		return UpdateExecutionResult{Success: false, Message: "写入新版本二进制失败: " + err.Error(), Logs: logs}
 	}
@@ -1527,8 +1532,9 @@ func executeDaexSelfUpdate(ctx context.Context, downloadURL string) UpdateExecut
 
 	bakPath := selfPath + ".bak"
 	if oldBytes, rErr := os.ReadFile(selfPath); rErr == nil {
-		_ = os.WriteFile(bakPath, oldBytes, 0755)
-		addLog("已备份当前版本至: " + bakPath)
+		if bErr := atomicWriteFile(bakPath, oldBytes, 0755); bErr == nil {
+			addLog("已备份当前版本至: " + bakPath)
+		}
 	}
 
 	if err := os.Rename(tmpNew, selfPath); err != nil {

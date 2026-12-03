@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -25,9 +25,58 @@ type ConnectionAuditItem struct {
 }
 
 var (
-	reKVField  = regexp.MustCompile(`(\w+)=([^\s]+)`)
-	reQName    = regexp.MustCompile(`Name:([a-zA-Z0-9._-]+)\.`)
+	reKVField              = regexp.MustCompile(`(\w+)=([^\s]+)`)
+	reQName                = regexp.MustCompile(`Name:([a-zA-Z0-9._-]+)\.`)
+	reValidQuickRuleDomain = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,251}[a-zA-Z0-9])?$`)
+	reValidQuickRuleTarget = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 )
+
+func validateQuickRuleInput(domainOrIP, target string) (cond string, err error) {
+	d := strings.TrimSpace(strings.TrimSuffix(domainOrIP, "."))
+	t := strings.TrimSpace(target)
+	if d == "" || t == "" {
+		return "", fmt.Errorf("域名与目标出口不能为空")
+	}
+	if !reValidQuickRuleTarget.MatchString(t) {
+		return "", fmt.Errorf("目标出口包含非法字符: %q", t)
+	}
+	if ip := net.ParseIP(d); ip != nil {
+		return fmt.Sprintf("dip(%s)", ip.String()), nil
+	}
+	if !reValidQuickRuleDomain.MatchString(d) {
+		return "", fmt.Errorf("域名或 IP 格式非法: %q", d)
+	}
+	return fmt.Sprintf("domain(suffix: %s)", strings.ToLower(d)), nil
+}
+
+// resolveQuickRuleTarget maps generic "proxy" requests to the active config's actual fallback/first proxy group
+// when no group is literally named "proxy".
+func resolveQuickRuleTarget(model *DaeConfigModel, requestedTarget string) string {
+	t := strings.TrimSpace(requestedTarget)
+	if model == nil || t != "proxy" {
+		return t
+	}
+	for _, g := range model.Groups {
+		if strings.TrimSpace(g.Name) == "proxy" {
+			return "proxy"
+		}
+	}
+	for _, rule := range model.RoutingRules {
+		if rule.Disabled {
+			continue
+		}
+		if strings.TrimSpace(rule.Condition) == "fallback" {
+			fb := strings.TrimSpace(rule.Target)
+			if fb != "" && fb != "direct" && fb != "block" && fb != "reject" && fb != "must_direct" {
+				return fb
+			}
+		}
+	}
+	if len(model.Groups) > 0 && strings.TrimSpace(model.Groups[0].Name) != "" {
+		return strings.TrimSpace(model.Groups[0].Name)
+	}
+	return t
+}
 
 // parseConnectionEventsFromLogs extracts real routing/DNS/dialer connection audit events from journalctl -u dae.
 func parseConnectionEventsFromLogs(serviceName string, limit int) []ConnectionAuditItem {
@@ -149,12 +198,14 @@ func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效请求参数"})
 			return
 		}
-		domain := strings.TrimSpace(strings.TrimSuffix(req.Domain, "."))
-		target := strings.TrimSpace(req.Target)
-		if domain == "" || target == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "域名与目标出口不能为空"})
+		cond, vErr := validateQuickRuleInput(req.Domain, req.Target)
+		if vErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": vErr.Error()})
 			return
 		}
+
+		configWriteMu.Lock()
+		defer configWriteMu.Unlock()
 
 		b, err := os.ReadFile(o.DaeConfig)
 		if err != nil {
@@ -162,7 +213,7 @@ func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 			return
 		}
 		model := parseDaeConfigToModel(string(b))
-		cond := fmt.Sprintf("domain(suffix: %s)", domain)
+		target := resolveQuickRuleTarget(&model, req.Target)
 
 		// Avoid duplicate exact rule
 		for _, r := range model.RoutingRules {
@@ -201,19 +252,22 @@ func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 		}
 
 		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "quick-rule")
-		if err := os.WriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+		if err := atomicWriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写入配置失败: " + err.Error()})
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).Run()
+		reloadNote := "并重载生效"
+		if rErr := reloadOrRestartDae(ctx, o.DaeService); rErr != nil {
+			reloadNote = fmt.Sprintf("（配置已写入，但服务重载失败: %v）", rErr)
+		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"rule":    fmt.Sprintf("%s -> %s", cond, target),
-			"message": fmt.Sprintf("已添加分流规则 [%s -> %s] 并重载生效", cond, target),
+			"message": fmt.Sprintf("已添加分流规则 [%s -> %s]%s", cond, target, reloadNote),
 		})
 	}
 }

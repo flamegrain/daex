@@ -779,12 +779,13 @@ func main() {
 			return
 		}
 
+		configWriteMu.Lock()
 		// Sync current active config content to previously active profile in configs/ if different
 		oldActive := getActiveProfile(o.DaeConfig)
 		if oldActive != "" && oldActive != req.Name {
 			oldPath := resolveProfilePath(o.DaeConfig, oldActive)
 			if currContent, err := os.ReadFile(o.DaeConfig); err == nil {
-				_ = os.WriteFile(oldPath, currContent, 0600)
+				_ = atomicWriteFile(oldPath, currContent, 0600)
 			}
 		}
 
@@ -792,7 +793,8 @@ func main() {
 		backupPath, _ := createBackupFile(o.DaeConfig, o.BackupDir, "pre-switch")
 
 		// Atomically overwrite active config file
-		if err := os.WriteFile(o.DaeConfig, b, 0600); err != nil {
+		if err := atomicWriteFile(o.DaeConfig, b, 0600); err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to overwrite active config: " + err.Error()})
 			return
 		}
@@ -801,6 +803,7 @@ func main() {
 		if err := setActiveProfile(o.DaeConfig, req.Name); err != nil {
 			log.Printf("failed to set active profile: %v", err)
 		}
+		configWriteMu.Unlock()
 
 		// Reload dae service
 		reloaded := false
@@ -1008,30 +1011,26 @@ func main() {
 			}
 		}
 
-		tmpFile := targetFile + ".tmp"
-		if err := os.WriteFile(tmpFile, []byte(req.Content), 0600); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to write tmp file: " + err.Error()})
-			return
-		}
-		if err := os.Rename(tmpFile, targetFile); err != nil {
-			_ = os.Remove(tmpFile)
+		configWriteMu.Lock()
+		if err := atomicWriteFile(targetFile, []byte(req.Content), 0600); err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to replace config: " + err.Error()})
 			return
 		}
-		_ = os.Chmod(targetFile, 0600)
 
 		targetBase := filepath.Base(targetFile)
 		activeName := getActiveProfile(o.DaeConfig)
 		isActive := (targetBase == activeName || targetFile == o.DaeConfig)
 		if isActive && targetFile != o.DaeConfig {
-			_ = os.WriteFile(o.DaeConfig, []byte(req.Content), 0600)
+			_ = atomicWriteFile(o.DaeConfig, []byte(req.Content), 0600)
 		}
 		if targetFile == o.DaeConfig && activeName != "" {
 			subPath := resolveProfilePath(o.DaeConfig, activeName)
 			if subPath != o.DaeConfig {
-				_ = os.WriteFile(subPath, []byte(req.Content), 0600)
+				_ = atomicWriteFile(subPath, []byte(req.Content), 0600)
 			}
 		}
+		configWriteMu.Unlock()
 
 		reloaded := false
 		var reloadMsg string
@@ -1242,12 +1241,15 @@ func main() {
 			return
 		}
 
+		configWriteMu.Lock()
 		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "pre-restore")
 
-		if err := os.WriteFile(o.DaeConfig, b, 0600); err != nil {
+		if err := atomicWriteFile(o.DaeConfig, b, 0600); err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to restore config: " + err.Error()})
 			return
 		}
+		configWriteMu.Unlock()
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
@@ -1399,7 +1401,12 @@ func main() {
 
 	mux.Handle("/", spaHandler())
 
-	srv := &http.Server{Addr: o.Listen, Handler: logRequests(authMiddleware(o, mux)), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Addr:              o.Listen,
+		Handler:           logRequests(bodyLimitMiddleware(4<<20, authMiddleware(o, mux))),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	go func() {
 		log.Printf("daeX %s listening on %s (dae=%s config=%s backup=%s)", version, o.Listen, o.DaeBin, o.DaeConfig, o.BackupDir)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -1413,6 +1420,17 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+func bodyLimitMiddleware(maxBytes int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil &&
+			strings.HasPrefix(r.URL.Path, "/api/") &&
+			r.URL.Path != "/api/update/dae/upload" {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func validateDaeConfig(ctx context.Context, daeBin, content string) (bool, string) {

@@ -66,7 +66,7 @@ func saveSubMetas(cfgDir string) {
 	b, err := json.MarshalIndent(subMetas, "", "  ")
 	subMetaMu.RUnlock()
 	if err == nil {
-		_ = os.WriteFile(getSubMetaPath(cfgDir), b, 0600)
+		_ = atomicWriteFile(getSubMetaPath(cfgDir), b, 0600)
 	}
 }
 

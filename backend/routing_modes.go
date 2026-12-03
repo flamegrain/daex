@@ -455,16 +455,18 @@ func handleApplyRoutingMode(o Options) http.HandlerFunc {
 
 		newContent := serializeModelToDae(model)
 
-		// Create backup
+		// Create backup & write new config atomically under write lock
+		configWriteMu.Lock()
 		stamp := time.Now().Format("20060102-150405")
 		bName := fmt.Sprintf("backup-before-mode-%s-%s.dae", req.ModeID, stamp)
-		_ = os.WriteFile(filepath.Join(o.BackupDir, bName), content, 0600)
+		_ = atomicWriteFile(filepath.Join(o.BackupDir, bName), content, 0600)
 
-		// Write new config
-		if err := os.WriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+		if err := atomicWriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+			configWriteMu.Unlock()
 			writeError(w, http.StatusInternalServerError, "写入配置文件失败: "+err.Error())
 			return
 		}
+		configWriteMu.Unlock()
 
 		activeSavedID = req.ModeID
 

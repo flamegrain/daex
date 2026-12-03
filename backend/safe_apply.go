@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -56,11 +55,26 @@ func startSafeApplyRollback(o Options, backupFile string) *PendingRollback {
 		safeApplyMu.Unlock()
 
 		log.Printf("[SafeApply] 30s confirmation expired (id=%s), rolling back %s from %s", id, target, bFile)
-		if data, err := os.ReadFile(bFile); err == nil {
-			_ = os.WriteFile(target, data, 0600)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).Run()
+		configWriteMu.Lock()
+		data, err := os.ReadFile(bFile)
+		if err != nil {
+			configWriteMu.Unlock()
+			log.Printf("[SafeApply] ERROR reading rollback backup %s: %v", bFile, err)
+			return
+		}
+		if wErr := atomicWriteFile(target, data, 0600); wErr != nil {
+			configWriteMu.Unlock()
+			log.Printf("[SafeApply] ERROR writing rollback config %s: %v", target, wErr)
+			return
+		}
+		configWriteMu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if rErr := reloadOrRestartDae(ctx, o.DaeService); rErr != nil {
+			log.Printf("[SafeApply] ERROR reloading/restarting %s after rollback: %v", o.DaeService, rErr)
+		} else {
+			log.Printf("[SafeApply] rollback applied and %s reloaded successfully", o.DaeService)
 		}
 	})
 
@@ -135,18 +149,30 @@ func handleCancelApplyRollback(o Options) http.HandlerFunc {
 			return
 		}
 
+		configWriteMu.Lock()
 		data, err := os.ReadFile(rb.BackupFile)
 		if err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "读取回滚备份失败: " + err.Error()})
 			return
 		}
-		if err := os.WriteFile(rb.TargetConfig, data, 0600); err != nil {
+		if err := atomicWriteFile(rb.TargetConfig, data, 0600); err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写入回滚配置失败: " + err.Error()})
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		configWriteMu.Unlock()
+
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).Run()
+		if rErr := reloadOrRestartDae(ctx, o.DaeService); rErr != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"warning": rErr.Error(),
+				"message": "已回滚配置文件，但重载 dae 服务失败: " + rErr.Error(),
+			})
+			return
+		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
@@ -203,18 +229,20 @@ func handleEmergencyDirect(o Options) http.HandlerFunc {
 			return
 		}
 
+		configWriteMu.Lock()
 		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "pre-emergency-direct")
-		if err := os.WriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+		if err := atomicWriteFile(o.DaeConfig, []byte(newContent), 0600); err != nil {
+			configWriteMu.Unlock()
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写入配置失败: " + err.Error()})
 			return
 		}
+		configWriteMu.Unlock()
 
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		out, reloadErr := exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).CombinedOutput()
 		reloadMsg := "dae 服务已重载生效"
-		if reloadErr != nil {
-			reloadMsg = fmt.Sprintf("配置已保存，但重载提示: %s", strings.TrimSpace(string(out)))
+		if reloadErr := reloadOrRestartDae(ctx, o.DaeService); reloadErr != nil {
+			reloadMsg = fmt.Sprintf("配置已保存，但重载提示: %v", reloadErr)
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
