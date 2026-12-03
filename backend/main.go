@@ -251,6 +251,7 @@ func parseMockNodes(configContent string) []NodeItem {
 		}
 	}
 
+	enrichNodesCountry(nodes)
 	return nodes
 }
 
@@ -348,26 +349,13 @@ func parseNodeURL(key, rawURL string) NodeItem {
 		item.Address, item.Port = extractHostAndPortFromRest(rest)
 	}
 
-	// Assign country info based on name or key (never assign fake latency!)
-	upper := strings.ToUpper(item.Name + " " + item.Key)
-	switch {
-	case strings.Contains(upper, "HK") || strings.Contains(upper, "HONG") || strings.Contains(item.Name, "香港"):
-		item.Country = "中国香港"
-		item.Flag = "🇭🇰"
-	case strings.Contains(upper, "JP") || strings.Contains(upper, "JAPAN") || strings.Contains(item.Name, "日本"):
-		item.Country = "日本"
-		item.Flag = "🇯🇵"
-	case strings.Contains(upper, "SG") || strings.Contains(upper, "SINGAPORE") || strings.Contains(item.Name, "狮城") || strings.Contains(item.Name, "新加坡"):
-		item.Country = "新加坡"
-		item.Flag = "🇸🇬"
-	case strings.Contains(upper, "US") || strings.Contains(upper, "UNITED") || strings.Contains(item.Name, "美国"):
-		item.Country = "美国"
-		item.Flag = "🇺🇸"
-	case strings.Contains(upper, "TW") || strings.Contains(upper, "TAIWAN") || strings.Contains(item.Name, "台湾"):
-		item.Country = "中国台湾"
-		item.Flag = "🇹🇼"
-	default:
-		item.Country = "未知/示例"
+	// Assign country info from explicit name/key/emoji/airport hints first;
+	// remaining unknown nodes are enriched via local geoip.dat in enrichNodesCountry.
+	if country, flag, ok := detectCountryFromName(item.Name, item.Key); ok {
+		item.Country = country
+		item.Flag = flag
+	} else {
+		item.Country = "未知"
 		item.Flag = "🌐"
 	}
 	return item
@@ -1951,6 +1939,7 @@ func fetchSubscriptionNodes(ctx context.Context, tag, subURL, activeConfigFile s
 		return nil, fmt.Errorf("未从订阅源解析出任何有效代理节点")
 	}
 
+	enrichNodesCountry(nodes)
 	return nodes, nil
 }
 
