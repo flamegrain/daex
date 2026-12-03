@@ -20,7 +20,23 @@ import {
   AlertTriangle,
   ShieldCheck
 } from 'lucide-vue-next'
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import type { ComposeOption } from 'echarts/core'
+import type { LineSeriesOption } from 'echarts/charts'
+import type {
+  GridComponentOption,
+  TooltipComponentOption,
+  LegendComponentOption
+} from 'echarts/components'
+
+echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+
+type SpeedChartOption = ComposeOption<
+  LineSeriesOption | GridComponentOption | TooltipComponentOption | LegendComponentOption
+>
 import { theme, lang, t } from '../composables/useSettings'
 
 const emit = defineEmits<{
@@ -307,7 +323,7 @@ function updateCharts(data: any) {
     const downLabel = `${t('dashboard.chart_download')} (MB/s)`
     const upLabel = `${t('dashboard.chart_upload')} (MB/s)`
 
-    const speedOption: echarts.EChartsOption = {
+    const speedOption: SpeedChartOption = {
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
@@ -596,7 +612,7 @@ onUnmounted(() => {
                     proxy: !((item.matchedGroup || item.expectedOut).includes('直连') || (item.matchedGroup || item.expectedOut).toLowerCase().includes('direct')) && !item.expectedOut.includes('解锁'),
                     ai: item.expectedOut.includes('解锁') || (item.matchedGroup || '').toLowerCase().includes('ai')
                   }"
-                  :title="item.matchedGroup ? `当前配置命中策略组: ${item.matchedGroup}` : item.expectedOut"
+                  :title="item.matchedGroup ? t('dashboard.conn_matched_group_tip', { group: item.matchedGroup }) : item.expectedOut"
                 >
                   {{
                     item.matchedGroup

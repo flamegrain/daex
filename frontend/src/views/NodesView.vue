@@ -548,9 +548,9 @@ onMounted(() => {
                     <span
                       v-if="node.isChain"
                       class="chain-badge"
-                      :title="`链式代理节点（共 ${node.hopsCount || 2} 跳）：表格延迟仅代表首跳 TCP 握手耗时，端到端连通请看首页分流检测`"
+                      :title="t('nodes.chain_tooltip', { hops: node.hopsCount || 2 })"
                     >
-                      链式 {{ node.hopsCount || 2 }} 跳
+                      {{ t('nodes.chain_badge', { hops: node.hopsCount || 2 }) }}
                     </span>
                   </div>
                   <div class="node-key truncate mono" :title="node.key">{{ node.key }}</div>

@@ -628,20 +628,21 @@ func handleTestRoutingMode(o Options) http.HandlerFunc {
 			return
 		}
 
-		// Perform real live HTTP probes on each test item
+		// Perform real live HTTP probes on each test item (parse config once)
+		model := loadConfigModelForRouting(o.DaeConfig)
 		updatedTests := make([]FastTestItem, len(mode.TestResults))
 		var wg sync.WaitGroup
 		for i, t := range mode.TestResults {
 			wg.Add(1)
 			go func(idx int, item FastTestItem) {
 				defer wg.Done()
-				probe := testSingleTarget(ConnectivityTarget{
+				probe := testSingleTargetWithModel(ConnectivityTarget{
 					ID:          item.ID,
 					Name:        item.Name,
 					Category:    item.Category,
 					Url:         item.Url,
 					ExpectedOut: item.ExpectedOut,
-				}, o.DaeConfig)
+				}, model)
 				item.Status = probe.Status
 				item.Latency = probe.Latency
 				item.HttpCode = probe.HttpCode

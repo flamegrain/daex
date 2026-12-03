@@ -241,7 +241,7 @@ function onRollbackStartedEvent() {
 function onSessionExpiredEvent() {
   if (authenticated.value) {
     authenticated.value = false
-    loginError.value = '登录会话已过期，请重新登录'
+    loginError.value = t('auth.session_expired')
   }
 }
 
@@ -472,7 +472,7 @@ onUnmounted(() => {
             </div>
             <div class="meta-row">
               <span>daeX:</span>
-              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.1.0' }}</span>
+              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.2.0' }}</span>
             </div>
             <div class="meta-row">
               <span>{{ t('status.env') }}:</span>

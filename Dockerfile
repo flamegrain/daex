@@ -9,7 +9,7 @@ RUN pnpm build
 
 # Stage 2: Build Go Backend with embedded SPA
 FROM golang:1.24-alpine AS backend-builder
-ARG VERSION=v1.1.0
+ARG VERSION=v1.2.0
 WORKDIR /src/backend
 COPY backend/ ./
 COPY --from=frontend-builder /src/frontend/dist ./internal/webui/dist

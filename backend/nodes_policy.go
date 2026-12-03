@@ -505,10 +505,67 @@ func traceRouting(req RouteTraceRequest, activeConfigFile string) (RouteTraceRes
 	return res, nil
 }
 
+// loadConfigModelForRouting reads and parses the active dae config once for routing lookups.
+func loadConfigModelForRouting(activeConfigFile string) *DaeConfigModel {
+	if strings.TrimSpace(activeConfigFile) == "" {
+		return nil
+	}
+	b, err := os.ReadFile(activeConfigFile)
+	if err != nil {
+		return nil
+	}
+	m := parseDaeConfigToModel(string(b))
+	return &m
+}
+
+// matchRoutingTarget evaluates routing rules in a pre-parsed config model without disk I/O or node probing.
+func matchRoutingTarget(model *DaeConfigModel, domain, ipStr, port, proto, process string) (target, matchedRule string) {
+	if model == nil {
+		return "", ""
+	}
+	reqDomain := strings.ToLower(strings.TrimSpace(domain))
+	reqIP := strings.TrimSpace(ipStr)
+	reqPort := strings.TrimSpace(port)
+	if reqPort == "" {
+		reqPort = "443"
+	}
+	reqProto := strings.ToLower(strings.TrimSpace(proto))
+	if reqProto == "" {
+		reqProto = "tcp"
+	}
+	reqProcess := strings.ToLower(strings.TrimSpace(process))
+
+	for _, rule := range model.RoutingRules {
+		if rule.Disabled {
+			continue
+		}
+		cond := strings.TrimSpace(rule.Condition)
+		tgt := strings.TrimSpace(rule.Target)
+		if cond == "fallback" {
+			return tgt, "fallback: " + tgt
+		}
+		if hit, _ := evalCondition(cond, reqDomain, reqIP, reqPort, reqProto, reqProcess); hit {
+			return tgt, cond + " -> " + tgt
+		}
+	}
+	return "direct", "默认直连 (default direct)"
+}
+
 func evalCondition(cond, domain, ipStr, port, proto, process string) (bool, string) {
 	cond = strings.TrimSpace(cond)
 	if cond == "" {
 		return false, "空条件"
+	}
+
+	// Compound OR conditions (lower precedence than &&)
+	if strings.Contains(cond, "||") {
+		branches := strings.Split(cond, "||")
+		for _, branch := range branches {
+			if hit, reason := evalCondition(branch, domain, ipStr, port, proto, process); hit {
+				return true, reason
+			}
+		}
+		return false, "所有 || 分支均未满足"
 	}
 
 	// Compound AND conditions: all sub-clauses must match
@@ -534,65 +591,119 @@ func evalCondition(cond, domain, ipStr, port, proto, process string) (bool, stri
 	// 1. Process name
 	if strings.HasPrefix(cond, "pname(") && strings.HasSuffix(cond, ")") {
 		inner := strings.TrimSuffix(strings.TrimPrefix(cond, "pname("), ")")
+		proc := strings.ToLower(strings.TrimSpace(process))
 		parts := strings.Split(inner, ",")
 		for _, p := range parts {
 			p = strings.ToLower(strings.Trim(strings.TrimSpace(p), "'\""))
-			if process != "" && (process == p || strings.Contains(process, p)) {
+			if proc != "" && p != "" && (proc == p || strings.Contains(proc, p)) {
 				return true, "进程名称匹配 " + p
 			}
 		}
 		return false, "进程名未命中"
 	}
 
-	// 2. dip(geoip:private)
-	if strings.Contains(cond, "dip(geoip:private)") {
-		if isPrivateIP(ipStr) {
-			return true, ipStr + " 属于局域网私有网段"
-		}
-		return false, ipStr + " 非局域网保留地址"
-	}
-
-	// 3. dip(geoip:cn)
-	if strings.Contains(cond, "dip(geoip:cn)") {
-		if strings.HasPrefix(ipStr, "114.") || strings.HasPrefix(ipStr, "223.") || strings.HasPrefix(ipStr, "180.") {
-			return true, ipStr + " 匹配中国大陆IP网段 (geoip:cn)"
-		}
-		return false, "非中国大陆IP"
-	}
-
-	// 4. domain(suffix: ...)
-	if strings.Contains(cond, "domain(suffix:") {
-		suf := extractParam(cond, "suffix:")
-		if suf != "" && (domain == suf || strings.HasSuffix(domain, "."+suf)) {
-			return true, "域名后缀匹配 " + suf
-		}
-		return false, "后缀未命中"
-	}
-
-	// 5. domain(geosite:...)
-	if strings.Contains(cond, "geosite:") {
-		sites := extractGeosites(cond)
-		for _, site := range sites {
-			if matchGeosite(site, domain) {
-				return true, "域名匹配 geosite:" + site
+	// 2. dip(...) — supports geoip:private, geoip:cn, exact IP, and CIDR ranges
+	if strings.HasPrefix(cond, "dip(") && strings.HasSuffix(cond, ")") {
+		inner := strings.TrimSuffix(strings.TrimPrefix(cond, "dip("), ")")
+		parsedIP := net.ParseIP(strings.TrimSpace(ipStr))
+		for _, raw := range strings.Split(inner, ",") {
+			item := strings.ToLower(strings.Trim(strings.TrimSpace(raw), "'\""))
+			if item == "" {
+				continue
+			}
+			switch {
+			case item == "geoip:private":
+				if isPrivateIP(ipStr) {
+					return true, ipStr + " 属于局域网私有网段"
+				}
+			case item == "geoip:cn":
+				if strings.HasPrefix(ipStr, "114.") || strings.HasPrefix(ipStr, "223.") || strings.HasPrefix(ipStr, "180.") {
+					return true, ipStr + " 匹配中国大陆IP网段 (geoip:cn)"
+				}
+			case strings.Contains(item, "/"):
+				if parsedIP != nil {
+					if _, ipNet, err := net.ParseCIDR(item); err == nil && ipNet.Contains(parsedIP) {
+						return true, ipStr + " 命中 CIDR 网段 " + item
+					}
+				}
+			default:
+				if parsedIP != nil {
+					if targetIP := net.ParseIP(item); targetIP != nil && targetIP.Equal(parsedIP) {
+						return true, ipStr + " 精确命中目标 IP " + item
+					}
+				}
 			}
 		}
-		return false, "geosite 未命中"
+		return false, "目标 IP 未命中"
 	}
 
-	// 6. dport
+	// 3. domain(...) — supports geosite:, full:, suffix:, keyword:, and bare suffix args
+	if strings.HasPrefix(cond, "domain(") && strings.HasSuffix(cond, ")") {
+		inner := strings.TrimSuffix(strings.TrimPrefix(cond, "domain("), ")")
+		d := strings.ToLower(strings.TrimSpace(domain))
+		if d == "" {
+			return false, "请求未包含域名"
+		}
+		for _, raw := range strings.Split(inner, ",") {
+			item := strings.ToLower(strings.Trim(strings.TrimSpace(raw), "'\""))
+			if item == "" {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(item, "geosite:"):
+				site := strings.TrimSpace(strings.TrimPrefix(item, "geosite:"))
+				if matchGeosite(site, d) {
+					return true, "域名匹配 geosite:" + site
+				}
+			case strings.HasPrefix(item, "full:"):
+				full := strings.TrimSpace(strings.TrimPrefix(item, "full:"))
+				if full != "" && d == full {
+					return true, "域名精确匹配 " + full
+				}
+			case strings.HasPrefix(item, "keyword:"):
+				kw := strings.TrimSpace(strings.TrimPrefix(item, "keyword:"))
+				if kw != "" && strings.Contains(d, kw) {
+					return true, "域名包含关键字 " + kw
+				}
+			case strings.HasPrefix(item, "suffix:"):
+				suf := strings.TrimSpace(strings.TrimPrefix(item, "suffix:"))
+				if suf != "" && (d == suf || strings.HasSuffix(d, "."+suf)) {
+					return true, "域名后缀匹配 " + suf
+				}
+			default:
+				if d == item || strings.HasSuffix(d, "."+item) {
+					return true, "域名后缀匹配 " + item
+				}
+			}
+		}
+		return false, "域名规则未命中"
+	}
+
+	// 4. dport(...) — supports single ports and port ranges (e.g. 80-443)
 	if strings.Contains(cond, "dport(") {
 		inner := extractParenInner(cond, "dport(")
+		portNum, portErr := strconv.Atoi(strings.TrimSpace(port))
 		for _, p := range strings.Split(inner, ",") {
 			p = strings.Trim(strings.TrimSpace(p), "'\"")
-			if p != "" && p == port {
+			if p == "" {
+				continue
+			}
+			if p == port {
 				return true, "目标端口 " + port + " 命中"
+			}
+			if portErr == nil && strings.Contains(p, "-") {
+				bounds := strings.SplitN(p, "-", 2)
+				lo, err1 := strconv.Atoi(strings.TrimSpace(bounds[0]))
+				hi, err2 := strconv.Atoi(strings.TrimSpace(bounds[1]))
+				if err1 == nil && err2 == nil && portNum >= lo && portNum <= hi {
+					return true, "目标端口 " + port + " 命中范围 " + p
+				}
 			}
 		}
 		return false, "目标端口未命中"
 	}
 
-	// 7. l4proto
+	// 5. l4proto(...)
 	if strings.Contains(cond, "l4proto(") {
 		inner := extractParenInner(cond, "l4proto(")
 		for _, pr := range strings.Split(inner, ",") {
@@ -629,34 +740,6 @@ func isPrivateIP(ipStr string) bool {
 		return false
 	}
 	return ip.IsPrivate() || ip.IsLoopback()
-}
-
-func extractParam(s, prefix string) string {
-	idx := strings.Index(s, prefix)
-	if idx == -1 {
-		return ""
-	}
-	sub := s[idx+len(prefix):]
-	end := strings.IndexAny(sub, " ,)")
-	if end != -1 {
-		return strings.Trim(sub[:end], " '\"")
-	}
-	return strings.Trim(sub, " '\"")
-}
-
-func extractGeosites(cond string) []string {
-	var res []string
-	parts := strings.Split(cond, "geosite:")
-	for i := 1; i < len(parts); i++ {
-		p := parts[i]
-		end := strings.IndexAny(p, " ,)&|")
-		if end != -1 {
-			res = append(res, strings.Trim(p[:end], " '\""))
-		} else {
-			res = append(res, strings.Trim(p, " '\""))
-		}
-	}
-	return res
 }
 
 func matchGeosite(site, domain string) bool {

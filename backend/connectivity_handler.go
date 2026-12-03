@@ -110,14 +110,18 @@ func classifyProbeError(errMsg string) string {
 }
 
 func testSingleTarget(def ConnectivityTarget, activeConfigFile string) ConnectivityTarget {
+	return testSingleTargetWithModel(def, loadConfigModelForRouting(activeConfigFile))
+}
+
+func testSingleTargetWithModel(def ConnectivityTarget, model *DaeConfigModel) ConnectivityTarget {
 	res := def
 	start := time.Now()
 
-	// Resolve which routing group/outbound this target domain matches in current config.dae
-	if activeConfigFile != "" {
+	// Resolve which routing group/outbound this target domain matches in pre-parsed config.dae
+	if model != nil {
 		if u, uErr := url.Parse(def.Url); uErr == nil && u.Hostname() != "" {
-			if tr, tErr := traceRouting(RouteTraceRequest{Domain: u.Hostname(), Port: "443", Protocol: "tcp"}, activeConfigFile); tErr == nil && tr.Target != "" {
-				res.MatchedGroup = tr.Target
+			if target, _ := matchRoutingTarget(model, u.Hostname(), "", "443", "tcp", ""); target != "" {
+				res.MatchedGroup = target
 			}
 		}
 	}
@@ -187,13 +191,14 @@ func testSingleTarget(def ConnectivityTarget, activeConfigFile string) Connectiv
 }
 
 func runAllConnectivityProbes(activeConfigFile string) []ConnectivityTarget {
+	model := loadConfigModelForRouting(activeConfigFile)
 	results := make([]ConnectivityTarget, len(targetDefinitions))
 	var wg sync.WaitGroup
 	for i, def := range targetDefinitions {
 		wg.Add(1)
 		go func(idx int, d ConnectivityTarget) {
 			defer wg.Done()
-			results[idx] = testSingleTarget(d, activeConfigFile)
+			results[idx] = testSingleTargetWithModel(d, model)
 		}(i, def)
 	}
 	wg.Wait()

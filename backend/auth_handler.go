@@ -72,10 +72,32 @@ func checkLoginRateLimit(ip string) (blocked bool, retryAfterSec int) {
 	return false, 0
 }
 
+func pruneExpiredLoginAttemptsLocked(now time.Time) {
+	for k, r := range loginAttempts {
+		blockActive := !r.BlockedUntil.IsZero() && now.Before(r.BlockedUntil)
+		if !blockActive && now.Sub(r.WindowStart) > loginFailureWindow {
+			delete(loginAttempts, k)
+		}
+	}
+}
+
+func isSecureRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
 func recordLoginFailure(ip string) {
 	loginRateMu.Lock()
 	defer loginRateMu.Unlock()
 	now := time.Now()
+	if len(loginAttempts) > 64 {
+		pruneExpiredLoginAttemptsLocked(now)
+	}
 	rec, ok := loginAttempts[ip]
 	if !ok || now.Sub(rec.WindowStart) > loginFailureWindow {
 		loginAttempts[ip] = &loginAttemptRecord{Failures: 1, WindowStart: now}
@@ -283,6 +305,7 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isSecureRequest(r),
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   int(sessionTTL.Seconds()),
 		})
@@ -304,6 +327,7 @@ func handleAuthLogout() http.HandlerFunc {
 			Value:    "",
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   isSecureRequest(r),
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   -1,
 		})
