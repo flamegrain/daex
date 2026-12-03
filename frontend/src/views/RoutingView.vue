@@ -2312,6 +2312,7 @@ onUnmounted(() => {
   border: 1px solid rgba(2, 132, 199, 0.3);
   padding: 1px 7px;
   border-radius: 10px;
+  white-space: nowrap;
 }
 
 .routing-table tr.row-fallback-fixed {
@@ -2331,6 +2332,7 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted, #94a3b8);
+  white-space: nowrap;
 }
 
 .fallback-badge {
@@ -2341,10 +2343,14 @@ onUnmounted(() => {
   color: #a855f7;
   font-weight: 600;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .rule-code-text {
   font-size: 12px;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 
 .target-chip {
@@ -2353,6 +2359,7 @@ onUnmounted(() => {
   border-radius: 4px;
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .target-chip.direct {
@@ -2378,6 +2385,7 @@ onUnmounted(() => {
   border-radius: 4px;
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .health-tag.ok {
@@ -2536,6 +2544,7 @@ onUnmounted(() => {
   font-size: 11px;
   color: var(--text-muted, #94a3b8);
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s;
 }
 
@@ -2798,6 +2807,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   padding: 6px 14px;
+  white-space: nowrap;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;

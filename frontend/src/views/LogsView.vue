@@ -1669,9 +1669,9 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--text-main, #f8fafc);
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .item-meta {
@@ -1952,11 +1952,18 @@ onUnmounted(() => {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-color, #1e293b);
   text-align: left;
+  vertical-align: middle;
+}
+
+.audit-table th {
+  white-space: nowrap;
 }
 
 .audit-target {
   color: var(--text-main, #f8fafc);
   font-weight: 500;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .audit-out-badge {
@@ -1966,6 +1973,7 @@ onUnmounted(() => {
   font-size: 11.5px;
   background: rgba(56, 189, 248, 0.15);
   color: #38bdf8;
+  white-space: nowrap;
 }
 
 .audit-out-badge.direct,
@@ -1981,7 +1989,9 @@ onUnmounted(() => {
 
 .quick-rule-btns {
   display: inline-flex;
+  align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .qr-btn {
@@ -1991,6 +2001,8 @@ onUnmounted(() => {
   background: transparent;
   font-size: 11.5px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .qr-btn.direct {

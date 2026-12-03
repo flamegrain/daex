@@ -1119,9 +1119,9 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-main, #f8fafc);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .m-value.highlight {

@@ -810,7 +810,7 @@ onUnmounted(() => {
                   </div>
                 </td>
 
-                <td class="path-cell mono truncate" :title="rule.path">
+                <td class="path-cell mono" :title="rule.path">
                   {{ rule.path }}
                 </td>
 
@@ -895,7 +895,7 @@ onUnmounted(() => {
                   </span>
                 </td>
 
-                <td class="url-cell mono truncate" :title="item.sourceUrl">
+                <td class="url-cell mono" :title="item.sourceUrl">
                   <a :href="item.sourceUrl" target="_blank" class="url-link">
                     {{ item.sourceUrl }}
                     <ExternalLink :size="11" />
@@ -1356,7 +1356,16 @@ onUnmounted(() => {
 
 .path-cell {
   color: var(--text-muted, #94a3b8);
-  font-size: 11px;
+  font-size: 11.5px;
+  word-break: break-all;
+  white-space: normal;
+  line-height: 1.45;
+}
+
+.url-cell {
+  word-break: break-all;
+  white-space: normal;
+  line-height: 1.45;
 }
 
 .pill {
@@ -1366,6 +1375,7 @@ onUnmounted(() => {
   padding: 2px 8px;
   border-radius: 12px;
   font-size: 11px;
+  white-space: nowrap;
 }
 .pill.latest {
   background: rgba(16, 185, 129, 0.15);
@@ -1380,13 +1390,14 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   background: var(--bg-input, #1e293b);
   border: 1px solid var(--border-color, #334155);
   color: #0284c7;
   border-radius: 4px;
   font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn-sm:hover:not(:disabled) {
   background: var(--border-color, #334155);

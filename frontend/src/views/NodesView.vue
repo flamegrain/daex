@@ -683,7 +683,7 @@ onUnmounted(() => {
                 </td>
 
                 <td class="name-cell">
-                  <div class="node-title truncate" :title="node.name">
+                  <div class="node-title" :title="node.name">
                     {{ node.name }}
                     <span
                       v-if="node.isChain"
@@ -707,7 +707,7 @@ onUnmounted(() => {
                       }}
                     </span>
                   </div>
-                  <div class="node-key truncate mono" :title="node.key">{{ node.key }}</div>
+                  <div class="node-key mono" :title="node.key">{{ node.key }}</div>
                 </td>
 
                 <td>
@@ -720,7 +720,7 @@ onUnmounted(() => {
                 </td>
 
                 <td class="addr-cell">
-                  <div class="addr-box mono truncate" :title="node.address + (node.port && node.port !== '-' ? ':' + node.port : '')">
+                  <div class="addr-box mono" :title="node.address + (node.port && node.port !== '-' ? ':' + node.port : '')">
                     <span>{{ node.address }}</span>
                     <span v-if="node.port && node.port !== '-'" class="port-tag">:{{ node.port }}</span>
                   </div>
@@ -841,7 +841,7 @@ onUnmounted(() => {
               <div v-if="group.selectedNode" class="selected-node-item">
                 <div class="sel-info">
                   <span class="flag-icon">{{ group.selectedNode.flag }}</span>
-                  <strong class="truncate">{{ group.selectedNode.name }}</strong>
+                  <strong class="sel-node-name">{{ group.selectedNode.name }}</strong>
                   <span class="proto-badge sm">{{ group.selectedNode.protocol }}</span>
                 </div>
                 <div class="sel-latency mono">
@@ -870,7 +870,7 @@ onUnmounted(() => {
                   :title="`${nKey} -> fixed(${idx})`"
                 >
                   <span class="cand-flag">{{ nodeByKey[nKey]?.flag || '🌐' }}</span>
-                  <span class="cand-name truncate">{{ nodeByKey[nKey]?.name || nKey }}</span>
+                  <span class="cand-name">{{ nodeByKey[nKey]?.name || nKey }}</span>
                   <span
                     class="cand-lat mono"
                     :class="nodeByKey[nKey]?.latency > 0 ? (nodeByKey[nKey].latency > 200 ? 'slow' : 'fast') : 'dead'"
@@ -901,7 +901,7 @@ onUnmounted(() => {
                 {{ t('nodes.group.nodes_count') }}: <strong>{{ group.nodeCount }}</strong>
                 <span v-if="switchingGroup === group.name" class="switching-tag">{{ t('nodes.group_switching') }}</span>
               </span>
-              <div class="node-keys-preview mono truncate">
+              <div class="node-keys-preview mono">
                 {{ (group.nodeKeys || []).join(', ') || '-' }}
               </div>
             </div>
@@ -942,7 +942,7 @@ onUnmounted(() => {
               </span>
             </div>
 
-            <div class="sub-url-box mono truncate" :title="sub.url">
+            <div class="sub-url-box mono" :title="sub.url">
               {{ sub.url }}
             </div>
 
@@ -1431,6 +1431,7 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -1461,14 +1462,16 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   margin-bottom: 12px;
   gap: 12px;
 }
 
 .search-box {
   position: relative;
-  flex: 1;
-  max-width: 380px;
+  flex: 1 1 240px;
+  min-width: 220px;
+  max-width: 420px;
 }
 
 .search-icon {
@@ -1605,6 +1608,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .flag-icon {
@@ -1615,17 +1619,22 @@ onUnmounted(() => {
 .name-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .node-title {
   font-weight: 600;
   color: var(--text-main, #f8fafc);
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .node-key {
   font-size: 11px;
   color: var(--text-muted, #64748b);
+  word-break: break-word;
+  white-space: normal;
 }
 
 .proto-badge {
@@ -1637,6 +1646,7 @@ onUnmounted(() => {
   font-family: monospace;
   background: var(--bg-input, #1e293b);
   color: #0284c7;
+  white-space: nowrap;
 }
 .proto-badge.vless { color: #0284c7; }
 .proto-badge.trojan { color: #10b981; }
@@ -1647,7 +1657,10 @@ onUnmounted(() => {
 
 .addr-box {
   color: var(--text-muted, #94a3b8);
-  font-size: 11px;
+  font-size: 11.5px;
+  word-break: break-all;
+  white-space: normal;
+  line-height: 1.4;
 }
 .port-tag {
   color: var(--text-main, #cbd5e1);
@@ -1657,6 +1670,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .latency-bar {
@@ -1671,6 +1685,7 @@ onUnmounted(() => {
 .latency-val {
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .latency-val.fast { color: #10b981; }
 .latency-val.medium { color: #d97706; }
@@ -1687,6 +1702,7 @@ onUnmounted(() => {
   border-radius: 4px;
   font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 .btn-ping:hover:not(:disabled) {
@@ -1728,8 +1744,14 @@ onUnmounted(() => {
 
 .groups-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
   gap: 16px;
+}
+
+@media (max-width: 480px) {
+  .groups-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .group-card {
@@ -1741,21 +1763,22 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  overflow: hidden;
   transition: background-color 0.2s, border-color 0.2s;
 }
 
 .group-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 12px;
 }
 
 .group-title-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1769,9 +1792,8 @@ onUnmounted(() => {
   font-size: 16px;
   font-weight: 600;
   color: var(--text-main, #f8fafc);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  line-height: 1.3;
 }
 
 .policy-pill {
@@ -1791,7 +1813,6 @@ onUnmounted(() => {
   border-radius: 6px;
   padding: 10px 12px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .box-label {
@@ -1811,19 +1832,16 @@ onUnmounted(() => {
 .sel-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   font-size: 13px;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
 }
 
-.sel-info strong.truncate {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sel-node-name {
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .sel-info .flag-icon,
@@ -1843,7 +1861,6 @@ onUnmounted(() => {
 
 .group-filters-section {
   min-width: 0;
-  overflow: hidden;
 }
 
 .filter-title {
@@ -1864,12 +1881,12 @@ onUnmounted(() => {
   font-size: 11px;
   background: var(--bg-input, #1e293b);
   color: var(--text-main, #cbd5e1);
-  padding: 2px 6px;
+  padding: 3px 8px;
   border-radius: 4px;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
   display: inline-block;
 }
 
@@ -1882,18 +1899,17 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .node-keys-preview {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted, #94a3b8);
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.45;
 }
 
 /* Tab 3: Subscriptions */
@@ -1943,6 +1959,8 @@ onUnmounted(() => {
   border-radius: 12px;
   background: rgba(16, 185, 129, 0.15);
   color: #10b981;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sub-url-box {
@@ -1950,8 +1968,11 @@ onUnmounted(() => {
   border: 1px solid var(--border-color, #1e293b);
   padding: 8px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   color: #0284c7;
+  word-break: break-all;
+  white-space: normal;
+  line-height: 1.45;
 }
 
 .sub-actions {
@@ -2307,15 +2328,21 @@ onUnmounted(() => {
 .group-header-pills {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .e2e-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   margin-left: 6px;
-  padding: 1px 7px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  flex-shrink: 0;
   vertical-align: middle;
 }
 .group-header-pills .e2e-badge {
@@ -2338,7 +2365,10 @@ onUnmounted(() => {
 }
 /* v1.4.0 Group Quick Switch & 3-in-1 Domain Diagnostics */
 .policy-select {
-  padding: 3px 8px;
+  width: auto;
+  min-width: 96px;
+  max-width: 155px;
+  padding: 4px 8px;
   border-radius: 6px;
   font-size: 11.5px;
   font-weight: 600;
@@ -2346,28 +2376,30 @@ onUnmounted(() => {
   background: rgba(56, 189, 248, 0.1);
   color: #38bdf8;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .policy-select:disabled {
   opacity: 0.6;
   cursor: wait;
 }
 .group-candidates-box {
-  margin-top: 10px;
+  margin-top: 2px;
 }
 .candidate-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
-  max-height: 120px;
+  max-height: 180px;
   overflow-y: auto;
 }
 .cand-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 190px;
-  padding: 4px 8px;
+  max-width: 100%;
+  padding: 4px 9px;
   border-radius: 7px;
   border: 1px solid var(--border-color, #1e293b);
   background: var(--bg-main, #090d16);
@@ -2375,6 +2407,10 @@ onUnmounted(() => {
   font-size: 11.5px;
   cursor: pointer;
   transition: all 0.15s ease;
+}
+.cand-name {
+  word-break: break-word;
+  text-align: left;
 }
 .cand-chip:hover:not(:disabled) {
   border-color: #38bdf8;
@@ -2392,6 +2428,8 @@ onUnmounted(() => {
 .cand-lat {
   font-size: 10.5px;
   opacity: 0.85;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .cand-lat.fast { color: #10b981; }
 .cand-lat.slow { color: #f59e0b; }
@@ -2418,6 +2456,7 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .diag-tab-btn.active {
   background: #0ea5e9;

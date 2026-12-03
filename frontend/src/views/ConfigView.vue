@@ -3429,8 +3429,8 @@ onBeforeUnmount(() => {
           <div v-if="errorLineInfo && errorLineInfo.line" class="code-editor-error-banner">
             <div class="banner-body-text">
               <AlertTriangle :size="16" class="text-danger flex-shrink-0" />
-              <span class="font-bold text-danger">{{ t('config.code_error_line_tip', { line: errorLineInfo.line }) }}：</span>
-              <span class="banner-error-msg mono truncate" :title="errorLineInfo.message">{{ errorLineInfo.message }}</span>
+              <span class="font-bold text-danger flex-shrink-0">{{ t('config.code_error_line_tip', { line: errorLineInfo.line }) }}：</span>
+              <span class="banner-error-msg mono" :title="errorLineInfo.message">{{ errorLineInfo.message }}</span>
             </div>
             <button class="btn btn-xs btn-outline-danger btn-jump" @click="highlightErrorLineInEditor(errorLineInfo.line)">
               <Crosshair :size="13" />
@@ -4321,6 +4321,7 @@ onBeforeUnmount(() => {
 .toolbar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -4339,6 +4340,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted, #94a3b8);
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 
 .btn {
@@ -4350,6 +4352,8 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
   border: 1px solid transparent;
 }
@@ -4553,9 +4557,9 @@ onBeforeUnmount(() => {
   font-family: monospace;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .card-actions {
@@ -4649,9 +4653,9 @@ onBeforeUnmount(() => {
   padding: 3px 8px;
   border-radius: 4px;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .filter-chip.empty-chip {
@@ -4833,10 +4837,9 @@ onBeforeUnmount(() => {
 }
 
 .val-msg {
-  max-width: 600px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .btn-text {
@@ -6653,10 +6656,10 @@ onBeforeUnmount(() => {
 
 .test-item-row {
   display: grid;
-  grid-template-columns: 100px 80px 1fr 60px;
+  grid-template-columns: minmax(120px, auto) minmax(96px, auto) minmax(160px, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
+  gap: 8px 10px;
+  padding: 5px 8px;
   border-radius: 4px;
   font-size: 11.5px;
   transition: background 0.15s;
@@ -6674,9 +6677,7 @@ onBeforeUnmount(() => {
 .target-name {
   color: #f1f5f9;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .target-cat {
@@ -6708,13 +6709,13 @@ onBeforeUnmount(() => {
 }
 
 .rule-col code {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #94a3b8;
   background: transparent;
   padding: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
   display: block;
 }
 
@@ -6878,26 +6879,24 @@ onBeforeUnmount(() => {
 }
 
 .profile-name-cell {
-  width: 140px;
-  max-width: 160px;
-  white-space: nowrap;
+  min-width: 180px;
+  max-width: 340px;
 }
 
 .profile-name-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 155px;
+  min-width: 0;
 }
 
 .profile-filename {
   font-size: 13px;
   color: var(--text-main, #f8fafc);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
   display: inline-block;
-  max-width: 120px;
 }
 
 .profile-note-text {
@@ -7273,11 +7272,9 @@ onBeforeUnmount(() => {
 .code-editor-error-banner .banner-error-msg {
   color: #fca5a5;
   font-size: 12px;
-  max-width: 800px;
-  word-break: break-all;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.45;
 }
 
 .code-editor-error-banner .btn-jump {
@@ -7331,11 +7328,10 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   font-size: 12px;
-  padding: 5px 0;
-  width: 90px;
-  min-width: 90px;
-  max-width: 90px;
+  padding: 5px 12px;
+  min-width: 84px;
   box-sizing: border-box;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -7345,11 +7341,10 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   font-size: 12px;
-  padding: 5px 0;
-  width: 90px;
-  min-width: 90px;
-  max-width: 90px;
+  padding: 5px 12px;
+  min-width: 84px;
   box-sizing: border-box;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 

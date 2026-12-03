@@ -526,7 +526,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="footer-btn-row">
+          <div class="footer-actions-stack">
             <button
               class="refresh-btn"
               :disabled="loadingStatus"
@@ -536,29 +536,31 @@ onUnmounted(() => {
               <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />
               <span>{{ loadingStatus ? t('status.refreshing') : t('status.refresh') }}</span>
             </button>
-            <button
-              class="quick-pref-btn"
-              @click="toggleTheme"
-              :title="t('app.toggle_theme_tip')"
-            >
-              <Sun v-if="theme === 'dark'" :size="12" />
-              <Moon v-else :size="12" />
-            </button>
-            <button
-              class="quick-pref-btn lang-btn"
-              @click="toggleLang"
-              :title="t('app.toggle_lang_tip')"
-            >
-              <Languages :size="11" />
-              <span>{{ lang === 'zh-CN' ? 'EN' : '中' }}</span>
-            </button>
-            <button
-              class="logout-btn"
-              @click="handleLogout"
-              :title="t('auth.logout_tip', { user: authUsername })"
-            >
-              <LogOut :size="12" />
-            </button>
+            <div class="footer-utility-row">
+              <button
+                class="quick-pref-btn"
+                @click="toggleTheme"
+                :title="t('app.toggle_theme_tip')"
+              >
+                <Sun v-if="theme === 'dark'" :size="13" />
+                <Moon v-else :size="13" />
+              </button>
+              <button
+                class="quick-pref-btn lang-btn"
+                @click="toggleLang"
+                :title="t('app.toggle_lang_tip')"
+              >
+                <Languages :size="12" />
+                <span>{{ lang === 'zh-CN' ? 'EN' : '中' }}</span>
+              </button>
+              <button
+                class="logout-btn"
+                @click="handleLogout"
+                :title="t('auth.logout_tip', { user: authUsername })"
+              >
+                <LogOut :size="13" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -930,10 +932,11 @@ html, body {
   background: #1e293b;
   border: 1px solid #334155;
   color: #94a3b8;
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 5px;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -1370,27 +1373,33 @@ html, body {
 }
 
 /* ================= Sidebar Footer Row & Default Password Banner ================= */
-.footer-btn-row {
+.footer-actions-stack {
   display: flex;
+  flex-direction: column;
   gap: 6px;
   margin-top: 8px;
 }
 
-.footer-btn-row .refresh-btn {
-  flex: 1;
-  margin-top: 0;
+.footer-utility-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .logout-btn {
-  padding: 6px 9px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+  transition: all 0.15s ease;
 }
 
 .logout-btn:hover {
@@ -1611,18 +1620,21 @@ html, body {
   }
 }
 .quick-pref-btn {
+  width: 100%;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 5px 7px;
-  border-radius: 7px;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 6px;
   border: 1px solid var(--border-color);
   background: var(--bg-main);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 .quick-pref-btn:hover {

@@ -567,9 +567,9 @@ onMounted(() => {
               </div>
               <div class="target-sub-row">
                 <span class="target-url mono">{{ item.url.replace('https://', '').split('/')[0] }}</span>
-                <span v-if="item.status === 'error' && item.diagnosis" class="target-diag-hint" :title="item.message">
-                  {{ item.diagnosis }}
-                </span>
+              </div>
+              <div v-if="item.status === 'error' && item.diagnosis" class="target-diag-hint" :title="item.message">
+                {{ item.diagnosis }}
               </div>
             </div>
 
@@ -860,32 +860,28 @@ onMounted(() => {
   opacity: 0.4;
 }
 
-/* Charts Grid (Alighed 4 columns: Speed Card 3 columns, Connectivity Card 1 column) */
+/* Charts Grid (Balanced two-column layout: Speed Card + spacious Connectivity Card) */
 .charts-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.35fr) minmax(400px, 1fr);
   gap: 16px;
+  align-items: stretch;
 }
 
 .speed-card {
-  grid-column: span 3;
-}
-
-.connectivity-card {
-  grid-column: span 1;
   min-width: 0;
 }
 
-@media (max-width: 1100px) {
+.connectivity-card {
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
   .metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .charts-grid {
     grid-template-columns: 1fr;
-  }
-  .speed-card,
-  .connectivity-card {
-    grid-column: span 1;
   }
 }
 
@@ -933,7 +929,8 @@ onMounted(() => {
 }
 
 .chart-container {
-  height: 250px;
+  min-height: 260px;
+  flex: 1;
   width: 100%;
 }
 
@@ -950,6 +947,8 @@ onMounted(() => {
   color: #0284c7;
   border: 1px solid rgba(2, 132, 199, 0.25);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
@@ -961,22 +960,24 @@ onMounted(() => {
 .connectivity-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  height: 250px;
+  gap: 8px;
+  min-height: 250px;
+  max-height: 520px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding: 2px 4px 4px 0;
 }
 
 .connectivity-item {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 9px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
   background: var(--bg-input, #090d16);
   border: 1px solid var(--border-color, #1e293b);
   border-radius: 6px;
   transition: all 0.15s ease;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .connectivity-item:hover {
@@ -1077,22 +1078,21 @@ onMounted(() => {
 .target-sub-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--text-muted, #64748b);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .target-url {
   color: var(--text-muted, #94a3b8);
-  font-size: 10px;
+  font-size: 10.5px;
+  word-break: break-all;
 }
 
 .target-desc {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 /* Actions & Latency */
@@ -1101,6 +1101,7 @@ onMounted(() => {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .latency-badge {
@@ -1265,12 +1266,14 @@ onMounted(() => {
   color: var(--text-muted, #94a3b8);
   font-weight: 500;
   border-bottom: 1px solid var(--border-color, #1e293b);
+  white-space: nowrap;
 }
 
 .nodes-table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-color, #1e293b);
   color: var(--text-main, #f8fafc);
+  vertical-align: middle;
 }
 
 .nodes-table tr.row-active {
@@ -1287,17 +1290,23 @@ onMounted(() => {
   padding: 2px 8px;
   border-radius: 12px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .standby-pill {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
   color: var(--text-muted, #64748b);
   background: var(--bg-input, #090d16);
   padding: 2px 8px;
   border-radius: 12px;
+  white-space: nowrap;
 }
 
 .unreachable-pill {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
   color: #f87171;
   background: rgba(239, 68, 68, 0.12);
@@ -1305,26 +1314,31 @@ onMounted(() => {
   padding: 2px 8px;
   border-radius: 12px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .country-cell {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .flag {
   font-size: 16px;
+  flex-shrink: 0;
 }
 
 .name-cell b {
   display: block;
+  word-break: break-word;
 }
 
 .key-tag {
   display: block;
   font-size: 11px;
   color: var(--text-muted, #64748b);
+  word-break: break-word;
 }
 
 .proto-tag {
@@ -1336,12 +1350,14 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .latency {
   font-family: monospace;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .latency.fast {
@@ -1365,10 +1381,10 @@ onMounted(() => {
 }
 
 .truncate-text {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 .spin {
@@ -1571,14 +1587,13 @@ onMounted(() => {
 }
 .target-diag-hint {
   display: block;
-  margin-top: 3px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: 11.5px;
   color: #f87171;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 240px;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .conn-head-actions {
   display: inline-flex;
@@ -1634,25 +1649,29 @@ onMounted(() => {
 }
 .add-target-bar {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 10px;
 }
 .add-target-input {
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-radius: 6px;
   border: 1px solid var(--border-color, #334155);
   background: var(--bg-main, #090d16);
   color: var(--text-main, #f8fafc);
   font-size: 12px;
+  box-sizing: border-box;
 }
 .add-target-input.name {
-  width: 32%;
+  flex: 1 1 120px;
+  min-width: 120px;
 }
 .add-target-input.url {
-  flex: 1;
+  flex: 2 1 180px;
+  min-width: 180px;
 }
 .btn-add-submit {
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 6px;
   border: none;
   background: #0ea5e9;
@@ -1660,6 +1679,8 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .btn-test-icon.del:hover {
   color: #f87171;

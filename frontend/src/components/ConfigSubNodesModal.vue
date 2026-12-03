@@ -204,6 +204,10 @@ const emit = defineEmits<{
   padding: 8px 10px;
   text-align: left;
   border-bottom: 1px solid var(--border-color, #1e293b);
+  vertical-align: middle;
+}
+.sub-nodes-table th {
+  white-space: nowrap;
 }
 .sub-nodes-table tbody tr {
   cursor: pointer;
@@ -218,16 +222,19 @@ const emit = defineEmits<{
   font-weight: 600;
   background: rgba(56, 189, 248, 0.15);
   color: #38bdf8;
+  white-space: nowrap;
 }
 .name-cell {
   font-weight: 600;
-  max-width: 240px;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.4;
 }
 .truncate {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.4;
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -247,6 +254,7 @@ const emit = defineEmits<{
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   border: 1px solid transparent;
 }
 .btn.secondary {

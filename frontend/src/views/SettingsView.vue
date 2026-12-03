@@ -1029,6 +1029,7 @@ onMounted(() => {
 
 .theme-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1044,6 +1045,7 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -1287,7 +1289,7 @@ input:checked + .slider:before {
 
 .backup-controls-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
   padding: 16px;
   background: rgba(2, 132, 199, 0.04);
@@ -1298,12 +1300,14 @@ input:checked + .slider:before {
 /* System Backups Styles */
 .create-backup-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 16px;
 }
 
 .flex-1 {
-  flex: 1;
+  flex: 1 1 240px;
+  min-width: 220px;
 }
 
 .btn-action.primary {
