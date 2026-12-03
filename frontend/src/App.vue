@@ -30,6 +30,7 @@ const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue
 const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
 const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
 import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
+import { useVisibilityPolling } from './composables/useVisibilityPolling'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -83,7 +84,6 @@ interface RollbackStatus {
 }
 const rollbackStatus = ref<RollbackStatus>({ active: false })
 const rollbackActionBusy = ref(false)
-let statusTimer: any = null
 let rollbackTimer: any = null
 
 function selectTab(tab: Tab) {
@@ -213,13 +213,13 @@ async function cancelSafeApply() {
   }
 }
 
-async function refreshDaeStatus() {
+async function refreshDaeStatus(signal?: AbortSignal) {
   if (!authenticated.value) return
   loadingStatus.value = true
   try {
     const [statusRes, healthRes] = await Promise.all([
-      fetch('/api/dae/status'),
-      fetch('/api/health')
+      fetch('/api/dae/status', { signal }),
+      fetch('/api/health', { signal })
     ])
     if (statusRes.status === 401) {
       authenticated.value = false
@@ -227,8 +227,10 @@ async function refreshDaeStatus() {
     }
     if (statusRes.ok) daeStatus.value = await statusRes.json()
     if (healthRes.ok) backendHealth.value = await healthRes.json()
-  } catch (e) {
-    console.error('Failed to get status:', e)
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') {
+      console.error('Failed to get status:', e)
+    }
   } finally {
     loadingStatus.value = false
   }
@@ -245,12 +247,22 @@ function onSessionExpiredEvent() {
   }
 }
 
+useVisibilityPolling(
+  async (signal) => {
+    await refreshDaeStatus(signal)
+  },
+  {
+    intervalMs: 15000,
+    immediate: false,
+    shouldRun: () => authenticated.value
+  }
+)
+
 onMounted(() => {
   applyTheme(theme.value)
   checkAuth()
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.addEventListener('daex-session-expired', onSessionExpiredEvent)
-  statusTimer = setInterval(refreshDaeStatus, 15000)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
       pollRollbackStatus()
@@ -261,7 +273,6 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.removeEventListener('daex-session-expired', onSessionExpiredEvent)
-  if (statusTimer) clearInterval(statusTimer)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })
 </script>
@@ -486,7 +497,7 @@ onUnmounted(() => {
             <button
               class="refresh-btn"
               :disabled="loadingStatus"
-              @click="refreshDaeStatus"
+              @click="() => refreshDaeStatus()"
               :title="t('status.refresh')"
             >
               <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />

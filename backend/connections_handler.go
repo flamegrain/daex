@@ -78,79 +78,85 @@ func resolveQuickRuleTarget(model *DaeConfigModel, requestedTarget string) strin
 	return t
 }
 
+// parseLogEntryToConnection converts a single parsed journald LogEntry into a ConnectionAuditItem if relevant.
+func parseLogEntryToConnection(e LogEntry) (ConnectionAuditItem, bool) {
+	raw := e.Raw
+	lower := strings.ToLower(raw)
+	if !strings.Contains(lower, "outbound=") &&
+		!strings.Contains(lower, "sniffed=") &&
+		!strings.Contains(lower, "question=") &&
+		!strings.Contains(lower, "to=") &&
+		!strings.Contains(lower, "dialer=") {
+		return ConnectionAuditItem{}, false
+	}
+
+	kv := make(map[string]string)
+	for _, m := range reKVField.FindAllStringSubmatch(raw, -1) {
+		if len(m) == 3 {
+			kv[strings.ToLower(m[1])] = strings.Trim(m[2], `"'[]`)
+		}
+	}
+
+	domain := kv["sniffed"]
+	if domain == "" {
+		if qm := reQName.FindStringSubmatch(raw); len(qm) == 2 {
+			domain = qm[1]
+		}
+	}
+
+	src := kv["src"]
+	dst := kv["to"]
+	if dst == "" {
+		dst = kv["dst"]
+	}
+	if dst == "" {
+		dst = kv["target"]
+	}
+	outbound := kv["outbound"]
+	if outbound == "" {
+		outbound = kv["group"]
+	}
+	dialer := kv["dialer"]
+	network := kv["orig_network_type"]
+	if network == "" {
+		network = kv["network"]
+	}
+
+	if domain == "" && dst == "" && src == "" {
+		return ConnectionAuditItem{}, false
+	}
+
+	status := "ok"
+	if e.Level == "ERROR" || strings.Contains(lower, "failed") || strings.Contains(lower, "no alive dialer") || strings.Contains(lower, "servfail") {
+		status = "error"
+	} else if e.Level == "WARN" {
+		status = "warn"
+	}
+
+	return ConnectionAuditItem{
+		Timestamp:   e.Timestamp,
+		SrcIP:       src,
+		Destination: dst,
+		Domain:      domain,
+		Outbound:    outbound,
+		Dialer:      dialer,
+		Network:     network,
+		Status:      status,
+		Raw:         e.Message,
+	}, true
+}
+
 // parseConnectionEventsFromLogs extracts real routing/DNS/dialer connection audit events from journalctl -u dae.
 func parseConnectionEventsFromLogs(serviceName string, limit int) []ConnectionAuditItem {
 	entries, _ := getDaeLogs(serviceName, limit)
 	var items []ConnectionAuditItem
 
 	for i := len(entries) - 1; i >= 0; i-- {
-		e := entries[i]
-		raw := e.Raw
-		lower := strings.ToLower(raw)
-		if !strings.Contains(lower, "outbound=") &&
-			!strings.Contains(lower, "sniffed=") &&
-			!strings.Contains(lower, "question=") &&
-			!strings.Contains(lower, "to=") &&
-			!strings.Contains(lower, "dialer=") {
-			continue
-		}
-
-		kv := make(map[string]string)
-		for _, m := range reKVField.FindAllStringSubmatch(raw, -1) {
-			if len(m) == 3 {
-				kv[strings.ToLower(m[1])] = strings.Trim(m[2], `"'[]`)
+		if item, ok := parseLogEntryToConnection(entries[i]); ok {
+			items = append(items, item)
+			if len(items) >= 200 {
+				break
 			}
-		}
-
-		domain := kv["sniffed"]
-		if domain == "" {
-			if qm := reQName.FindStringSubmatch(raw); len(qm) == 2 {
-				domain = qm[1]
-			}
-		}
-
-		src := kv["src"]
-		dst := kv["to"]
-		if dst == "" {
-			dst = kv["dst"]
-		}
-		if dst == "" {
-			dst = kv["target"]
-		}
-		outbound := kv["outbound"]
-		if outbound == "" {
-			outbound = kv["group"]
-		}
-		dialer := kv["dialer"]
-		network := kv["orig_network_type"]
-		if network == "" {
-			network = kv["network"]
-		}
-
-		if domain == "" && dst == "" && src == "" {
-			continue
-		}
-
-		status := "ok"
-		if e.Level == "ERROR" || strings.Contains(lower, "failed") || strings.Contains(lower, "no alive dialer") || strings.Contains(lower, "servfail") {
-			status = "error"
-		} else if e.Level == "WARN" {
-			status = "warn"
-		}
-
-		items = append(items, ConnectionAuditItem{
-			Timestamp:   e.Timestamp,
-			SrcIP:       src,
-			Destination: dst,
-			Domain:      domain,
-			Outbound:    outbound,
-			Dialer:      dialer,
-			Network:     network,
-			Status:      status,
-			Raw:         e.Message,
-		})
-		if len(items) >= 200 {
-			break
 		}
 	}
 	return items

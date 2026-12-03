@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 
 interface ServiceDetail {
   name: string
@@ -55,7 +56,6 @@ interface ServicesData {
 const servicesData = ref<ServicesData | null>(null)
 const loading = ref(false)
 const autoPoll = ref(true)
-let pollTimer: any = null
 
 // Action loading states
 const actionLoading = ref<Record<string, boolean>>({})
@@ -141,15 +141,17 @@ function copyDoctorReport() {
   })
 }
 
-async function fetchServiceStatus(showSpinner = false) {
+async function fetchServiceStatus(showSpinner = false, signal?: AbortSignal) {
   if (showSpinner) loading.value = true
   try {
-    const res = await fetch('/api/service/status')
+    const res = await fetch('/api/service/status', { signal })
     if (res.ok) {
       servicesData.value = await res.json()
     }
-  } catch (err) {
-    console.error('Fetch service status error:', err)
+  } catch (err: any) {
+    if (err?.name !== 'AbortError') {
+      console.error('Fetch service status error:', err)
+    }
   } finally {
     if (showSpinner) loading.value = false
   }
@@ -278,18 +280,23 @@ function getStatusBadge(state: string) {
   return { class: 'status-unknown', text: state || t('service.status_unknown') }
 }
 
+useVisibilityPolling(
+  async (signal) => {
+    await fetchServiceStatus(false, signal)
+  },
+  {
+    intervalMs: 3000,
+    immediate: false,
+    shouldRun: () => autoPoll.value && !restartingWebui.value
+  }
+)
+
 onMounted(() => {
   fetchServiceStatus(true)
   fetchLogs('dae')
-  pollTimer = setInterval(() => {
-    if (autoPoll.value && !restartingWebui.value) {
-      fetchServiceStatus(false)
-    }
-  }, 3000)
 })
 
 onUnmounted(() => {
-  if (pollTimer) clearInterval(pollTimer)
   if (reconnectTimer) clearInterval(reconnectTimer)
 })
 </script>

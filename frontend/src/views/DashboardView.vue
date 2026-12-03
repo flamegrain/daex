@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   Activity,
   ArrowUpRight,
@@ -20,24 +20,9 @@ import {
   AlertTriangle,
   ShieldCheck
 } from 'lucide-vue-next'
-import * as echarts from 'echarts/core'
-import { LineChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-import type { ComposeOption } from 'echarts/core'
-import type { LineSeriesOption } from 'echarts/charts'
-import type {
-  GridComponentOption,
-  TooltipComponentOption,
-  LegendComponentOption
-} from 'echarts/components'
-
-echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
-
-type SpeedChartOption = ComposeOption<
-  LineSeriesOption | GridComponentOption | TooltipComponentOption | LegendComponentOption
->
-import { theme, lang, t } from '../composables/useSettings'
+import TrafficSpeedChart from '../components/TrafficSpeedChart.vue'
+import { t } from '../composables/useSettings'
+import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -78,10 +63,6 @@ interface ConnectivityItem {
 
 const dashboardData = ref<any>(null)
 const loading = ref(true)
-const speedChartEl = ref<HTMLDivElement | null>(null)
-
-let speedChart: echarts.ECharts | null = null
-let timer: any = null
 
 const connectivityList = ref<ConnectivityItem[]>([
   {
@@ -205,16 +186,16 @@ function formatBytes(bytes: number) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }
 
-async function fetchDashboard() {
+async function fetchDashboard(signal?: AbortSignal) {
   try {
-    const res = await fetch('/api/dashboard')
+    const res = await fetch('/api/dashboard', { signal })
     if (res.ok) {
-      const data = await res.json()
-      dashboardData.value = data
-      updateCharts(data)
+      dashboardData.value = await res.json()
     }
-  } catch (e) {
-    console.error('Fetch dashboard error:', e)
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') {
+      console.error('Fetch dashboard error:', e)
+    }
   } finally {
     loading.value = false
   }
@@ -293,134 +274,15 @@ function getTargetName(item: ConnectivityItem) {
   return item.name.replace('访问检测', '').replace('Access Test', '').trim()
 }
 
-function initCharts() {
-  if (speedChartEl.value) {
-    speedChart = echarts.init(speedChartEl.value)
-  }
-  window.addEventListener('resize', handleResize)
-}
-
-function handleResize() {
-  speedChart?.resize()
-}
-
-function updateCharts(data: any) {
-  if (!data) return
-  const isLight = theme.value === 'light'
-
-  // Line chart for Traffic Speed
-  if (speedChart && data.history) {
-    const times = data.history.map((h: TrafficPoint) =>
-      new Date(h.timestamp * 1000).toLocaleTimeString([], { hour12: false })
-    )
-    const downData = data.history.map((h: TrafficPoint) =>
-      parseFloat((h.downloadBps / 1024 / 1024).toFixed(2))
-    )
-    const upData = data.history.map((h: TrafficPoint) =>
-      parseFloat((h.uploadBps / 1024 / 1024).toFixed(2))
-    )
-
-    const downLabel = `${t('dashboard.chart_download')} (MB/s)`
-    const upLabel = `${t('dashboard.chart_upload')} (MB/s)`
-
-    const speedOption: SpeedChartOption = {
-      backgroundColor: 'transparent',
-      tooltip: {
-        trigger: 'axis',
-        backgroundColor: isLight ? '#ffffff' : '#0f172a',
-        borderColor: isLight ? '#e2e8f0' : '#1e293b',
-        textStyle: { color: isLight ? '#0f172a' : '#e2e8f0', fontSize: 12 },
-        formatter: (params: any) => {
-          let str = `<div style="font-size:11px;color:${isLight ? '#64748b' : '#94a3b8'};margin-bottom:4px">${params[0].axisValue}</div>`
-          params.forEach((p: any) => {
-            str += `<div style="display:flex;align-items:center;gap:6px;margin:2px 0;">
-              <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color}"></span>
-              <span>${p.seriesName}: <b>${p.value} MB/s</b></span>
-            </div>`
-          })
-          return str
-        }
-      },
-      legend: {
-        data: [downLabel, upLabel],
-        textStyle: { color: isLight ? '#475569' : '#94a3b8', fontSize: 12 },
-        top: 0,
-        right: 10
-      },
-      grid: {
-        left: '2%',
-        right: '4%',
-        bottom: '3%',
-        top: '18%',
-        containLabel: true
-      },
-      xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: times,
-        axisLine: { lineStyle: { color: isLight ? '#e2e8f0' : '#334155' } },
-        axisLabel: { color: isLight ? '#64748b' : '#64748b', fontSize: 11 }
-      },
-      yAxis: {
-        type: 'value',
-        axisLine: { show: false },
-        splitLine: { lineStyle: { color: isLight ? '#f1f5f9' : '#1e293b' } },
-        axisLabel: { color: isLight ? '#64748b' : '#64748b', fontSize: 11, formatter: '{value} MB/s' }
-      },
-      series: [
-        {
-          name: downLabel,
-          type: 'line',
-          smooth: true,
-          showSymbol: false,
-          data: downData,
-          lineStyle: { width: 2, color: '#38bdf8' },
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(56, 189, 248, 0.35)' },
-              { offset: 1, color: 'rgba(56, 189, 248, 0.00)' }
-            ])
-          }
-        },
-        {
-          name: upLabel,
-          type: 'line',
-          smooth: true,
-          showSymbol: false,
-          data: upData,
-          lineStyle: { width: 2, color: '#10b981' },
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(16, 185, 129, 0.35)' },
-              { offset: 1, color: 'rgba(16, 185, 129, 0.00)' }
-            ])
-          }
-        }
-      ]
-    }
-    speedChart.setOption(speedOption)
-  }
-}
-
-watch([theme, lang], () => {
-  if (dashboardData.value) {
-    updateCharts(dashboardData.value)
-  }
-})
+useVisibilityPolling(
+  async (signal) => {
+    await fetchDashboard(signal)
+  },
+  { intervalMs: 3000, immediate: true }
+)
 
 onMounted(() => {
-  nextTick(() => {
-    initCharts()
-    fetchDashboard()
-    fetchConnectivity()
-    timer = setInterval(fetchDashboard, 3000)
-  })
-})
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer)
-  window.removeEventListener('resize', handleResize)
-  speedChart?.dispose()
+  fetchConnectivity()
 })
 </script>
 
@@ -432,7 +294,7 @@ onUnmounted(() => {
         <h2 class="title">{{ t('dashboard.title') }}</h2>
         <p class="subtitle">{{ t('dashboard.subtitle') }}</p>
       </div>
-      <button class="refresh-pill" @click="fetchDashboard">
+      <button class="refresh-pill" @click="() => fetchDashboard()">
         <RefreshCw :size="13" />
         <span>{{ t('dashboard.refresh') }}</span>
       </button>
@@ -542,7 +404,9 @@ onUnmounted(() => {
           </div>
           <span class="tag live">{{ t('dashboard.speed_live') }}</span>
         </div>
-        <div class="chart-container" ref="speedChartEl"></div>
+        <div class="chart-container">
+          <TrafficSpeedChart :history="dashboardData?.history || []" />
+        </div>
       </div>
 
       <!-- Connectivity Quick Check Panel (Right, exactly aligned with 4th card above) -->

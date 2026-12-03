@@ -147,3 +147,35 @@ routing {
 		t.Fatalf("expected explicit proxy group preserved, got %q", got)
 	}
 }
+
+func TestParseLogEntryToConnectionAndSSE(t *testing.T) {
+	entry := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: level=info msg="dialer" src=192.168.3.20:54321 to=142.250.1.1:443 sniffed=www.google.com outbound=main_proxy network=tcp`)
+	item, ok := parseLogEntryToConnection(entry)
+	if !ok {
+		t.Fatal("expected relevant log line to parse into ConnectionAuditItem")
+	}
+	if item.Domain != "www.google.com" || item.Outbound != "main_proxy" || item.SrcIP != "192.168.3.20:54321" {
+		t.Fatalf("unexpected parsed connection item: %+v", item)
+	}
+
+	irrelevant := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: heartbeat passed memory=18MB`)
+	if _, ok := parseLogEntryToConnection(irrelevant); ok {
+		t.Fatal("expected unrelated heartbeat line not to match ConnectionAuditItem")
+	}
+
+	rec := httptest.NewRecorder()
+	prepareSSEHeaders(rec)
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("expected text/event-stream header, got %q", ct)
+	}
+	if rec.Header().Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("expected X-Accel-Buffering: no, got %q", rec.Header().Get("X-Accel-Buffering"))
+	}
+	if err := writeSSEEvent(rec, rec, "connection", item); err != nil {
+		t.Fatalf("writeSSEEvent failed: %v", err)
+	}
+	body := rec.Body.String()
+	if !strings.HasPrefix(body, "event: connection\ndata: ") || !strings.HasSuffix(body, "\n\n") {
+		t.Fatalf("unexpected SSE framing: %q", body)
+	}
+}

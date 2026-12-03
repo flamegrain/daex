@@ -749,6 +749,7 @@ func main() {
 	mux.HandleFunc("POST /api/config/emergency-direct", handleEmergencyDirect(o))
 
 	mux.HandleFunc("GET /api/connections/recent", handleGetConnectionsAudit(o))
+	mux.HandleFunc("GET /api/connections/stream", handleStreamConnectionsAudit(o))
 	mux.HandleFunc("POST /api/connections/quick-rule", handleQuickAddRoutingRule(o))
 
 	mux.HandleFunc("POST /api/configs/activate", func(w http.ResponseWriter, r *http.Request) {
@@ -1282,6 +1283,7 @@ func main() {
 
 	// 6.1 Logs management (live logs, search, level filter, backup and download)
 	mux.HandleFunc("GET /api/logs", handleGetLogs(o))
+	mux.HandleFunc("GET /api/logs/stream", handleStreamLogs(o))
 	mux.HandleFunc("GET /api/logs/download", handleDownloadLogs(o))
 	mux.HandleFunc("POST /api/logs/backup", handleCreateLogBackup(o))
 	mux.HandleFunc("GET /api/logs/backups", handleListLogBackups(o))

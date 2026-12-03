@@ -132,7 +132,10 @@ const creatingBackup = ref(false)
 const loadingBackups = ref(false)
 const backupsList = ref<LogBackupItem[]>([])
 
-let timer: any = null
+let logStream: EventSource | null = null
+let connStream: EventSource | null = null
+let fallbackTimer: ReturnType<typeof setInterval> | null = null
+const sseConnected = ref(false)
 
 const levelCounts = computed(() => {
   const counts = { ALL: logs.value.length, ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0 }
@@ -287,19 +290,186 @@ function highlightText(text: string, query: string) {
   return text.replace(new RegExp(`(${escaped})`, 'gi'), '<mark class="log-mark">$1</mark>')
 }
 
-onMounted(() => {
-  fetchLogs(true)
-  timer = setInterval(() => {
-    if (autoRefresh.value) {
+function closeStreams() {
+  if (logStream) {
+    logStream.close()
+    logStream = null
+  }
+  if (connStream) {
+    connStream.close()
+    connStream = null
+  }
+  sseConnected.value = false
+}
+
+function stopFallbackTimer() {
+  if (fallbackTimer) {
+    clearInterval(fallbackTimer)
+    fallbackTimer = null
+  }
+}
+
+function startFallbackPolling() {
+  stopFallbackTimer()
+  fallbackTimer = setInterval(() => {
+    if (!autoRefresh.value || document.visibilityState === 'hidden') return
+    if (activeViewTab.value === 'logs') {
       fetchLogs(false)
+    } else {
+      fetchConnectionsAudit()
     }
-  }, 3000)
+  }, 4000)
+}
+
+function startLogsSSE() {
+  closeStreams()
+  stopFallbackTimer()
+  if (!autoRefresh.value || document.visibilityState === 'hidden' || typeof EventSource === 'undefined') {
+    return
+  }
+
+  let initialized = false
+  const es = new EventSource('/api/logs/stream')
+  logStream = es
+
+  es.addEventListener('meta', (ev: MessageEvent) => {
+    try {
+      const meta = JSON.parse(ev.data)
+      if (meta.source) logSource.value = meta.source
+      if (meta.time) lastUpdateTime.value = meta.time
+      sseConnected.value = meta.mode === 'sse'
+      if (!initialized) {
+        logs.value = []
+        initialized = true
+      }
+    } catch {
+      // ignore malformed meta frame
+    }
+  })
+
+  es.addEventListener('log', async (ev: MessageEvent) => {
+    try {
+      const entry: LogEntry = JSON.parse(ev.data)
+      if (!initialized) {
+        logs.value = []
+        initialized = true
+      }
+      logs.value.push(entry)
+      if (logs.value.length > 800) {
+        logs.value.splice(0, logs.value.length - 800)
+      }
+      lastUpdateTime.value = new Date().toLocaleTimeString()
+      if (autoScroll.value) {
+        await nextTick()
+        scrollToBottom()
+      }
+    } catch {
+      // ignore malformed log frame
+    }
+  })
+
+  es.onerror = () => {
+    sseConnected.value = false
+    if (logStream === es) {
+      es.close()
+      logStream = null
+      fetchLogs(false)
+      startFallbackPolling()
+    }
+  }
+}
+
+function startConnectionsSSE() {
+  closeStreams()
+  stopFallbackTimer()
+  if (!autoRefresh.value || document.visibilityState === 'hidden' || typeof EventSource === 'undefined') {
+    return
+  }
+
+  let initialized = false
+  const es = new EventSource('/api/connections/stream')
+  connStream = es
+
+  es.addEventListener('meta', (ev: MessageEvent) => {
+    try {
+      const meta = JSON.parse(ev.data)
+      sseConnected.value = meta.mode === 'sse'
+      if (!initialized) {
+        connEvents.value = []
+        initialized = true
+      }
+    } catch {
+      // ignore
+    }
+  })
+
+  es.addEventListener('connection', (ev: MessageEvent) => {
+    try {
+      const item: ConnectionAuditEvent = JSON.parse(ev.data)
+      if (!initialized) {
+        connEvents.value = []
+        initialized = true
+      }
+      connEvents.value.unshift(item)
+      if (connEvents.value.length > 250) {
+        connEvents.value.length = 250
+      }
+      lastUpdateTime.value = new Date().toLocaleTimeString()
+    } catch {
+      // ignore
+    }
+  })
+
+  es.onerror = () => {
+    sseConnected.value = false
+    if (connStream === es) {
+      es.close()
+      connStream = null
+      fetchConnectionsAudit()
+      startFallbackPolling()
+    }
+  }
+}
+
+function syncStreamState() {
+  if (!autoRefresh.value || document.visibilityState === 'hidden') {
+    closeStreams()
+    stopFallbackTimer()
+    return
+  }
+  if (activeViewTab.value === 'logs') {
+    startLogsSSE()
+  } else {
+    startConnectionsSSE()
+  }
+}
+
+function handleVisibilityChange() {
+  syncStreamState()
+}
+
+watch([activeViewTab, autoRefresh], () => {
+  if (activeViewTab.value === 'connections' && !autoRefresh.value && connEvents.value.length === 0) {
+    fetchConnectionsAudit()
+  }
+  syncStreamState()
+})
+
+onMounted(() => {
+  if (autoRefresh.value && typeof EventSource !== 'undefined') {
+    syncStreamState()
+  } else {
+    fetchLogs(true)
+  }
   document.addEventListener('click', handleDocumentClick)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
+  closeStreams()
+  stopFallbackTimer()
   document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 
