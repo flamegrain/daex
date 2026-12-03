@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { t, isSystemUpdating } from '../composables/useSettings'
+import { askConfirm } from '../composables/useToast'
 
 interface DaeInfo {
   currentVersion: string
@@ -276,7 +277,7 @@ async function triggerDaeUpdate() {
 
 async function triggerDaexUpdate() {
   if (updatingDaex.value) return
-  if (!confirm('确认在线升级 daeX 控制台主程序？更新完成后服务将自动重启约 2 秒。')) return
+  if (!(await askConfirm('确认在线升级 daeX 控制台主程序？更新完成后服务将自动重启约 2 秒。', '升级 daeX 控制台'))) return
   updatingDaex.value = true
   executionLogs.value = [
     `[${new Date().toLocaleTimeString()}] 🚀 正在准备升级 daeX 控制台 (${overview.value.daex?.latestVersion || 'latest'})...`

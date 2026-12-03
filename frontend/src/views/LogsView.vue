@@ -25,6 +25,7 @@ import {
   Plus
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { toast, askConfirm } from '../composables/useToast'
 
 interface LogEntry {
   timestamp: string
@@ -100,12 +101,13 @@ async function addQuickRule(target: string, action: 'direct' | 'proxy' | 'block'
     const data = await res.json()
     if (res.ok && data.ok) {
       quickRuleMsg.value = data.message || `已添加分流规则: ${host} -> ${action}`
+      toast.success(quickRuleMsg.value)
       setTimeout(() => { quickRuleMsg.value = '' }, 6000)
     } else {
-      alert(data.error || '添加快捷规则失败')
+      toast.error(data.error || '添加快捷规则失败')
     }
   } catch (e: any) {
-    alert('请求失败: ' + (e?.message || e))
+    toast.error('请求失败: ' + (e?.message || e))
   } finally {
     quickRuleBusy.value = ''
   }
@@ -244,12 +246,12 @@ async function createLogBackup() {
     if (res.ok && data.ok) {
       backupLabel.value = ''
       await fetchBackups()
-      alert(t('logs.backup_success', { name: data.name }))
+      toast.success(t('logs.backup_success', { name: data.name }))
     } else {
-      alert(t('logs.backup_failed', { error: data.error || '' }))
+      toast.error(t('logs.backup_failed', { error: data.error || '' }))
     }
   } catch (err: any) {
-    alert(t('logs.backup_req_err', { error: err.message }))
+    toast.error(t('logs.backup_req_err', { error: err.message }))
   } finally {
     creatingBackup.value = false
   }
@@ -260,14 +262,15 @@ function downloadBackupItem(name: string) {
 }
 
 async function deleteBackupItem(name: string) {
-  if (!confirm(t('logs.confirm_delete_backup', { name }))) return
+  if (!(await askConfirm(t('logs.confirm_delete_backup', { name }), '删除日志备份'))) return
   try {
     const res = await fetch(`/api/logs/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
+      toast.success('已删除日志备份')
       await fetchBackups()
     }
   } catch (e: any) {
-    alert(t('logs.delete_backup_failed', { error: e.message }))
+    toast.error(t('logs.delete_backup_failed', { error: e.message }))
   }
 }
 

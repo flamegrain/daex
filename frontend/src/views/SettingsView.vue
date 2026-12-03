@@ -20,9 +20,11 @@ import {
   Clock,
   Calendar,
   FolderArchive,
-  Plus
+  Plus,
+  RefreshCw
 } from 'lucide-vue-next'
 import { theme, lang, applyTheme, setLang, t, type ThemeMode, type LangType } from '../composables/useSettings'
+import { toast, askConfirm } from '../composables/useToast'
 
 interface WebUIUserInfo {
   username: string
@@ -88,6 +90,56 @@ const loadingBackups = ref(false)
 const creatingBackup = ref(false)
 const newBackupLabel = ref('')
 const backupActionMsg = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+
+// Automation Scheduler (Subscriptions Auto-Refresh & Rules Auto-Update)
+const automationCfg = ref({
+  subAutoRefresh: false,
+  subIntervalHours: 12,
+  subLastRunAt: '',
+  subLastStatus: '',
+  rulesAutoUpdate: false,
+  rulesFrequency: 'weekly',
+  rulesTime: '04:00',
+  rulesDayOfWeek: 1,
+  rulesLastRunAt: '',
+  rulesLastStatus: ''
+})
+const savingAutomation = ref(false)
+const automationMsg = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+
+async function fetchAutomationConfig() {
+  try {
+    const res = await fetch('/api/settings/automation')
+    if (res.ok) {
+      automationCfg.value = { ...automationCfg.value, ...(await res.json()) }
+    }
+  } catch (e) {
+    console.error('Failed to fetch automation config:', e)
+  }
+}
+
+async function handleSaveAutomation() {
+  savingAutomation.value = true
+  automationMsg.value = null
+  try {
+    const res = await fetch('/api/settings/automation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(automationCfg.value)
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      if (data.config) automationCfg.value = { ...automationCfg.value, ...data.config }
+      automationMsg.value = { type: 'success', text: data.message || '自动化调度策略已保存' }
+    } else {
+      automationMsg.value = { type: 'error', text: data.error || '保存失败' }
+    }
+  } catch (e: any) {
+    automationMsg.value = { type: 'error', text: '网络请求失败: ' + e.message }
+  } finally {
+    savingAutomation.value = false
+  }
+}
 
 async function fetchUserInfo() {
   loadingUser.value = true
@@ -254,7 +306,7 @@ async function handleCreateSystemBackup() {
 }
 
 async function handleRestoreBackup(name: string) {
-  if (!confirm(t('settings.confirm_restore_backup', { name }))) {
+  if (!(await askConfirm(t('settings.confirm_restore_backup', { name }), '恢复配置备份'))) {
     return
   }
   try {
@@ -265,28 +317,29 @@ async function handleRestoreBackup(name: string) {
     })
     const data = await res.json()
     if (res.ok) {
-      alert(t('settings.restore_success', { message: data.message || '' }))
+      toast.success(t('settings.restore_success', { message: data.message || '' }))
       await fetchSystemBackups()
     } else {
-      alert(t('settings.restore_failed', { error: (data.error || '') + ' ' + (data.details || '') }))
+      toast.error(t('settings.restore_failed', { error: (data.error || '') + ' ' + (data.details || '') }))
     }
   } catch (e: any) {
-    alert(t('settings.restore_failed', { error: e.message }))
+    toast.error(t('settings.restore_failed', { error: e.message }))
   }
 }
 
 async function handleDeleteBackup(name: string) {
-  if (!confirm(t('settings.confirm_delete_backup', { name }))) return
+  if (!(await askConfirm(t('settings.confirm_delete_backup', { name }), '删除配置备份'))) return
   try {
     const res = await fetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
+      toast.success('已删除配置备份')
       await fetchSystemBackups()
     } else {
       const data = await res.json()
-      alert(t('settings.delete_failed', { error: data.error || '' }))
+      toast.error(t('settings.delete_failed', { error: data.error || '' }))
     }
   } catch (e: any) {
-    alert(t('settings.delete_failed', { error: e.message }))
+    toast.error(t('settings.delete_failed', { error: e.message }))
   }
 }
 
@@ -318,6 +371,7 @@ function formatDate(iso: string) {
 onMounted(() => {
   fetchUserInfo()
   fetchBackupSettings()
+  fetchAutomationConfig()
   fetchSystemBackups()
 })
 </script>
@@ -692,6 +746,93 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- Section 4.5: Subscription & Rules Auto-Update Scheduler -->
+      <section class="settings-card">
+        <div class="card-title">
+          <RefreshCw class="card-icon" :size="18" />
+          <h3>自动化维护调度（订阅刷新 &amp; 规则库更新）</h3>
+        </div>
+
+        <div class="backup-switch-row">
+          <div class="switch-info">
+            <span class="switch-title">定时自动刷新机场订阅</span>
+            <span class="switch-desc">
+              按设定的小时间隔后台拉取订阅流量/到期信息并重载 dae
+              <template v-if="automationCfg.subLastRunAt"> · 上次执行: {{ automationCfg.subLastRunAt }} ({{ automationCfg.subLastStatus }})</template>
+            </span>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" v-model="automationCfg.subAutoRefresh" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div v-if="automationCfg.subAutoRefresh" class="form-row" style="margin-top: 10px;">
+          <div class="form-field">
+            <label>刷新间隔（小时）</label>
+            <select v-model.number="automationCfg.subIntervalHours" class="text-input">
+              <option :value="6">每 6 小时</option>
+              <option :value="12">每 12 小时</option>
+              <option :value="24">每 24 小时</option>
+              <option :value="48">每 48 小时</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="backup-switch-row" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);">
+          <div class="switch-info">
+            <span class="switch-title">定时自动更新 GeoIP / GeoSite 规则库</span>
+            <span class="switch-desc">
+              按计划自动拉取最新 geoip.dat 与 geosite.dat 并热重载 dae
+              <template v-if="automationCfg.rulesLastRunAt"> · 上次执行: {{ automationCfg.rulesLastRunAt }} ({{ automationCfg.rulesLastStatus }})</template>
+            </span>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" v-model="automationCfg.rulesAutoUpdate" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div v-if="automationCfg.rulesAutoUpdate" class="form-row" style="margin-top: 10px;">
+          <div class="form-field">
+            <label>更新频率</label>
+            <select v-model="automationCfg.rulesFrequency" class="text-input">
+              <option value="weekly">每周更新</option>
+              <option value="daily">每日更新</option>
+            </select>
+          </div>
+          <div v-if="automationCfg.rulesFrequency === 'weekly'" class="form-field">
+            <label>每周几执行</label>
+            <select v-model.number="automationCfg.rulesDayOfWeek" class="text-input">
+              <option :value="1">周一</option>
+              <option :value="2">周二</option>
+              <option :value="3">周三</option>
+              <option :value="4">周四</option>
+              <option :value="5">周五</option>
+              <option :value="6">周六</option>
+              <option :value="7">周日</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>执行时间</label>
+            <input v-model="automationCfg.rulesTime" type="time" class="text-input" />
+          </div>
+        </div>
+
+        <div v-if="automationMsg" class="feedback-msg" :class="automationMsg.type" style="margin-top: 12px;">
+          <CheckCircle2 v-if="automationMsg.type === 'success'" :size="15" />
+          <AlertCircle v-else :size="15" />
+          <span>{{ automationMsg.text }}</span>
+        </div>
+
+        <div class="form-actions" style="margin-top: 14px;">
+          <button class="btn-save" :disabled="savingAutomation" @click="handleSaveAutomation">
+            <Save :size="15" />
+            <span>{{ savingAutomation ? '保存中...' : '保存自动化策略' }}</span>
+          </button>
         </div>
       </section>
 

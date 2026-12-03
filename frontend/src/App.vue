@@ -31,6 +31,7 @@ const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
 const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
 import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
+import GlobalFeedback from './components/GlobalFeedback.vue'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -483,7 +484,7 @@ onUnmounted(() => {
             </div>
             <div class="meta-row">
               <span>daeX:</span>
-              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.2.1' }}</span>
+              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.3.0' }}</span>
             </div>
             <div class="meta-row">
               <span>{{ t('status.env') }}:</span>
@@ -575,6 +576,7 @@ onUnmounted(() => {
       </div>
     </div>
   </div>
+  <GlobalFeedback />
 </template>
 
 <style>

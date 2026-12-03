@@ -852,6 +852,9 @@ func isPrivateIP(ipStr string) bool {
 }
 
 func matchGeosite(site, domain string) bool {
+	if available, matched := matchGeositeLocal(site, domain); available {
+		return matched
+	}
 	d := strings.ToLower(domain)
 	switch site {
 	case "google":

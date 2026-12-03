@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +21,7 @@ type ConnectivityTarget struct {
 	Category     string `json:"category"`
 	Url          string `json:"url"`
 	ExpectedOut  string `json:"expectedOut"`
+	Custom       bool   `json:"custom,omitempty"`
 	MatchedGroup string `json:"matchedGroup,omitempty"`
 	Diagnosis    string `json:"diagnosis,omitempty"`
 	Status       string `json:"status"`  // "ok", "error"
@@ -25,6 +29,21 @@ type ConnectivityTarget struct {
 	HttpCode     int    `json:"httpCode"`
 	Message      string `json:"message"`
 	LastTested   string `json:"lastTested"`
+}
+
+type EgressIPInfo struct {
+	IP      string `json:"ip"`
+	Country string `json:"country"`
+	Flag    string `json:"flag"`
+	Source  string `json:"source"`
+	Latency int    `json:"latency"`
+	Error   string `json:"error,omitempty"`
+}
+
+type EgressCheckResponse struct {
+	Proxy     EgressIPInfo `json:"proxy"`
+	Direct    EgressIPInfo `json:"direct"`
+	CheckedAt string       `json:"checkedAt"`
 }
 
 var targetDefinitions = []ConnectivityTarget{
@@ -190,11 +209,50 @@ func testSingleTargetWithModel(def ConnectivityTarget, model *DaeConfigModel) Co
 	return res
 }
 
+func getCustomTargetsPath(activeConfigFile string) string {
+	cfgDir := filepath.Dir(activeConfigFile)
+	return filepath.Join(cfgDir, "data", "connectivity_targets.json")
+}
+
+func loadCustomConnectivityTargets(activeConfigFile string) []ConnectivityTarget {
+	if strings.TrimSpace(activeConfigFile) == "" {
+		return nil
+	}
+	b, err := os.ReadFile(getCustomTargetsPath(activeConfigFile))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	var list []ConnectivityTarget
+	if json.Unmarshal(b, &list) != nil {
+		return nil
+	}
+	for i := range list {
+		list[i].Custom = true
+	}
+	return list
+}
+
+func saveCustomConnectivityTargets(activeConfigFile string, list []ConnectivityTarget) error {
+	b, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicWriteFile(getCustomTargetsPath(activeConfigFile), b, 0600)
+}
+
+func getAllConnectivityDefinitions(activeConfigFile string) []ConnectivityTarget {
+	all := make([]ConnectivityTarget, 0, len(targetDefinitions)+8)
+	all = append(all, targetDefinitions...)
+	all = append(all, loadCustomConnectivityTargets(activeConfigFile)...)
+	return all
+}
+
 func runAllConnectivityProbes(activeConfigFile string) []ConnectivityTarget {
+	defs := getAllConnectivityDefinitions(activeConfigFile)
 	model := loadConfigModelForRouting(activeConfigFile)
-	results := make([]ConnectivityTarget, len(targetDefinitions))
+	results := make([]ConnectivityTarget, len(defs))
 	var wg sync.WaitGroup
-	for i, def := range targetDefinitions {
+	for i, def := range defs {
 		wg.Add(1)
 		go func(idx int, d ConnectivityTarget) {
 			defer wg.Done()
@@ -225,12 +283,14 @@ func handleGetConnectivity(activeConfigFile string) http.HandlerFunc {
 			return
 		}
 
+		defs := getAllConnectivityDefinitions(activeConfigFile)
 		connectivityMu.RLock()
 		defer connectivityMu.RUnlock()
 
 		var list []ConnectivityTarget
-		for _, def := range targetDefinitions {
+		for _, def := range defs {
 			if item, exists := lastTestedResults[def.ID]; exists {
+				item.Custom = def.Custom
 				list = append(list, item)
 			} else {
 				list = append(list, def)
@@ -258,7 +318,7 @@ func handleTestConnectivity(activeConfigFile string) http.HandlerFunc {
 		}
 
 		var tested []ConnectivityTarget
-		for _, def := range targetDefinitions {
+		for _, def := range getAllConnectivityDefinitions(activeConfigFile) {
 			if targetID == def.ID {
 				testedItem := testSingleTarget(def, activeConfigFile)
 				connectivityMu.Lock()
@@ -271,6 +331,209 @@ func handleTestConnectivity(activeConfigFile string) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"results": tested,
+		})
+	}
+}
+
+func handleAddConnectivityTarget(activeConfigFile string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name        string `json:"name"`
+			Url         string `json:"url"`
+			Category    string `json:"category"`
+			ExpectedOut string `json:"expectedOut"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效请求参数"})
+			return
+		}
+		name := strings.TrimSpace(req.Name)
+		rawURL := strings.TrimSpace(req.Url)
+		if name == "" || rawURL == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "名称与 URL 不能为空"})
+			return
+		}
+		if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+			rawURL = "https://" + rawURL
+		}
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Hostname() == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请输入合法的 HTTP/HTTPS 地址"})
+			return
+		}
+		cat := strings.TrimSpace(req.Category)
+		if cat == "" {
+			cat = "自定义"
+		}
+		exp := strings.TrimSpace(req.ExpectedOut)
+		if exp == "" {
+			exp = "代理分流 (proxy)"
+		}
+
+		customList := loadCustomConnectivityTargets(activeConfigFile)
+		if len(customList) >= 20 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "最多支持 20 个自定义检测目标"})
+			return
+		}
+
+		newItem := ConnectivityTarget{
+			ID:          "custom_" + generateRandomHex(4),
+			Name:        name,
+			Category:    cat,
+			Url:         rawURL,
+			ExpectedOut: exp,
+			Custom:      true,
+			Status:      "error",
+			Latency:     -1,
+			Message:     "尚未检测",
+		}
+		customList = append(customList, newItem)
+		if err := saveCustomConnectivityTargets(activeConfigFile, customList); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存自定义检测目标失败: " + err.Error()})
+			return
+		}
+
+		tested := testSingleTarget(newItem, activeConfigFile)
+		connectivityMu.Lock()
+		lastTestedResults[tested.ID] = tested
+		connectivityMu.Unlock()
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"target": tested,
+		})
+	}
+}
+
+func handleDeleteConnectivityTarget(activeConfigFile string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" || !strings.HasPrefix(id, "custom_") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "仅支持删除自定义检测目标"})
+			return
+		}
+		customList := loadCustomConnectivityTargets(activeConfigFile)
+		filtered := make([]ConnectivityTarget, 0, len(customList))
+		removed := false
+		for _, item := range customList {
+			if item.ID == id {
+				removed = true
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		if !removed {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "未找到该自定义检测目标"})
+			return
+		}
+		if err := saveCustomConnectivityTargets(activeConfigFile, filtered); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "删除失败: " + err.Error()})
+			return
+		}
+		connectivityMu.Lock()
+		delete(lastTestedResults, id)
+		connectivityMu.Unlock()
+
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	}
+}
+
+func probePlainIPFromEndpoints(ctx context.Context, endpoints []string) EgressIPInfo {
+	client := &http.Client{
+		Timeout: 4 * time.Second,
+		Transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 3 * time.Second,
+			DisableKeepAlives:   true,
+		},
+	}
+	var lastErr string
+	for _, ep := range endpoints {
+		start := time.Now()
+		req, err := http.NewRequestWithContext(ctx, "GET", ep, nil)
+		if err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		req.Header.Set("User-Agent", "curl/8.5 daex/egress")
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err.Error()
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			continue
+		}
+		rawIP := strings.TrimSpace(string(body))
+		ip := net.ParseIP(rawIP)
+		if ip == nil {
+			lastErr = "invalid IP response"
+			continue
+		}
+		lat := int(time.Since(start).Milliseconds())
+		if lat <= 0 {
+			lat = 1
+		}
+		country, flag := "未知", "🌐"
+		if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ip}); ccMap != nil {
+			if cc := ccMap[ip.String()]; cc != "" {
+				if name, fl, ok := countryInfoFromISO(cc); ok {
+					country, flag = name, fl
+				}
+			}
+		}
+		u, _ := url.Parse(ep)
+		src := ep
+		if u != nil && u.Hostname() != "" {
+			src = u.Hostname()
+		}
+		return EgressIPInfo{
+			IP:      ip.String(),
+			Country: country,
+			Flag:    flag,
+			Source:  src,
+			Latency: lat,
+		}
+	}
+	return EgressIPInfo{
+		Country: "探测失败",
+		Flag:    "⚠️",
+		Error:   classifyProbeError(lastErr),
+	}
+}
+
+func handleCheckEgressIP() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+
+		var proxyInfo, directInfo EgressIPInfo
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			proxyInfo = probePlainIPFromEndpoints(ctx, []string{
+				"https://api.ipify.org",
+				"https://icanhazip.com",
+				"https://ifconfig.me/ip",
+			})
+		}()
+		go func() {
+			defer wg.Done()
+			directInfo = probePlainIPFromEndpoints(ctx, []string{
+				"https://4.ipw.cn",
+				"https://myip.ipip.net/s",
+			})
+		}()
+		wg.Wait()
+
+		writeJSON(w, http.StatusOK, EgressCheckResponse{
+			Proxy:     proxyInfo,
+			Direct:    directInfo,
+			CheckedAt: time.Now().Format("15:04:05"),
 		})
 	}
 }

@@ -18,11 +18,14 @@ import {
   Sparkles,
   ArrowRight,
   AlertTriangle,
-  ShieldCheck
+  ShieldCheck,
+  Plus,
+  X
 } from 'lucide-vue-next'
 import TrafficSpeedChart from '../components/TrafficSpeedChart.vue'
 import { t } from '../composables/useSettings'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
+import { toast, askConfirm } from '../composables/useToast'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -52,6 +55,7 @@ interface ConnectivityItem {
   category: string
   url: string
   expectedOut: string
+  custom?: boolean
   matchedGroup?: string
   diagnosis?: string
   status: 'ok' | 'error' | 'pending'
@@ -59,6 +63,21 @@ interface ConnectivityItem {
   httpCode: number
   message: string
   lastTested?: string
+}
+
+interface EgressIPInfo {
+  ip: string
+  country: string
+  flag: string
+  source: string
+  latency: number
+  error?: string
+}
+
+interface EgressCheckData {
+  proxy: EgressIPInfo
+  direct: EgressIPInfo
+  checkedAt: string
 }
 
 const dashboardData = ref<any>(null)
@@ -138,7 +157,7 @@ const emergencyDirectBusy = ref(false)
 const emergencyDirectMsg = ref('')
 
 async function triggerEmergencyDirect() {
-  if (!confirm('确认切换为「安全直连模式」？系统将备份当前配置并把兜底流量临时改为 direct 直连，避免因代理节点不可用导致网关断网。')) {
+  if (!(await askConfirm('确认切换为「安全直连模式」？系统将备份当前配置并把兜底流量临时改为 direct 直连，避免因代理节点不可用导致网关断网。', '安全直连模式'))) {
     return
   }
   emergencyDirectBusy.value = true
@@ -148,12 +167,13 @@ async function triggerEmergencyDirect() {
     const data = await res.json()
     if (res.ok && data.ok) {
       emergencyDirectMsg.value = data.message || '已切换为安全直连模式'
+      toast.success(emergencyDirectMsg.value)
       await fetchDashboard()
     } else {
-      alert(data.error || '切换失败')
+      toast.error(data.error || '切换失败')
     }
   } catch (e: any) {
-    alert('请求失败: ' + (e?.message || e))
+    toast.error('请求失败: ' + (e?.message || e))
   } finally {
     emergencyDirectBusy.value = false
   }
@@ -274,6 +294,69 @@ function getTargetName(item: ConnectivityItem) {
   return item.name.replace('访问检测', '').replace('Access Test', '').trim()
 }
 
+const showAddTargetForm = ref(false)
+const newTargetName = ref('')
+const newTargetUrl = ref('')
+const addingTarget = ref(false)
+const egressData = ref<EgressCheckData | null>(null)
+const checkingEgress = ref(false)
+
+async function checkEgressIP() {
+  checkingEgress.value = true
+  try {
+    const res = await fetch('/api/diagnostics/egress')
+    if (res.ok) {
+      egressData.value = await res.json()
+    }
+  } catch (e) {
+    console.error('Check egress IP error:', e)
+  } finally {
+    checkingEgress.value = false
+  }
+}
+
+async function addCustomTarget() {
+  if (!newTargetName.value.trim() || !newTargetUrl.value.trim()) return
+  addingTarget.value = true
+  try {
+    const res = await fetch('/api/diagnostics/connectivity/targets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: newTargetName.value.trim(),
+        url: newTargetUrl.value.trim()
+      })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok && data.target) {
+      connectivityList.value.push(data.target)
+      newTargetName.value = ''
+      newTargetUrl.value = ''
+      showAddTargetForm.value = false
+      toast.success(`已添加检测目标: ${data.target.name}`)
+    } else {
+      toast.error(data.error || '添加自定义检测目标失败')
+    }
+  } catch (e: any) {
+    toast.error('添加失败: ' + (e?.message || e))
+  } finally {
+    addingTarget.value = false
+  }
+}
+
+async function deleteCustomTarget(id: string) {
+  try {
+    const res = await fetch(`/api/diagnostics/connectivity/targets/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    })
+    if (res.ok) {
+      connectivityList.value = connectivityList.value.filter(t => t.id !== id)
+    }
+  } catch (e) {
+    console.error('Delete target error:', e)
+  }
+}
+
 useVisibilityPolling(
   async (signal) => {
     await fetchDashboard(signal)
@@ -283,6 +366,7 @@ useVisibilityPolling(
 
 onMounted(() => {
   fetchConnectivity()
+  checkEgressIP()
 })
 </script>
 
@@ -416,14 +500,60 @@ onMounted(() => {
             <Gauge class="h-icon" :size="16" />
             <span>{{ t('dashboard.conn_title') }}</span>
           </div>
-          <button
-            class="btn-test-all"
-            :disabled="testingAll"
-            @click="testAllTargets"
-            :title="t('dashboard.conn_test_all_tip')"
-          >
-            <Zap :size="12" :class="{ spin: testingAll }" />
-            <span>{{ testingAll ? t('dashboard.conn_testing') : t('dashboard.conn_test_all') }}</span>
+          <div class="conn-head-actions">
+            <button
+              class="btn-add-target"
+              @click="showAddTargetForm = !showAddTargetForm"
+              title="添加自定义检测目标"
+            >
+              <Plus :size="13" />
+            </button>
+            <button
+              class="btn-test-all"
+              :disabled="testingAll"
+              @click="testAllTargets"
+              :title="t('dashboard.conn_test_all_tip')"
+            >
+              <Zap :size="12" :class="{ spin: testingAll }" />
+              <span>{{ testingAll ? t('dashboard.conn_testing') : t('dashboard.conn_test_all') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Egress Public IP Strip -->
+        <div class="egress-strip">
+          <div class="egress-item">
+            <span class="egress-label">代理出口</span>
+            <span v-if="checkingEgress && !egressData" class="egress-val muted">探测中...</span>
+            <span v-else-if="egressData?.proxy?.ip" class="egress-val mono" :title="egressData.proxy.source">
+              {{ egressData.proxy.flag }} {{ egressData.proxy.ip }} ({{ egressData.proxy.country }})
+            </span>
+            <span v-else class="egress-val err">{{ egressData?.proxy?.error || '不可达' }}</span>
+          </div>
+          <div class="egress-item">
+            <span class="egress-label">国内直连</span>
+            <span v-if="checkingEgress && !egressData" class="egress-val muted">探测中...</span>
+            <span v-else-if="egressData?.direct?.ip" class="egress-val mono" :title="egressData.direct.source">
+              {{ egressData.direct.flag }} {{ egressData.direct.ip }}
+            </span>
+            <span v-else class="egress-val muted">-</span>
+          </div>
+          <button class="btn-test-icon" :disabled="checkingEgress" @click="checkEgressIP" title="刷新出口公网 IP">
+            <RefreshCw :size="11" :class="{ spin: checkingEgress }" />
+          </button>
+        </div>
+
+        <!-- Inline Add Custom Target Form -->
+        <div v-if="showAddTargetForm" class="add-target-bar">
+          <input v-model="newTargetName" placeholder="名称 (如 Claude)" class="add-target-input name" />
+          <input
+            v-model="newTargetUrl"
+            placeholder="https://claude.ai"
+            class="add-target-input url"
+            @keydown.enter="addCustomTarget"
+          />
+          <button class="btn-add-submit" :disabled="addingTarget" @click="addCustomTarget">
+            {{ addingTarget ? '...' : '添加' }}
           </button>
         </div>
 
@@ -463,6 +593,9 @@ onMounted(() => {
               <svg v-else-if="item.id === 'openai'" viewBox="0 0 24 24" class="svg-icon" fill="currentColor">
                 <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.064l-4.84 2.793a4.499 4.499 0 0 1-6.14-1.65zM2.34 8.653a4.47 4.47 0 0 1 2.339-1.974V12.2a.78.78 0 0 0 .392.682l5.836 3.368-2.02 1.168a.08.08 0 0 1-.071.007L3.98 14.63A4.504 4.504 0 0 1 2.34 8.653zm16.597 3.855l-5.833-3.37L15.12 7.97a.08.08 0 0 1 .071-.007l4.836 2.795a4.5 4.5 0 0 1-.61 8.103v-5.672a.79.79 0 0 0-.48-.688zm2.01-4.423l-.141-.085-4.773-2.782a.776.776 0 0 0-.785 0L9.409 8.587V6.255a.08.08 0 0 1 .03-.064l4.84-2.793a4.499 4.499 0 0 1 6.668 4.258zm-9.742 5.093l2.8-1.616 2.805 1.616v3.232l-2.805 1.616-2.8-1.616z"/>
               </svg>
+
+              <!-- Custom Target -->
+              <Globe2 v-else :size="15" class="svg-icon" />
             </div>
 
             <!-- Target Detail Info -->
@@ -534,6 +667,14 @@ onMounted(() => {
                   :size="11"
                   :class="{ spin: testingTargets[item.id] }"
                 />
+              </button>
+              <button
+                v-if="item.custom"
+                class="btn-test-icon del"
+                @click="deleteCustomTarget(item.id)"
+                title="删除自定义目标"
+              >
+                <X :size="11" />
               </button>
             </div>
           </div>
@@ -1495,5 +1636,90 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 240px;
+}
+.conn-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-add-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #334155);
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+}
+.btn-add-target:hover {
+  color: #38bdf8;
+  border-color: #38bdf8;
+}
+.egress-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border-color, #1e293b);
+  font-size: 11.5px;
+  flex-wrap: wrap;
+}
+.egress-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.egress-label {
+  color: var(--text-muted, #94a3b8);
+}
+.egress-val {
+  color: var(--text-main, #e2e8f0);
+  font-weight: 500;
+}
+.egress-val.muted {
+  color: var(--text-muted, #64748b);
+}
+.egress-val.err {
+  color: #f87171;
+}
+.add-target-bar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.add-target-input {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #334155);
+  background: var(--bg-main, #090d16);
+  color: var(--text-main, #f8fafc);
+  font-size: 12px;
+}
+.add-target-input.name {
+  width: 32%;
+}
+.add-target-input.url {
+  flex: 1;
+}
+.btn-add-submit {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: none;
+  background: #0ea5e9;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-test-icon.del:hover {
+  color: #f87171;
+  border-color: #f87171;
 }
 </style>

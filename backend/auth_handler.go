@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,12 +39,99 @@ type loginAttemptRecord struct {
 }
 
 var (
-	authMu       sync.RWMutex
-	authSessions = make(map[string]authSession)
+	authMu         sync.RWMutex
+	revokedTokens  = make(map[string]time.Time)
+	sessionSecrets = make(map[string][]byte)
 
 	loginRateMu   sync.Mutex
 	loginAttempts = make(map[string]*loginAttemptRecord)
 )
+
+func loadOrCreateSessionSecret(cfgDir string) []byte {
+	authMu.RLock()
+	if s, ok := sessionSecrets[cfgDir]; ok && len(s) >= 32 {
+		authMu.RUnlock()
+		return s
+	}
+	authMu.RUnlock()
+
+	authMu.Lock()
+	defer authMu.Unlock()
+	if s, ok := sessionSecrets[cfgDir]; ok && len(s) >= 32 {
+		return s
+	}
+
+	secretPath := filepath.Join(cfgDir, "data", ".session_secret")
+	if raw, err := os.ReadFile(secretPath); err == nil {
+		trimmed := strings.TrimSpace(string(raw))
+		if b, decErr := hex.DecodeString(trimmed); decErr == nil && len(b) >= 32 {
+			sessionSecrets[cfgDir] = b
+			return b
+		}
+	}
+
+	newKey := make([]byte, 32)
+	_, _ = rand.Read(newKey)
+	_ = atomicWriteFile(secretPath, []byte(hex.EncodeToString(newKey)), 0600)
+	sessionSecrets[cfgDir] = newKey
+	return newKey
+}
+
+func signSessionToken(cfgDir, username string, tokenVersion int, expiresAt time.Time) string {
+	secret := loadOrCreateSessionSecret(cfgDir)
+	nonce := generateRandomHex(8)
+	payload := fmt.Sprintf("%s|%d|%d|%s", username, tokenVersion, expiresAt.Unix(), nonce)
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(encoded))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	return encoded + "." + sig
+}
+
+func verifySessionToken(cfgDir, token string, u WebUIUserConfig) (authSession, bool) {
+	encoded, sigHex, ok := strings.Cut(strings.TrimSpace(token), ".")
+	if !ok || encoded == "" || sigHex == "" {
+		return authSession{}, false
+	}
+
+	authMu.RLock()
+	if exp, revoked := revokedTokens[token]; revoked && time.Now().Before(exp) {
+		authMu.RUnlock()
+		return authSession{}, false
+	}
+	authMu.RUnlock()
+
+	secret := loadOrCreateSessionSecret(cfgDir)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(encoded))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(sigHex), []byte(expectedSig)) != 1 {
+		return authSession{}, false
+	}
+
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return authSession{}, false
+	}
+	parts := strings.Split(string(raw), "|")
+	if len(parts) < 3 {
+		return authSession{}, false
+	}
+	username := parts[0]
+	ver, err1 := strconv.Atoi(parts[1])
+	expUnix, err2 := strconv.ParseInt(parts[2], 10, 64)
+	if err1 != nil || err2 != nil {
+		return authSession{}, false
+	}
+	expiresAt := time.Unix(expUnix, 0)
+	if time.Now().After(expiresAt) {
+		return authSession{}, false
+	}
+	if username != u.Username || ver != u.TokenVersion {
+		return authSession{}, false
+	}
+	return authSession{Username: username, ExpiresAt: expiresAt}, true
+}
 
 func clientIPKey(remoteAddr string) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
@@ -151,41 +241,16 @@ func verifyPassword(u WebUIUserConfig, candidate string) bool {
 	return false
 }
 
-func createSession(username string) string {
-	token := generateRandomHex(32)
-	authMu.Lock()
-	authSessions[token] = authSession{
-		Username:  username,
-		ExpiresAt: time.Now().Add(sessionTTL),
-	}
-	// Opportunistic cleanup of expired sessions
-	now := time.Now()
-	for k, s := range authSessions {
-		if now.After(s.ExpiresAt) {
-			delete(authSessions, k)
-		}
-	}
-	authMu.Unlock()
-	return token
+func createSession(cfgDir string, u WebUIUserConfig) string {
+	return signSessionToken(cfgDir, u.Username, u.TokenVersion, time.Now().Add(sessionTTL))
 }
 
-func getSessionFromRequest(r *http.Request) (authSession, bool) {
+func getSessionFromRequest(r *http.Request, cfgDir string, u WebUIUserConfig) (authSession, bool) {
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil || strings.TrimSpace(c.Value) == "" {
 		return authSession{}, false
 	}
-	authMu.RLock()
-	sess, ok := authSessions[c.Value]
-	authMu.RUnlock()
-	if !ok || time.Now().After(sess.ExpiresAt) {
-		if ok {
-			authMu.Lock()
-			delete(authSessions, c.Value)
-			authMu.Unlock()
-		}
-		return authSession{}, false
-	}
-	return sess, true
+	return verifySessionToken(cfgDir, c.Value, u)
 }
 
 func deleteSessionFromRequest(r *http.Request) {
@@ -193,8 +258,16 @@ func deleteSessionFromRequest(r *http.Request) {
 	if err != nil || c.Value == "" {
 		return
 	}
+	now := time.Now()
 	authMu.Lock()
-	delete(authSessions, c.Value)
+	revokedTokens[c.Value] = now.Add(sessionTTL)
+	if len(revokedTokens) > 64 {
+		for k, exp := range revokedTokens {
+			if now.After(exp) {
+				delete(revokedTokens, k)
+			}
+		}
+	}
 	authMu.Unlock()
 }
 
@@ -238,7 +311,7 @@ func authMiddleware(o Options, next http.Handler) http.Handler {
 			return
 		}
 
-		if _, ok := getSessionFromRequest(r); !ok {
+		if _, ok := getSessionFromRequest(r, cfgDir, u); !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":     "请先登录 daeX 控制台",
 				"needLogin": true,
@@ -254,7 +327,7 @@ func handleAuthMe(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		u := loadWebUIUser(cfgDir)
-		sess, ok := getSessionFromRequest(r)
+		sess, ok := getSessionFromRequest(r, cfgDir, u)
 		if !ok {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"authenticated": false,
@@ -299,7 +372,7 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 		}
 
 		clearLoginFailures(ip)
-		token := createSession(u.Username)
+		token := createSession(cfgDir, u)
 		http.SetCookie(w, &http.Cookie{
 			Name:     sessionCookieName,
 			Value:    token,

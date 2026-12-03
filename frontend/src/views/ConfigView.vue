@@ -3,6 +3,8 @@ import { ref, onMounted, shallowRef, computed, watch, nextTick, onBeforeUnmount 
 import { t } from '../composables/useSettings'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import ConfigBackupModal from '../components/ConfigBackupModal.vue'
+import ConfigSubNodesModal from '../components/ConfigSubNodesModal.vue'
+import ConfigProfileModals from '../components/ConfigProfileModals.vue'
 import {
   Save,
   CheckCircle2,
@@ -4048,178 +4050,38 @@ onMounted(async () => {
       @delete="deleteBackup"
     />
 
-    <!-- New Profile Modal (Name + Note Inputs) -->
-    <div v-if="showNewProfileModal" class="modal-backdrop" @click.self="showNewProfileModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3><Files class="icon" :size="18" /> {{ t('config.new_modal_title') }}</h3>
-          <button class="close-btn" @click="showNewProfileModal = false">&times;</button>
-        </div>
-        <div class="modal-body form-modal">
-          <div class="field">
-            <label>{{ t('config.new_modal_name') }}</label>
-            <input
-              v-model="newProfileName"
-              :placeholder="t('config.new_modal_name_ph')"
-              class="form-control"
-            />
-            <span class="field-hint">{{ t('config.new_profile_hint') }}</span>
-          </div>
-          <div class="field mt-3">
-            <label>{{ t('config.new_modal_note') }}</label>
-            <input
-              v-model="newProfileNote"
-              :placeholder="t('config.new_modal_note_ph')"
-              class="form-control"
-              @keydown.enter="createNewProfile"
-            />
-          </div>
-          <div class="modal-actions mt-4">
-            <button class="btn btn-secondary" @click="showNewProfileModal = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" @click="createNewProfile">{{ t('config.new_modal_save') }}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Copy Profile Modal -->
-    <div v-if="showCopyProfileModal" class="modal-backdrop" @click.self="showCopyProfileModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3><Copy class="icon" :size="18" /> {{ t('config.copy_profile_title') }}</h3>
-          <button class="close-btn" @click="showCopyProfileModal = false">&times;</button>
-        </div>
-        <div class="modal-body form-modal">
-          <div class="field">
-            <label>{{ t('config.copy_profile_label') }}</label>
-            <input
-              v-model="copyProfileName"
-              :placeholder="t('config.copy_profile_ph')"
-              @keydown.enter="copyCurrentProfile"
-            />
-            <span class="field-hint">{{ t('config.copy_profile_hint', { name: currentSelectedConfig }) }}</span>
-          </div>
-          <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showCopyProfileModal = false">{{ t('common.cancel') }}</button>
-            <button class="btn btn-primary" @click="copyCurrentProfile">{{ t('config.btn_copy_profile') }}</button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- New Profile / Copy Profile / Syntax Error Modals -->
+    <ConfigProfileModals
+      :show-new="showNewProfileModal"
+      v-model:new-name="newProfileName"
+      v-model:new-note="newProfileNote"
+      :show-copy="showCopyProfileModal"
+      v-model:copy-name="copyProfileName"
+      :source-config-name="currentSelectedConfig"
+      :show-syntax-error="showSyntaxErrorModal"
+      :error-profile-name="currentErrorProfile?.name || ''"
+      :error-profile-msg="currentErrorProfile?.errorMsg || ''"
+      @close-new="showNewProfileModal = false"
+      @create-new="createNewProfile"
+      @close-copy="showCopyProfileModal = false"
+      @confirm-copy="copyCurrentProfile"
+      @close-error="showSyntaxErrorModal = false"
+      @fix-edit="(name) => { showSyntaxErrorModal = false; openEditProfile(name) }"
+      @fix-code="(name) => { showSyntaxErrorModal = false; openEditProfile(name, undefined, true) }"
+    />
 
     <!-- Subscription Nodes Modal -->
-    <div v-if="showSubNodesModal" class="modal-backdrop" @click.self="showSubNodesModal = false">
-      <div class="modal-card modal-large">
-        <div class="modal-header">
-          <h3><ListFilter class="icon" :size="18" /> {{ t('config.sub_nodes_modal_title', { tag: currentSubTag }) }}</h3>
-          <button class="close-btn" @click="showSubNodesModal = false">&times;</button>
-        </div>
-        <div class="modal-body sub-nodes-modal">
-          <div v-if="fetchingSubNodes" class="sub-loading-box">
-            <RefreshCw class="icon spin" :size="24" />
-            <span>{{ t('config.sub_nodes_loading') }}</span>
-          </div>
-          <div v-else-if="subFetchedNodes.length === 0" class="empty-state">
-            {{ t('config.sub_nodes_empty') }}
-          </div>
-          <div v-else class="sub-nodes-container">
-            <div class="sub-nodes-toolbar">
-              <div class="sub-summary">
-                {{ t('config.sub_nodes_stats', { total: subFetchedNodes.length, selected: selectedSubNodesCount }) }}
-              </div>
-              <button class="btn-text" @click="toggleSelectAllSubNodes">
-                <CheckSquare :size="14" /> {{ selectAllSubNodes ? t('common.deselect_all') : t('common.select_all') }}
-              </button>
-            </div>
-
-            <div class="sub-nodes-table-wrap">
-              <table class="sub-nodes-table">
-                <thead>
-                  <tr>
-                    <th style="width: 38px"></th>
-                    <th style="width: 80px">{{ t('common.protocol') }}</th>
-                    <th>{{ t('common.node_name') }}</th>
-                    <th>{{ t('common.server_address') }}</th>
-                    <th style="width: 90px">{{ t('common.region') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="(node, idx) in subFetchedNodes"
-                    :key="idx"
-                    :class="{ 'row-selected': node.selected }"
-                    @click="node.selected = !node.selected"
-                  >
-                    <td class="checkbox-col" @click.stop>
-                      <input type="checkbox" v-model="node.selected" />
-                    </td>
-                    <td>
-                      <span class="proto-badge-sm">{{ node.protocol || 'NODE' }}</span>
-                    </td>
-                    <td class="name-cell bold">
-                      <span class="truncate" :title="node.name">{{ node.name }}</span>
-                    </td>
-                    <td class="mono address-cell">
-                      {{ node.address }}:{{ node.port }}
-                    </td>
-                    <td>
-                      <span class="country-tag">{{ node.flag }} {{ node.country }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div class="modal-actions" style="margin-top: 14px">
-              <button class="btn btn-secondary" @click="showSubNodesModal = false">{{ t('common.cancel') }}</button>
-              <button
-                class="btn btn-primary"
-                :disabled="selectedSubNodesCount === 0"
-                @click="importSelectedSubNodes"
-              >
-                <Plus :size="14" />
-                <span>{{ t('config.btn_import_selected_nodes', { count: selectedSubNodesCount }) }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-
-
-    <!-- Syntax Error Details Modal -->
-    <div v-if="showSyntaxErrorModal && currentErrorProfile" class="modal-backdrop" @click.self="showSyntaxErrorModal = false">
-      <div class="modal-card modal-md">
-        <div class="modal-header">
-          <div class="modal-title-wrap">
-            <AlertTriangle class="text-danger" :size="18" />
-            <h3>{{ t('config.modal_syntax_error_title') }} - {{ currentErrorProfile.name }}</h3>
-          </div>
-          <button class="close-btn" @click="showSyntaxErrorModal = false">&times;</button>
-        </div>
-        <div class="modal-body">
-          <div class="alert-box-danger mb-3">
-            <strong>{{ t('config.status_invalid') }}</strong>: 该配置文件未能通过 dae 核心引擎有效性校验，无法作为生效配置运行。请先修复语法错误。
-          </div>
-          <label class="form-label font-semibold mb-1">dae validate 语法错误信息:</label>
-          <div class="syntax-error-console mono">
-            <pre>{{ currentErrorProfile.errorMsg || '未能获取详细错误信息' }}</pre>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" @click="showSyntaxErrorModal = false">{{ t('common.close') }}</button>
-          <button class="btn btn-secondary" @click="showSyntaxErrorModal = false; openEditProfile(currentErrorProfile.name)">
-            <Edit2 :size="14" />
-            <span>{{ t('config.action_edit') }}修复</span>
-          </button>
-          <button class="btn btn-primary" @click="showSyntaxErrorModal = false; openEditProfile(currentErrorProfile.name, undefined, true)">
-            <Code :size="14" />
-            <span>源码定位修复</span>
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfigSubNodesModal
+      :visible="showSubNodesModal"
+      :tag="currentSubTag"
+      :loading="fetchingSubNodes"
+      :nodes="subFetchedNodes"
+      :selected-count="selectedSubNodesCount"
+      :select-all="selectAllSubNodes"
+      @close="showSubNodesModal = false"
+      @toggle-select-all="toggleSelectAllSubNodes"
+      @import-selected="importSelectedSubNodes"
+    />
 
     <!-- Config Diff Preview Modal -->
     <ConfigDiffModal

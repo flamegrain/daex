@@ -27,7 +27,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.2.1"
+var version = "v1.3.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -381,6 +381,9 @@ func main() {
 	// 2.3.2 Quick Connectivity diagnostics
 	mux.HandleFunc("GET /api/diagnostics/connectivity", handleGetConnectivity(o.DaeConfig))
 	mux.HandleFunc("POST /api/diagnostics/connectivity", handleTestConnectivity(o.DaeConfig))
+	mux.HandleFunc("POST /api/diagnostics/connectivity/targets", handleAddConnectivityTarget(o.DaeConfig))
+	mux.HandleFunc("DELETE /api/diagnostics/connectivity/targets/{id}", handleDeleteConnectivityTarget(o.DaeConfig))
+	mux.HandleFunc("GET /api/diagnostics/egress", handleCheckEgressIP())
 
 	// 2.3.3 System network interfaces for wizard and config
 	mux.HandleFunc("GET /api/system/interfaces", func(w http.ResponseWriter, r *http.Request) {
@@ -1153,11 +1156,24 @@ func main() {
 			current.PasswordHash = hashPassword(req.NewPassword)
 			current.Password = ""
 		}
+		current.TokenVersion++
 
 		if err := saveWebUIUser(cfgDir, current); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存用户信息失败: " + err.Error()})
 			return
 		}
+
+		// Issue fresh cookie for current session so other devices' old sessions are immediately revoked
+		newToken := createSession(cfgDir, current)
+		http.SetCookie(w, &http.Cookie{
+			Name:     sessionCookieName,
+			Value:    newToken,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   isSecureRequest(r),
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   int(sessionTTL.Seconds()),
+		})
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
@@ -1167,6 +1183,8 @@ func main() {
 	})
 
 	// 7.1 Auto backup settings & schedule
+	mux.HandleFunc("GET /api/settings/automation", handleGetAutomationConfig(o))
+	mux.HandleFunc("POST /api/settings/automation", handleSaveAutomationConfig(o))
 	mux.HandleFunc("GET /api/settings/backup", func(w http.ResponseWriter, r *http.Request) {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		cfg := loadAutoBackupConfig(cfgDir)
@@ -1204,7 +1222,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              o.Listen,
-		Handler:           logRequests(bodyLimitMiddleware(4<<20, authMiddleware(o, mux))),
+		Handler:           logRequests(securityHeadersMiddleware(gzipMiddleware(bodyLimitMiddleware(4<<20, authMiddleware(o, mux))))),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
@@ -1297,7 +1315,13 @@ func spaHandler() http.Handler {
 		if p != "" {
 			if _, err := fs.Stat(dist, p); err != nil {
 				r.URL.Path = "/"
+				p = ""
 			}
+		}
+		if strings.HasPrefix(p, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if p == "" || p == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		fileServer.ServeHTTP(w, r)
 	})
@@ -1399,6 +1423,7 @@ type WebUIUserConfig struct {
 	Password     string    `json:"password,omitempty"`
 	PasswordHash string    `json:"passwordHash,omitempty"`
 	LanOnly      bool      `json:"lanOnly"`
+	TokenVersion int       `json:"tokenVersion,omitempty"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 

@@ -131,7 +131,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.2.1 .
+docker build -t daex:v1.3.0 .
 
 docker run -d \
   --name daex \
@@ -144,7 +144,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.2.1
+  daex:v1.3.0
 ```
 
 > **Volume Notes**:
