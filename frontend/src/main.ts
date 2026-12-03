@@ -1,4 +1,21 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 
+// Global fetch interceptor: redirect cleanly to Login gate when session expires (HTTP 401)
+if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+  const origFetch = window.fetch.bind(window)
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const res = await origFetch(input, init)
+    const urlStr = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url)
+    if (
+      res.status === 401 &&
+      urlStr.includes('/api/') &&
+      !urlStr.includes('/api/auth/')
+    ) {
+      window.dispatchEvent(new Event('daex-session-expired'))
+    }
+    return res
+  }
+}
+
 createApp(App).mount('#app')

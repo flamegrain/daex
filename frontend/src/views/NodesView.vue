@@ -37,6 +37,8 @@ interface NodeItem {
   flag: string
   active: boolean
   latency: number
+  isChain?: boolean
+  hopsCount?: number
   url?: string
 }
 
@@ -541,7 +543,16 @@ onMounted(() => {
                 </td>
 
                 <td class="name-cell">
-                  <div class="node-title truncate" :title="node.name">{{ node.name }}</div>
+                  <div class="node-title truncate" :title="node.name">
+                    {{ node.name }}
+                    <span
+                      v-if="node.isChain"
+                      class="chain-badge"
+                      :title="`链式代理节点（共 ${node.hopsCount || 2} 跳）：表格延迟仅代表首跳 TCP 握手耗时，端到端连通请看首页分流检测`"
+                    >
+                      链式 {{ node.hopsCount || 2 }} 跳
+                    </span>
+                  </div>
                   <div class="node-key truncate mono" :title="node.key">{{ node.key }}</div>
                 </td>
 
@@ -1953,5 +1964,17 @@ onMounted(() => {
   justify-content: space-between;
   color: var(--text-muted, #94a3b8);
   font-size: 11.5px;
+}
+.chain-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #c084fc;
+  vertical-align: middle;
 }
 </style>

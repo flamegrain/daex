@@ -4,23 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 )
 
 type ConnectivityTarget struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Category    string `json:"category"`
-	Url         string `json:"url"`
-	ExpectedOut string `json:"expectedOut"`
-	Status      string `json:"status"`  // "ok", "error"
-	Latency     int    `json:"latency"` // ms (-1 if unreachable)
-	HttpCode    int    `json:"httpCode"`
-	Message     string `json:"message"`
-	LastTested  string `json:"lastTested"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Category     string `json:"category"`
+	Url          string `json:"url"`
+	ExpectedOut  string `json:"expectedOut"`
+	MatchedGroup string `json:"matchedGroup,omitempty"`
+	Diagnosis    string `json:"diagnosis,omitempty"`
+	Status       string `json:"status"`  // "ok", "error"
+	Latency      int    `json:"latency"` // ms (-1 if unreachable)
+	HttpCode     int    `json:"httpCode"`
+	Message      string `json:"message"`
+	LastTested   string `json:"lastTested"`
 }
 
 var targetDefinitions = []ConnectivityTarget{
@@ -87,11 +91,38 @@ var (
 	lastConnectivityCheck time.Time
 )
 
-func testSingleTarget(def ConnectivityTarget) ConnectivityTarget {
+func classifyProbeError(errMsg string) string {
+	lower := strings.ToLower(errMsg)
+	switch {
+	case strings.Contains(lower, "eof") || strings.Contains(lower, "tls") || strings.Contains(lower, "handshake"):
+		return "TLS 握手被远端中断（常见于链式代理第二跳或出口节点异常）"
+	case strings.Contains(lower, "deadline exceeded") || strings.Contains(lower, "timeout"):
+		return "请求超时 (>5s)，请检查对应策略组出口节点是否可用"
+	case strings.Contains(lower, "no such host") || strings.Contains(lower, "lookup"):
+		return "DNS 解析失败，请检查 dns 配置或上游 DNS 可达性"
+	case strings.Contains(lower, "connection refused"):
+		return "目标或代理端口拒绝连接"
+	case strings.Contains(lower, "connection reset"):
+		return "连接被远端重置 (RST)"
+	default:
+		return "网络不可达，请检查对应策略组节点状态"
+	}
+}
+
+func testSingleTarget(def ConnectivityTarget, activeConfigFile string) ConnectivityTarget {
 	res := def
 	start := time.Now()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2000*time.Millisecond)
+	// Resolve which routing group/outbound this target domain matches in current config.dae
+	if activeConfigFile != "" {
+		if u, uErr := url.Parse(def.Url); uErr == nil && u.Hostname() != "" {
+			if tr, tErr := traceRouting(RouteTraceRequest{Domain: u.Hostname(), Port: "443", Protocol: "tcp"}, activeConfigFile); tErr == nil && tr.Target != "" {
+				res.MatchedGroup = tr.Target
+			}
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5000*time.Millisecond)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, "GET", def.Url, nil)
@@ -101,8 +132,14 @@ func testSingleTarget(def ConnectivityTarget) ConnectivityTarget {
 
 	if err == nil {
 		req.Header.Set("User-Agent", "Mozilla/5.0 daex/connectivity-check")
+		tr := &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: 3500 * time.Millisecond}).DialContext,
+			TLSHandshakeTimeout: 3500 * time.Millisecond,
+			DisableKeepAlives:   true,
+		}
 		client := &http.Client{
-			Timeout: 2000 * time.Millisecond,
+			Timeout:   5000 * time.Millisecond,
+			Transport: tr,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 3 {
 					return http.ErrUseLastResponse
@@ -135,26 +172,28 @@ func testSingleTarget(def ConnectivityTarget) ConnectivityTarget {
 		res.Latency = elapsed
 		res.HttpCode = statusCode
 		res.Status = "ok"
+		res.Diagnosis = ""
 		res.Message = fmt.Sprintf("HTTP %d 连通正常 (%d ms)", statusCode, elapsed)
 	} else {
 		res.Latency = -1
 		res.HttpCode = statusCode
 		res.Status = "error"
-		res.Message = "无法连接: " + errMsg
+		res.Diagnosis = classifyProbeError(errMsg)
+		res.Message = res.Diagnosis + " (" + errMsg + ")"
 	}
 
 	res.LastTested = time.Now().Format("15:04:05")
 	return res
 }
 
-func runAllConnectivityProbes() []ConnectivityTarget {
+func runAllConnectivityProbes(activeConfigFile string) []ConnectivityTarget {
 	results := make([]ConnectivityTarget, len(targetDefinitions))
 	var wg sync.WaitGroup
 	for i, def := range targetDefinitions {
 		wg.Add(1)
 		go func(idx int, d ConnectivityTarget) {
 			defer wg.Done()
-			results[idx] = testSingleTarget(d)
+			results[idx] = testSingleTarget(d, activeConfigFile)
 		}(i, def)
 	}
 	wg.Wait()
@@ -169,14 +208,14 @@ func runAllConnectivityProbes() []ConnectivityTarget {
 	return results
 }
 
-func handleGetConnectivity() http.HandlerFunc {
+func handleGetConnectivity(activeConfigFile string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		connectivityMu.RLock()
 		needProbe := len(lastTestedResults) == 0 || time.Since(lastConnectivityCheck) > 20*time.Second
 		connectivityMu.RUnlock()
 
 		if needProbe {
-			list := runAllConnectivityProbes()
+			list := runAllConnectivityProbes(activeConfigFile)
 			writeJSON(w, http.StatusOK, map[string]any{"targets": list})
 			return
 		}
@@ -196,7 +235,7 @@ func handleGetConnectivity() http.HandlerFunc {
 	}
 }
 
-func handleTestConnectivity() http.HandlerFunc {
+func handleTestConnectivity(activeConfigFile string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Target string `json:"target"` // "all" or specific target id
@@ -205,7 +244,7 @@ func handleTestConnectivity() http.HandlerFunc {
 
 		targetID := strings.TrimSpace(req.Target)
 		if targetID == "" || targetID == "all" {
-			tested := runAllConnectivityProbes()
+			tested := runAllConnectivityProbes(activeConfigFile)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":      true,
 				"results": tested,
@@ -216,7 +255,7 @@ func handleTestConnectivity() http.HandlerFunc {
 		var tested []ConnectivityTarget
 		for _, def := range targetDefinitions {
 			if targetID == def.ID {
-				testedItem := testSingleTarget(def)
+				testedItem := testSingleTarget(def, activeConfigFile)
 				connectivityMu.Lock()
 				lastTestedResults[def.ID] = testedItem
 				connectivityMu.Unlock()

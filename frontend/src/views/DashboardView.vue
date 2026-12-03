@@ -51,6 +51,8 @@ interface ConnectivityItem {
   category: string
   url: string
   expectedOut: string
+  matchedGroup?: string
+  diagnosis?: string
   status: 'ok' | 'error' | 'pending'
   latency: number
   httpCode: number
@@ -590,22 +592,28 @@ onUnmounted(() => {
                 <span
                   class="route-pill"
                   :class="{
-                    direct: item.expectedOut.includes('直连') || item.expectedOut.toLowerCase().includes('direct'),
-                    proxy: item.expectedOut.includes('代理') || item.expectedOut.toLowerCase().includes('proxy'),
-                    ai: item.expectedOut.includes('解锁') || item.expectedOut.toLowerCase().includes('unlock')
+                    direct: (item.matchedGroup || item.expectedOut).includes('直连') || (item.matchedGroup || item.expectedOut).toLowerCase().includes('direct'),
+                    proxy: !((item.matchedGroup || item.expectedOut).includes('直连') || (item.matchedGroup || item.expectedOut).toLowerCase().includes('direct')) && !item.expectedOut.includes('解锁'),
+                    ai: item.expectedOut.includes('解锁') || (item.matchedGroup || '').toLowerCase().includes('ai')
                   }"
+                  :title="item.matchedGroup ? `当前配置命中策略组: ${item.matchedGroup}` : item.expectedOut"
                 >
                   {{
-                    (item.expectedOut.includes('直连') || item.expectedOut.toLowerCase().includes('direct'))
-                      ? t('dashboard.conn_direct')
-                      : (item.expectedOut.includes('代理') || item.expectedOut.toLowerCase().includes('proxy'))
-                      ? t('dashboard.conn_proxy')
-                      : t('dashboard.conn_unlock')
+                    item.matchedGroup
+                      ? item.matchedGroup
+                      : ((item.expectedOut.includes('直连') || item.expectedOut.toLowerCase().includes('direct'))
+                        ? t('dashboard.conn_direct')
+                        : (item.expectedOut.includes('代理') || item.expectedOut.toLowerCase().includes('proxy'))
+                        ? t('dashboard.conn_proxy')
+                        : t('dashboard.conn_unlock'))
                   }}
                 </span>
               </div>
               <div class="target-sub-row">
                 <span class="target-url mono">{{ item.url.replace('https://', '').split('/')[0] }}</span>
+                <span v-if="item.status === 'error' && item.diagnosis" class="target-diag-hint" :title="item.message">
+                  {{ item.diagnosis }}
+                </span>
               </div>
             </div>
 
@@ -1596,5 +1604,16 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+.target-diag-hint {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #f87171;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
 }
 </style>

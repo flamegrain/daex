@@ -17,9 +17,11 @@ import (
 )
 
 const (
-	sessionCookieName = "daex_session"
-	sessionTTL        = 24 * time.Hour
-	hashIterations    = 10000
+	sessionCookieName  = "daex_session"
+	sessionTTL         = 24 * time.Hour
+	hashIterations     = 10000
+	loginMaxFailures   = 10
+	loginFailureWindow = 5 * time.Minute
 )
 
 type authSession struct {
@@ -27,10 +29,69 @@ type authSession struct {
 	ExpiresAt time.Time
 }
 
+type loginAttemptRecord struct {
+	Failures    int
+	WindowStart time.Time
+	BlockedUntil time.Time
+}
+
 var (
 	authMu       sync.RWMutex
 	authSessions = make(map[string]authSession)
+
+	loginRateMu   sync.Mutex
+	loginAttempts = make(map[string]*loginAttemptRecord)
 )
+
+func clientIPKey(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return remoteAddr
+	}
+	return host
+}
+
+func checkLoginRateLimit(ip string) (blocked bool, retryAfterSec int) {
+	loginRateMu.Lock()
+	defer loginRateMu.Unlock()
+	rec, ok := loginAttempts[ip]
+	if !ok {
+		return false, 0
+	}
+	now := time.Now()
+	if !rec.BlockedUntil.IsZero() && now.Before(rec.BlockedUntil) {
+		sec := int(time.Until(rec.BlockedUntil).Seconds())
+		if sec < 1 {
+			sec = 1
+		}
+		return true, sec
+	}
+	if now.Sub(rec.WindowStart) > loginFailureWindow {
+		delete(loginAttempts, ip)
+	}
+	return false, 0
+}
+
+func recordLoginFailure(ip string) {
+	loginRateMu.Lock()
+	defer loginRateMu.Unlock()
+	now := time.Now()
+	rec, ok := loginAttempts[ip]
+	if !ok || now.Sub(rec.WindowStart) > loginFailureWindow {
+		loginAttempts[ip] = &loginAttemptRecord{Failures: 1, WindowStart: now}
+		return
+	}
+	rec.Failures++
+	if rec.Failures >= loginMaxFailures {
+		rec.BlockedUntil = now.Add(loginFailureWindow)
+	}
+}
+
+func clearLoginFailures(ip string) {
+	loginRateMu.Lock()
+	delete(loginAttempts, ip)
+	loginRateMu.Unlock()
+}
 
 func generateRandomHex(numBytes int) string {
 	b := make([]byte, numBytes)
@@ -190,6 +251,14 @@ func handleAuthMe(o Options) http.HandlerFunc {
 
 func handleAuthLogin(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIPKey(r.RemoteAddr)
+		if blocked, retrySec := checkLoginRateLimit(ip); blocked {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": fmt.Sprintf("登录失败次数过多，请 %d 秒后再试", retrySec),
+			})
+			return
+		}
+
 		var req struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
@@ -202,10 +271,12 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 		u := loadWebUIUser(cfgDir)
 
 		if strings.TrimSpace(req.Username) != u.Username || !verifyPassword(u, req.Password) {
+			recordLoginFailure(ip)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "用户名或密码错误"})
 			return
 		}
 
+		clearLoginFailures(ip)
 		token := createSession(u.Username)
 		http.SetCookie(w, &http.Cookie{
 			Name:     sessionCookieName,

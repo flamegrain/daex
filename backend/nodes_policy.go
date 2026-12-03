@@ -417,6 +417,9 @@ func traceRouting(req RouteTraceRequest, activeConfigFile string) (RouteTraceRes
 	// Iterate routing rules in sequential order
 	ruleIndex := 0
 	for _, rule := range model.RoutingRules {
+		if rule.Disabled {
+			continue
+		}
 		ruleIndex++
 		cond := strings.TrimSpace(rule.Condition)
 		tgt := strings.TrimSpace(rule.Target)
@@ -503,12 +506,37 @@ func traceRouting(req RouteTraceRequest, activeConfigFile string) (RouteTraceRes
 }
 
 func evalCondition(cond, domain, ipStr, port, proto, process string) (bool, string) {
+	cond = strings.TrimSpace(cond)
+	if cond == "" {
+		return false, "空条件"
+	}
+
+	// Compound AND conditions: all sub-clauses must match
+	if strings.Contains(cond, "&&") {
+		clauses := strings.Split(cond, "&&")
+		var reasons []string
+		for _, clause := range clauses {
+			hit, reason := evalCondition(clause, domain, ipStr, port, proto, process)
+			if !hit {
+				return false, strings.TrimSpace(clause) + " 未满足 (" + reason + ")"
+			}
+			reasons = append(reasons, reason)
+		}
+		return true, strings.Join(reasons, " && ")
+	}
+
+	// Negation prefix: !clause
+	if strings.HasPrefix(cond, "!") {
+		hit, reason := evalCondition(strings.TrimSpace(cond[1:]), domain, ipStr, port, proto, process)
+		return !hit, "取反(" + reason + ")"
+	}
+
 	// 1. Process name
 	if strings.HasPrefix(cond, "pname(") && strings.HasSuffix(cond, ")") {
 		inner := strings.TrimSuffix(strings.TrimPrefix(cond, "pname("), ")")
 		parts := strings.Split(inner, ",")
 		for _, p := range parts {
-			p = strings.ToLower(strings.TrimSpace(p))
+			p = strings.ToLower(strings.Trim(strings.TrimSpace(p), "'\""))
 			if process != "" && (process == p || strings.Contains(process, p)) {
 				return true, "进程名称匹配 " + p
 			}
@@ -554,23 +582,42 @@ func evalCondition(cond, domain, ipStr, port, proto, process string) (bool, stri
 
 	// 6. dport
 	if strings.Contains(cond, "dport(") {
-		ports := extractParam(cond, "dport(")
-		if strings.Contains(ports, port) {
-			return true, "目标端口 " + port + " 命中"
+		inner := extractParenInner(cond, "dport(")
+		for _, p := range strings.Split(inner, ",") {
+			p = strings.Trim(strings.TrimSpace(p), "'\"")
+			if p != "" && p == port {
+				return true, "目标端口 " + port + " 命中"
+			}
 		}
 		return false, "目标端口未命中"
 	}
 
 	// 7. l4proto
 	if strings.Contains(cond, "l4proto(") {
-		pr := extractParam(cond, "l4proto(")
-		if strings.Contains(pr, proto) {
-			return true, "传输层协议 " + proto + " 命中"
+		inner := extractParenInner(cond, "l4proto(")
+		for _, pr := range strings.Split(inner, ",") {
+			pr = strings.ToLower(strings.Trim(strings.TrimSpace(pr), "'\""))
+			if pr != "" && pr == proto {
+				return true, "传输层协议 " + proto + " 命中"
+			}
 		}
 		return false, "协议未命中"
 	}
 
 	return false, "条件未满足"
+}
+
+func extractParenInner(s, prefix string) string {
+	idx := strings.Index(s, prefix)
+	if idx == -1 {
+		return ""
+	}
+	sub := s[idx+len(prefix):]
+	end := strings.Index(sub, ")")
+	if end != -1 {
+		return sub[:end]
+	}
+	return sub
 }
 
 func isPrivateIP(ipStr string) bool {
@@ -628,7 +675,11 @@ func matchGeosite(site, domain string) bool {
 	case "category-ai-chat-!cn":
 		return strings.Contains(d, "claude") || strings.Contains(d, "anthropic") || strings.Contains(d, "cohere")
 	case "cn":
-		return strings.HasSuffix(d, ".cn") || strings.Contains(d, "baidu") || strings.Contains(d, "qq.com") || strings.Contains(d, "alibaba") || strings.Contains(d, "taobao")
+		return strings.HasSuffix(d, ".cn") || strings.Contains(d, "baidu") || strings.Contains(d, "qq.com") ||
+			strings.Contains(d, "alibaba") || strings.Contains(d, "aliyun") || strings.Contains(d, "taobao") ||
+			strings.Contains(d, "bilibili") || strings.Contains(d, "jd.com") || strings.Contains(d, "163.com") ||
+			strings.Contains(d, "zhihu.com") || strings.Contains(d, "weixin") || strings.Contains(d, "wechat") ||
+			strings.Contains(d, "mi.com") || strings.Contains(d, "douyin") || strings.Contains(d, "feishu")
 	case "category-ads-all":
 		return strings.Contains(d, "ad.") || strings.Contains(d, "ads.") || strings.Contains(d, "doubleclick") || strings.Contains(d, "telemetry")
 	default:

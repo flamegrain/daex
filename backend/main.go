@@ -92,17 +92,19 @@ type ConfigProfile struct {
 }
 
 type NodeItem struct {
-	Key      string `json:"key"`
-	Protocol string `json:"protocol"`
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	Port     string `json:"port"`
-	Country  string `json:"country"`
-	Flag     string `json:"flag"`
-	Active   bool   `json:"active"`
-	Latency  int    `json:"latency"` // ms (-1 if unreachable)
-	Status   string `json:"status"`  // "ok", "slow", "timeout"
-	URL      string `json:"url,omitempty"`
+	Key       string `json:"key"`
+	Protocol  string `json:"protocol"`
+	Name      string `json:"name"`
+	Address   string `json:"address"`
+	Port      string `json:"port"`
+	Country   string `json:"country"`
+	Flag      string `json:"flag"`
+	Active    bool   `json:"active"`
+	Latency   int    `json:"latency"` // ms (-1 if unreachable)
+	Status    string `json:"status"`  // "ok", "slow", "timeout"
+	IsChain   bool   `json:"isChain,omitempty"`
+	HopsCount int    `json:"hopsCount,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 type TrafficStats struct {
@@ -281,11 +283,13 @@ func parseNodeURL(key, rawURL string) NodeItem {
 		URL:     rawURL,
 	}
 
-	// If chain node, parse first hop target
+	// If chain node, parse first hop target and record hop count
 	firstHop := strings.TrimSpace(rawURL)
 	if strings.Contains(firstHop, "->") {
-		parts := strings.SplitN(firstHop, "->", 2)
-		firstHop = strings.Trim(strings.TrimSpace(parts[0]), "'\"")
+		hops := strings.Split(firstHop, "->")
+		item.IsChain = true
+		item.HopsCount = len(hops)
+		firstHop = strings.Trim(strings.TrimSpace(hops[0]), "'\"")
 	}
 
 	proto, rest, hasScheme := strings.Cut(firstHop, "://")
@@ -577,8 +581,8 @@ func main() {
 	mux.HandleFunc("POST /api/routing/templates/update", handleUpdateRoutingTemplates(o))
 
 	// 2.3.2 Quick Connectivity diagnostics
-	mux.HandleFunc("GET /api/diagnostics/connectivity", handleGetConnectivity())
-	mux.HandleFunc("POST /api/diagnostics/connectivity", handleTestConnectivity())
+	mux.HandleFunc("GET /api/diagnostics/connectivity", handleGetConnectivity(o.DaeConfig))
+	mux.HandleFunc("POST /api/diagnostics/connectivity", handleTestConnectivity(o.DaeConfig))
 
 	// 2.3.3 System network interfaces for wizard and config
 	mux.HandleFunc("GET /api/system/interfaces", func(w http.ResponseWriter, r *http.Request) {

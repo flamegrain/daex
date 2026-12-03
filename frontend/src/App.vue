@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
+import { ref, watch, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import {
   Home,
   FileText,
@@ -20,15 +20,15 @@ import {
   RotateCcw,
   CheckCircle2
 } from 'lucide-vue-next'
-import QuickSetupView from './views/QuickSetupView.vue'
-import ConfigView from './views/ConfigView.vue'
-import RoutingView from './views/RoutingView.vue'
-import DashboardView from './views/DashboardView.vue'
-import NodesView from './views/NodesView.vue'
-import UpdateView from './views/UpdateView.vue'
-import SettingsView from './views/SettingsView.vue'
-import LogsView from './views/LogsView.vue'
-import ServiceView from './views/ServiceView.vue'
+const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
+const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
+const RoutingView = defineAsyncComponent(() => import('./views/RoutingView.vue'))
+const DashboardView = defineAsyncComponent(() => import('./views/DashboardView.vue'))
+const NodesView = defineAsyncComponent(() => import('./views/NodesView.vue'))
+const UpdateView = defineAsyncComponent(() => import('./views/UpdateView.vue'))
+const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
+const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
+const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
 import { t, theme, applyTheme, isSystemUpdating } from './composables/useSettings'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
@@ -238,10 +238,18 @@ function onRollbackStartedEvent() {
   pollRollbackStatus()
 }
 
+function onSessionExpiredEvent() {
+  if (authenticated.value) {
+    authenticated.value = false
+    loginError.value = '登录会话已过期，请重新登录'
+  }
+}
+
 onMounted(() => {
   applyTheme(theme.value)
   checkAuth()
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
+  window.addEventListener('daex-session-expired', onSessionExpiredEvent)
   statusTimer = setInterval(refreshDaeStatus, 15000)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
@@ -252,6 +260,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
+  window.removeEventListener('daex-session-expired', onSessionExpiredEvent)
   if (statusTimer) clearInterval(statusTimer)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })

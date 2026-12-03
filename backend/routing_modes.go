@@ -641,7 +641,7 @@ func handleTestRoutingMode(o Options) http.HandlerFunc {
 					Category:    item.Category,
 					Url:         item.Url,
 					ExpectedOut: item.ExpectedOut,
-				})
+				}, o.DaeConfig)
 				item.Status = probe.Status
 				item.Latency = probe.Latency
 				item.HttpCode = probe.HttpCode
