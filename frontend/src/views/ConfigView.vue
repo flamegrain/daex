@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, shallowRef, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { t } from '../composables/useSettings'
+import ConfigDiffModal from '../components/ConfigDiffModal.vue'
+import ConfigBackupModal from '../components/ConfigBackupModal.vue'
 import {
   Save,
   CheckCircle2,
@@ -213,41 +215,6 @@ const reloadAfterSave = ref(false)
 const safeApply = ref(true)
 const showDiffModal = ref(false)
 const showBackupModal = ref(false)
-
-interface DiffLine {
-  type: 'same' | 'add' | 'del'
-  text: string
-  oldNum?: number
-  newNum?: number
-}
-
-const configDiffLines = computed<DiffLine[]>(() => {
-  const oldLines = (originalConfigContent.value || '').split('\n')
-  const newLines = (configContent.value || '').split('\n')
-  const res: DiffLine[] = []
-  const maxLen = Math.max(oldLines.length, newLines.length)
-  for (let i = 0; i < maxLen; i++) {
-    const o = oldLines[i]
-    const n = newLines[i]
-    if (o === n) {
-      if (o !== undefined) {
-        res.push({ type: 'same', text: o, oldNum: i + 1, newNum: i + 1 })
-      }
-    } else {
-      if (o !== undefined) {
-        res.push({ type: 'del', text: o, oldNum: i + 1 })
-      }
-      if (n !== undefined) {
-        res.push({ type: 'add', text: n, newNum: i + 1 })
-      }
-    }
-  }
-  return res
-})
-
-const diffChangedCount = computed(() =>
-  configDiffLines.value.filter(l => l.type !== 'same').length
-)
 
 async function openSaveDiffPreview() {
   if (currentMode.value === 'form') {
@@ -4072,53 +4039,14 @@ onMounted(async () => {
     </div>
 
     <!-- Backup Modal -->
-    <div v-if="showBackupModal" class="modal-backdrop" @click.self="showBackupModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3><Archive class="icon" :size="18" /> {{ t('config.backup_modal_title') }}</h3>
-          <button class="close-btn" @click="showBackupModal = false">&times;</button>
-        </div>
-        <div class="modal-body">
-          <div class="create-backup-bar">
-            <input
-              type="text"
-              v-model="newBackupLabel"
-              :placeholder="t('config.backup_label_ph')"
-              @keydown.enter="createManualBackup"
-            />
-            <button class="btn btn-primary" @click="createManualBackup">{{ t('config.create_backup_btn') }}</button>
-          </div>
-
-          <div class="backup-list-box">
-            <div v-if="backups.length === 0" class="empty-state">{{ t('config.no_backups') }}</div>
-            <table v-else class="backup-table">
-              <thead>
-                <tr>
-                  <th>{{ t('config.backup_col_name') }}</th>
-                  <th>{{ t('config.backup_col_time') }}</th>
-                  <th>{{ t('config.backup_col_size') }}</th>
-                  <th style="text-align: right">{{ t('common.action') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="b in backups" :key="b.name">
-                  <td class="name-cell">{{ b.name }}</td>
-                  <td>{{ formatDate(b.modTime) }}</td>
-                  <td>{{ formatBytes(b.size) }}</td>
-                  <td class="action-cell">
-                    <a :href="`/api/backups/${encodeURIComponent(b.name)}/download`" target="_blank" class="btn-icon">
-                      <Download :size="14" />
-                    </a>
-                    <button class="btn-icon restore" @click="restoreBackup(b.name)"><RotateCcw :size="14" /></button>
-                    <button class="btn-icon delete" @click="deleteBackup(b.name)"><Trash2 :size="14" /></button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ConfigBackupModal
+      :visible="showBackupModal"
+      :backups="backups"
+      @close="showBackupModal = false"
+      @create="(lbl) => { newBackupLabel = lbl; createManualBackup() }"
+      @restore="restoreBackup"
+      @delete="deleteBackup"
+    />
 
     <!-- New Profile Modal (Name + Note Inputs) -->
     <div v-if="showNewProfileModal" class="modal-backdrop" @click.self="showNewProfileModal = false">
@@ -4294,39 +4222,17 @@ onMounted(async () => {
     </div>
 
     <!-- Config Diff Preview Modal -->
-    <div v-if="showDiffModal" class="modal-backdrop" @click.self="showDiffModal = false">
-      <div class="modal-content diff-modal">
-        <div class="modal-header">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <Eye :size="18" class="text-sky" />
-            <h3>保存前配置变更对比 (Diff) · {{ currentSelectedConfig }}</h3>
-          </div>
-          <button class="btn-icon" @click="showDiffModal = false"><X :size="16" /></button>
-        </div>
-        <div class="diff-summary-bar">
-          <span v-if="diffChangedCount === 0">当前配置与上次加载内容完全一致（无变更行）。</span>
-          <span v-else>检测到 <strong>{{ diffChangedCount }}</strong> 处行变更（绿色为新增，红色为删除）。</span>
-        </div>
-        <div class="diff-body mono">
-          <div
-            v-for="(line, idx) in configDiffLines"
-            :key="idx"
-            class="diff-line"
-            :class="'diff-' + line.type"
-          >
-            <span class="diff-gutter">{{ line.type === 'add' ? '+' : (line.type === 'del' ? '-' : ' ') }}</span>
-            <span class="diff-text">{{ line.text || ' ' }}</span>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" @click="showDiffModal = false">取消</button>
-          <button class="btn btn-primary" :disabled="saving" @click="saveConfig">
-            <Save :size="14" />
-            <span>{{ reloadAfterSave && safeApply ? '确认保存并启动 30s 防失联重载' : '确认保存配置' }}</span>
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfigDiffModal
+      :visible="showDiffModal"
+      :config-name="currentSelectedConfig"
+      :original-content="originalConfigContent"
+      :current-content="configContent"
+      :saving="saving"
+      :reload-after-save="reloadAfterSave"
+      :safe-apply="safeApply"
+      @close="showDiffModal = false"
+      @confirm-save="saveConfig"
+    />
   </div>
 </template>
 
@@ -8107,57 +8013,5 @@ onMounted(async () => {
 .detail-text {
   font-size: 11px;
   color: #64748b;
-}
-
-.diff-modal {
-  width: 90%;
-  max-width: 820px;
-  max-height: 82vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.diff-summary-bar {
-  padding: 10px 18px;
-  font-size: 13px;
-  color: var(--text-muted, #94a3b8);
-  border-bottom: 1px solid var(--border-color, #1e293b);
-}
-
-.diff-body {
-  flex: 1;
-  overflow: auto;
-  padding: 10px 0;
-  font-size: 12px;
-  line-height: 1.55;
-  background: var(--bg-main, #090d16);
-}
-
-.diff-line {
-  display: flex;
-  padding: 0 14px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.diff-line.diff-add {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-}
-
-.diff-line.diff-del {
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
-}
-
-.diff-line.diff-same {
-  color: var(--text-muted, #94a3b8);
-}
-
-.diff-gutter {
-  width: 20px;
-  flex-shrink: 0;
-  user-select: none;
-  font-weight: 700;
 }
 </style>

@@ -143,3 +143,39 @@ routing {
 		t.Fatalf("openai tcp/443 = %q, want ai_proxy", tgt)
 	}
 }
+
+func TestBuildGroupE2EHealthMap(t *testing.T) {
+	connectivityMu.Lock()
+	prev := lastTestedResults
+	lastTestedResults = map[string]ConnectivityTarget{
+		"aliyun":  {ID: "aliyun", MatchedGroup: "direct", Status: "ok", Latency: 40, LastTested: "14:00:01"},
+		"google":  {ID: "google", MatchedGroup: "main_proxy", Status: "ok", Latency: 800, LastTested: "14:00:02"},
+		"github":  {ID: "github", MatchedGroup: "main_proxy", Status: "ok", Latency: 600, LastTested: "14:00:03"},
+		"openai":  {ID: "openai", MatchedGroup: "ai_proxy", Status: "error", Latency: -1, Diagnosis: "TLS 握手被远端中断", LastTested: "14:00:04"},
+		"youtube": {ID: "youtube", MatchedGroup: "mix_proxy", Status: "ok", Latency: 500, LastTested: "14:00:02"},
+		"netflix": {ID: "netflix", MatchedGroup: "mix_proxy", Status: "error", Latency: -1, Diagnosis: "请求超时", LastTested: "14:00:05"},
+	}
+	connectivityMu.Unlock()
+	defer func() {
+		connectivityMu.Lock()
+		lastTestedResults = prev
+		connectivityMu.Unlock()
+	}()
+
+	m := buildGroupE2EHealthMap()
+	if _, hasDirect := m["direct"]; hasDirect {
+		t.Fatal("direct outbound should not be included in proxy group health map")
+	}
+	mp := m["main_proxy"]
+	if mp == nil || mp.Status != "ok" || mp.OKCount != 2 || mp.TotalCount != 2 || mp.AvgLatency != 700 {
+		t.Fatalf("unexpected main_proxy health: %+v", mp)
+	}
+	ap := m["ai_proxy"]
+	if ap == nil || ap.Status != "error" || ap.OKCount != 0 || ap.TotalCount != 1 || ap.SampleDiag != "TLS 握手被远端中断" {
+		t.Fatalf("unexpected ai_proxy health: %+v", ap)
+	}
+	mx := m["mix_proxy"]
+	if mx == nil || mx.Status != "degraded" || mx.OKCount != 1 || mx.TotalCount != 2 {
+		t.Fatalf("unexpected mix_proxy health: %+v", mx)
+	}
+}

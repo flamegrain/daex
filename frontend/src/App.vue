@@ -483,7 +483,7 @@ onUnmounted(() => {
             </div>
             <div class="meta-row">
               <span>daeX:</span>
-              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.2.0' }}</span>
+              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.2.1' }}</span>
             </div>
             <div class="meta-row">
               <span>{{ t('status.env') }}:</span>

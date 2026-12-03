@@ -11,13 +11,23 @@ import (
 	"time"
 )
 
+type GroupE2EHealth struct {
+	Status     string `json:"status"` // "ok", "degraded", "error"
+	OKCount    int    `json:"okCount"`
+	TotalCount int    `json:"totalCount"`
+	AvgLatency int    `json:"avgLatency,omitempty"`
+	SampleDiag string `json:"sampleDiag,omitempty"`
+	LastTested string `json:"lastTested,omitempty"`
+}
+
 type GroupOverviewItem struct {
-	Name         string    `json:"name"`
-	Policy       string    `json:"policy"`
-	Filters      []string  `json:"filters"`
-	NodeKeys     []string  `json:"nodeKeys"`
-	NodeCount    int       `json:"nodeCount"`
-	SelectedNode *NodeItem `json:"selectedNode,omitempty"`
+	Name         string          `json:"name"`
+	Policy       string          `json:"policy"`
+	Filters      []string        `json:"filters"`
+	NodeKeys     []string        `json:"nodeKeys"`
+	NodeCount    int             `json:"nodeCount"`
+	SelectedNode *NodeItem       `json:"selectedNode,omitempty"`
+	E2EHealth    *GroupE2EHealth `json:"e2eHealth,omitempty"`
 }
 
 type SubscriptionOverviewItem struct {
@@ -144,6 +154,76 @@ func ensureNodesProbed(nodes []NodeItem) int64 {
 	return now
 }
 
+// buildGroupE2EHealthMap aggregates cached connectivity probe results by MatchedGroup
+// without issuing any extra network probes.
+func buildGroupE2EHealthMap() map[string]*GroupE2EHealth {
+	connectivityMu.RLock()
+	snapshot := make([]ConnectivityTarget, 0, len(lastTestedResults))
+	for _, t := range lastTestedResults {
+		snapshot = append(snapshot, t)
+	}
+	connectivityMu.RUnlock()
+
+	type accum struct {
+		okCount    int
+		totalCount int
+		latSum     int
+		diag       string
+		lastTested string
+	}
+	byGroup := make(map[string]*accum)
+	for _, t := range snapshot {
+		g := strings.TrimSpace(t.MatchedGroup)
+		if g == "" || g == "direct" || g == "block" || g == "reject" {
+			continue
+		}
+		ac, ok := byGroup[g]
+		if !ok {
+			ac = &accum{}
+			byGroup[g] = ac
+		}
+		ac.totalCount++
+		if t.Status == "ok" {
+			ac.okCount++
+			if t.Latency > 0 {
+				ac.latSum += t.Latency
+			}
+		} else if ac.diag == "" {
+			if t.Diagnosis != "" {
+				ac.diag = t.Diagnosis
+			} else if t.Message != "" {
+				ac.diag = t.Message
+			}
+		}
+		if t.LastTested > ac.lastTested {
+			ac.lastTested = t.LastTested
+		}
+	}
+
+	out := make(map[string]*GroupE2EHealth, len(byGroup))
+	for g, ac := range byGroup {
+		status := "error"
+		if ac.okCount == ac.totalCount && ac.totalCount > 0 {
+			status = "ok"
+		} else if ac.okCount > 0 {
+			status = "degraded"
+		}
+		avgLat := 0
+		if ac.okCount > 0 {
+			avgLat = ac.latSum / ac.okCount
+		}
+		out[g] = &GroupE2EHealth{
+			Status:     status,
+			OKCount:    ac.okCount,
+			TotalCount: ac.totalCount,
+			AvgLatency: avgLat,
+			SampleDiag: ac.diag,
+			LastTested: ac.lastTested,
+		}
+	}
+	return out
+}
+
 // getNodesOverview reads and parses the active config into high-level models with real TCP reachability.
 func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 	b, err := os.ReadFile(activeConfigFile)
@@ -186,6 +266,11 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 	}
 
 	selectedByGroup := make(map[string]bool)
+
+	e2eHealthMap := buildGroupE2EHealthMap()
+	nodeE2EGroup := make(map[string]string)
+	nodeE2EStatus := make(map[string]string)
+	nodeE2EDiag := make(map[string]string)
 
 	// Parse Groups and match nodes
 	groupOverviews := []GroupOverviewItem{}
@@ -282,6 +367,24 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 			selectedByGroup[selNode.Key] = true
 		}
 
+		e2eHealth := e2eHealthMap[g.Name]
+		if e2eHealth != nil {
+			for _, k := range keyList {
+				prev := nodeE2EStatus[k]
+				// Prefer surfacing error/degraded diagnostics if a node belongs to multiple groups
+				if prev == "" || (prev == "ok" && e2eHealth.Status != "ok") || (prev == "degraded" && e2eHealth.Status == "error") {
+					nodeE2EGroup[k] = g.Name
+					nodeE2EStatus[k] = e2eHealth.Status
+					nodeE2EDiag[k] = e2eHealth.SampleDiag
+				}
+			}
+			if selNode != nil {
+				selNode.E2EGroup = g.Name
+				selNode.E2EStatus = e2eHealth.Status
+				selNode.E2EDiagnosis = e2eHealth.SampleDiag
+			}
+		}
+
 		groupOverviews = append(groupOverviews, GroupOverviewItem{
 			Name:         g.Name,
 			Policy:       policyStr,
@@ -289,6 +392,7 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 			NodeKeys:     keyList,
 			NodeCount:    len(keyList),
 			SelectedNode: selNode,
+			E2EHealth:    e2eHealth,
 		})
 	}
 
@@ -298,6 +402,11 @@ func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
 		if nodes[i].Latency > 0 && selectedByGroup[nodes[i].Key] {
 			nodes[i].Active = true
 			activeCount++
+		}
+		if st := nodeE2EStatus[nodes[i].Key]; st != "" {
+			nodes[i].E2EStatus = st
+			nodes[i].E2EGroup = nodeE2EGroup[nodes[i].Key]
+			nodes[i].E2EDiagnosis = nodeE2EDiag[nodes[i].Key]
 		}
 	}
 

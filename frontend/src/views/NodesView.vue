@@ -39,7 +39,19 @@ interface NodeItem {
   latency: number
   isChain?: boolean
   hopsCount?: number
+  e2eStatus?: 'ok' | 'degraded' | 'error'
+  e2eGroup?: string
+  e2eDiagnosis?: string
   url?: string
+}
+
+interface GroupE2EHealth {
+  status: 'ok' | 'degraded' | 'error'
+  okCount: number
+  totalCount: number
+  avgLatency?: number
+  sampleDiag?: string
+  lastTested?: string
 }
 
 interface GroupOverviewItem {
@@ -49,6 +61,7 @@ interface GroupOverviewItem {
   nodeKeys: string[] | null
   nodeCount: number
   selectedNode?: NodeItem
+  e2eHealth?: GroupE2EHealth
 }
 
 interface SubscriptionOverviewItem {
@@ -552,6 +565,20 @@ onMounted(() => {
                     >
                       {{ t('nodes.chain_badge', { hops: node.hopsCount || 2 }) }}
                     </span>
+                    <span
+                      v-if="node.e2eStatus && (node.isChain || node.e2eStatus !== 'ok')"
+                      class="e2e-badge"
+                      :class="node.e2eStatus"
+                      :title="`${node.e2eGroup || ''}${node.e2eDiagnosis ? ': ' + node.e2eDiagnosis : ''}`"
+                    >
+                      {{
+                        node.e2eStatus === 'ok'
+                          ? t('nodes.e2e_ok')
+                          : node.e2eStatus === 'degraded'
+                          ? t('nodes.e2e_degraded')
+                          : t('nodes.e2e_error')
+                      }}
+                    </span>
                   </div>
                   <div class="node-key truncate mono" :title="node.key">{{ node.key }}</div>
                 </td>
@@ -645,9 +672,25 @@ onMounted(() => {
                 <Layers :size="18" class="group-icon" />
                 <h3 class="group-name">{{ group.name }}</h3>
               </div>
-              <span class="policy-pill">
-                {{ group.policy }}
-              </span>
+              <div class="group-header-pills">
+                <span
+                  v-if="group.e2eHealth"
+                  class="e2e-badge"
+                  :class="group.e2eHealth.status"
+                  :title="group.e2eHealth.sampleDiag || (group.e2eHealth.avgLatency ? `Avg ${group.e2eHealth.avgLatency} ms` : '')"
+                >
+                  {{
+                    group.e2eHealth.status === 'ok'
+                      ? t('nodes.group_e2e_ok', { ok: group.e2eHealth.okCount, total: group.e2eHealth.totalCount })
+                      : group.e2eHealth.status === 'degraded'
+                      ? t('nodes.group_e2e_degraded', { ok: group.e2eHealth.okCount, total: group.e2eHealth.totalCount })
+                      : t('nodes.group_e2e_error', { ok: group.e2eHealth.okCount, total: group.e2eHealth.totalCount })
+                  }}
+                </span>
+                <span class="policy-pill">
+                  {{ group.policy }}
+                </span>
+              </div>
             </div>
 
             <!-- Active Selected Node in this Group -->
@@ -1976,5 +2019,37 @@ onMounted(() => {
   border: 1px solid rgba(168, 85, 247, 0.35);
   color: #c084fc;
   vertical-align: middle;
+}
+.group-header-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.e2e-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.group-header-pills .e2e-badge {
+  margin-left: 0;
+}
+.e2e-badge.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+.e2e-badge.degraded {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+}
+.e2e-badge.error {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
 }
 </style>
