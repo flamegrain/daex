@@ -219,7 +219,7 @@ func handleCreateLogBackup(opts Options) http.HandlerFunc {
 		filename := fmt.Sprintf("log-backup-%s-%s.log", time.Now().Format("20060102-150405"), cleanLabel)
 		fullPath := filepath.Join(backupDir, filename)
 
-		if err := os.WriteFile(fullPath, []byte(sb.String()), 0644); err != nil {
+		if err := os.WriteFile(fullPath, []byte(sb.String()), 0600); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to write log backup: " + err.Error()})
 			return
 		}
@@ -274,7 +274,12 @@ func handleListLogBackups(opts Options) http.HandlerFunc {
 
 func handleDownloadLogBackup(opts Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(r.PathValue("name"))
+		rawName := r.PathValue("name")
+		name := filepath.Base(rawName)
+		if name == "" || name == "." || name == "/" || name != rawName || !strings.HasSuffix(name, ".log") {
+			http.Error(w, "invalid backup filename", http.StatusBadRequest)
+			return
+		}
 		target := filepath.Join(getLogBackupDir(opts), name)
 		data, err := os.ReadFile(target)
 		if err != nil {
@@ -282,7 +287,7 @@ func handleDownloadLogBackup(opts Options) http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", name))
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(data)
 	}
@@ -290,7 +295,12 @@ func handleDownloadLogBackup(opts Options) http.HandlerFunc {
 
 func handleDeleteLogBackup(opts Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(r.PathValue("name"))
+		rawName := r.PathValue("name")
+		name := filepath.Base(rawName)
+		if name == "" || name == "." || name == "/" || name != rawName || !strings.HasSuffix(name, ".log") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid backup filename"})
+			return
+		}
 		target := filepath.Join(getLogBackupDir(opts), name)
 		if err := os.Remove(target); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})

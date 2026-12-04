@@ -336,10 +336,21 @@ function formatBytes(bytes: number): string {
 }
 
 // Highlight matching words in message
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 function highlightText(text: string, query: string) {
-  if (!query.trim()) return text
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return text.replace(new RegExp(`(${escaped})`, 'gi'), '<mark class="log-mark">$1</mark>')
+  const safeText = escapeHtml(text || '')
+  const trimmed = query.trim()
+  if (!trimmed) return safeText
+  const safeQuery = escapeHtml(trimmed).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return safeText.replace(new RegExp(`(${safeQuery})`, 'gi'), '<mark class="log-mark">$1</mark>')
 }
 
 function closeStreams() {

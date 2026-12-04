@@ -224,21 +224,46 @@ func fetchSubscriptionNodes(ctx context.Context, tag, subURL, activeConfigFile s
 		if err != nil {
 			return nil, fmt.Errorf("连接订阅源失败: %v", err)
 		}
-		bodyBytes, _ := io.ReadAll(resp.Body)
+		const maxSubBytes = 8 << 20 // 8 MiB max subscription payload
+		bodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSubBytes+1))
 		_ = resp.Body.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("读取订阅源失败: %v", readErr)
+		}
+		if len(bodyBytes) > maxSubBytes {
+			return nil, fmt.Errorf("订阅内容超过 8MB 安全上限")
+		}
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("订阅源返回 HTTP %d", resp.StatusCode)
 		}
 		rawStr = string(bodyBytes)
 	} else {
-		relPath := strings.TrimPrefix(subURL, "file://")
-		candidates := []string{
-			filepath.Join(filepath.Dir(activeConfigFile), relPath),
-			filepath.Join("/usr/local/etc/dae", relPath),
-			filepath.Join("/etc/dae", relPath),
+		relPath := strings.TrimSpace(strings.TrimPrefix(subURL, "file://"))
+		cleanRel := filepath.Clean(relPath)
+		if cleanRel == "" || cleanRel == "." || filepath.IsAbs(cleanRel) || strings.HasPrefix(cleanRel, "..") || strings.Contains(cleanRel, string(filepath.Separator)+"..") {
+			return nil, fmt.Errorf("非法的本地订阅路径: %s", subURL)
 		}
-		for _, c := range candidates {
-			if b, err := os.ReadFile(c); err == nil && len(b) > 0 {
+		baseDirs := []string{
+			filepath.Dir(activeConfigFile),
+			"/usr/local/etc/dae",
+			"/etc/dae",
+		}
+		const maxLocalSubBytes = 8 << 20
+		for _, baseDir := range baseDirs {
+			absBase, err1 := filepath.Abs(baseDir)
+			if err1 != nil {
+				continue
+			}
+			candidate := filepath.Join(absBase, cleanRel)
+			absCand, err2 := filepath.Abs(candidate)
+			if err2 != nil || !strings.HasPrefix(absCand, absBase+string(filepath.Separator)) {
+				continue
+			}
+			fi, statErr := os.Stat(absCand)
+			if statErr != nil || fi.IsDir() || fi.Size() > maxLocalSubBytes {
+				continue
+			}
+			if b, err := os.ReadFile(absCand); err == nil && len(b) > 0 {
 				rawStr = string(b)
 				break
 			}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -149,12 +150,12 @@ routing {
 }
 
 func TestParseLogEntryToConnectionAndSSE(t *testing.T) {
-	entry := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: level=info msg="dialer" src=192.168.3.20:54321 to=142.250.1.1:443 sniffed=www.google.com outbound=main_proxy network=tcp`)
+	entry := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: level=info msg="dialer" src=192.168.100.20:54321 to=142.250.1.1:443 sniffed=www.google.com outbound=main_proxy network=tcp`)
 	item, ok := parseLogEntryToConnection(entry)
 	if !ok {
 		t.Fatal("expected relevant log line to parse into ConnectionAuditItem")
 	}
-	if item.Domain != "www.google.com" || item.Outbound != "main_proxy" || item.SrcIP != "192.168.3.20:54321" {
+	if item.Domain != "www.google.com" || item.Outbound != "main_proxy" || item.SrcIP != "192.168.100.20:54321" {
 		t.Fatalf("unexpected parsed connection item: %+v", item)
 	}
 
@@ -177,5 +178,23 @@ func TestParseLogEntryToConnectionAndSSE(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.HasPrefix(body, "event: connection\ndata: ") || !strings.HasSuffix(body, "\n\n") {
 		t.Fatalf("unexpected SSE framing: %q", body)
+	}
+}
+
+func TestFetchSubscriptionNodesBlocksPathTraversal(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfgPath := filepath.Join(tmpDir, "config.dae")
+	_ = os.WriteFile(cfgPath, []byte(""), 0600)
+
+	badInputs := []string{
+		"file:///etc/passwd",
+		"file://../../../etc/passwd",
+		"../../etc/passwd",
+		"/etc/hosts",
+	}
+	for _, raw := range badInputs {
+		if _, err := fetchSubscriptionNodes(context.Background(), "sub", raw, cfgPath); err == nil {
+			t.Fatalf("expected path traversal subscription %q to be rejected", raw)
+		}
 	}
 }

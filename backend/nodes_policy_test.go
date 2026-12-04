@@ -79,7 +79,7 @@ func TestEvalCondition(t *testing.T) {
 		{
 			name:  "dip geoip private matches RFC1918",
 			cond:  "dip(geoip:private)",
-			ip:    "192.168.3.10",
+			ip:    "192.168.100.10",
 			port:  "9091",
 			proto: "tcp",
 			want:  true,

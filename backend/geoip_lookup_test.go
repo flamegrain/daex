@@ -44,7 +44,7 @@ func TestParseV2RayGeoIPDatAndLookup(t *testing.T) {
 	ips := []net.IP{
 		net.ParseIP("8.8.8.8"),
 		net.ParseIP("133.242.5.10"),
-		net.ParseIP("192.168.3.10"),
+		net.ParseIP("192.168.100.10"),
 		net.ParseIP("1.1.1.1"),
 	}
 	got := lookupIPsInGeoIPBytes(dat, ips)
@@ -54,8 +54,8 @@ func TestParseV2RayGeoIPDatAndLookup(t *testing.T) {
 	if got["133.242.5.10"] != "JP" {
 		t.Fatalf("lookup 133.242.5.10 = %q, want JP", got["133.242.5.10"])
 	}
-	if got["192.168.3.10"] != "" {
-		t.Fatalf("lookup 192.168.3.10 = %q, want empty for private IP", got["192.168.3.10"])
+	if got["192.168.100.10"] != "" {
+		t.Fatalf("lookup 192.168.100.10 = %q, want empty for private IP", got["192.168.100.10"])
 	}
 	if got["1.1.1.1"] != "" {
 		t.Fatalf("lookup 1.1.1.1 = %q, want empty (non-ISO cloudflare skipped)", got["1.1.1.1"])

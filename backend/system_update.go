@@ -829,11 +829,21 @@ func installDaeBinaryFromPackage(daeBin string, pkgData []byte, addLog func(stri
 					!strings.HasSuffix(base, ".xz") &&
 					!strings.HasSuffix(base, ".zip"))
 			if isDaeBin {
+				const maxExtractedBinaryBytes = 128 << 20 // 128 MiB zip-bomb guard
 				rc, openErr := f.Open()
 				if openErr == nil {
-					daeBinaryData, _ = io.ReadAll(rc)
+					limited, rErr := io.ReadAll(io.LimitReader(rc, maxExtractedBinaryBytes+1))
 					rc.Close()
-					matchedEntryName = f.Name
+					if rErr == nil && len(limited) <= maxExtractedBinaryBytes {
+						daeBinaryData = limited
+						matchedEntryName = f.Name
+					} else {
+						addLog("❌ 安装包解压体积超出安全上限 (128MB)，已中止提取")
+						return UpdateExecutionResult{
+							Success: false,
+							Message: "安装包校验失败：解压后主程序体积异常过大",
+						}
+					}
 					break
 				}
 			}
@@ -845,8 +855,9 @@ func installDaeBinaryFromPackage(daeBin string, pkgData []byte, addLog func(stri
 			if base == "geoip.dat" || base == "geosite.dat" {
 				destDat := filepath.Join("/usr/local/share/dae", base)
 				if fi, stErr := os.Stat(destDat); stErr != nil || fi.Size() == 0 {
+					const maxDatBytes = 64 << 20 // 64 MiB zip-bomb guard
 					if rc, openErr := f.Open(); openErr == nil {
-						if datBytes, rErr := io.ReadAll(rc); rErr == nil && len(datBytes) > 1024 {
+						if datBytes, rErr := io.ReadAll(io.LimitReader(rc, maxDatBytes+1)); rErr == nil && len(datBytes) > 1024 && len(datBytes) <= maxDatBytes {
 							_ = os.MkdirAll("/usr/local/share/dae", 0755)
 							_ = os.WriteFile(destDat, datBytes, 0644)
 							addLog(fmt.Sprintf("✓ 自动从发行包补全缺失的规则文件: %s (%s)", destDat, formatFileSize(int64(len(datBytes)))))

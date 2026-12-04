@@ -30,13 +30,13 @@ func TestParseDiagnosticInput(t *testing.T) {
 }
 
 func TestValidateQuickRuleInputSip(t *testing.T) {
-	cond, err := validateQuickRuleInputWithType("192.168.3.42", "proxy", "sip")
-	if err != nil || cond != "sip(192.168.3.42)" {
-		t.Fatalf("expected sip(192.168.3.42), got %q err=%v", cond, err)
+	cond, err := validateQuickRuleInputWithType("192.168.100.42", "proxy", "sip")
+	if err != nil || cond != "sip(192.168.100.42)" {
+		t.Fatalf("expected sip(192.168.100.42), got %q err=%v", cond, err)
 	}
-	cond, err = validateQuickRuleInputWithType("192.168.3.0/24", "direct", "sip")
-	if err != nil || cond != "sip(192.168.3.0/24)" {
-		t.Fatalf("expected sip(192.168.3.0/24), got %q err=%v", cond, err)
+	cond, err = validateQuickRuleInputWithType("192.168.100.0/24", "direct", "sip")
+	if err != nil || cond != "sip(192.168.100.0/24)" {
+		t.Fatalf("expected sip(192.168.100.0/24), got %q err=%v", cond, err)
 	}
 	if _, err := validateQuickRuleInputWithType("not-an-ip", "direct", "sip"); err == nil {
 		t.Fatalf("expected error on invalid sip")
@@ -45,20 +45,20 @@ func TestValidateQuickRuleInputSip(t *testing.T) {
 
 func TestAggregateLANDevices(t *testing.T) {
 	events := []ConnectionAuditItem{
-		{Timestamp: "2026-12-03 10:00:01", SrcIP: "192.168.3.20:51234", Domain: "www.google.com", Outbound: "main_proxy"},
-		{Timestamp: "2026-12-03 10:00:05", SrcIP: "192.168.3.20:51235", Domain: "github.com", Outbound: "main_proxy"},
-		{Timestamp: "2026-12-03 10:00:08", SrcIP: "192.168.3.20:51236", Domain: "www.baidu.com", Outbound: "direct"},
-		{Timestamp: "2026-12-03 10:00:02", SrcIP: "192.168.3.55:44321", Domain: "netflix.com", Outbound: "main_proxy"},
+		{Timestamp: "2026-12-03 10:00:01", SrcIP: "192.168.100.20:51234", Domain: "www.google.com", Outbound: "main_proxy"},
+		{Timestamp: "2026-12-03 10:00:05", SrcIP: "192.168.100.20:51235", Domain: "github.com", Outbound: "main_proxy"},
+		{Timestamp: "2026-12-03 10:00:08", SrcIP: "192.168.100.20:51236", Domain: "www.baidu.com", Outbound: "direct"},
+		{Timestamp: "2026-12-03 10:00:02", SrcIP: "192.168.100.55:44321", Domain: "netflix.com", Outbound: "main_proxy"},
 		{Timestamp: "2026-12-03 10:00:03", SrcIP: "127.0.0.1:1234", Domain: "localhost", Outbound: "direct"},
 	}
 	arp := map[string][2]string{
-		"192.168.3.20": {"aa:bb:cc:dd:ee:01", "eth0"},
+		"192.168.100.20": {"aa:bb:cc:dd:ee:01", "eth0"},
 	}
 	devices := aggregateLANDevices(events, arp)
 	if len(devices) != 2 {
 		t.Fatalf("expected 2 non-loopback devices, got %d", len(devices))
 	}
-	if devices[0].IP != "192.168.3.20" || devices[0].ConnCount != 3 || devices[0].MAC != "aa:bb:cc:dd:ee:01" {
+	if devices[0].IP != "192.168.100.20" || devices[0].ConnCount != 3 || devices[0].MAC != "aa:bb:cc:dd:ee:01" {
 		t.Fatalf("unexpected top device: %+v", devices[0])
 	}
 	if devices[0].Outbounds["main_proxy"] != 2 || devices[0].Outbounds["direct"] != 1 {

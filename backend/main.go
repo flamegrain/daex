@@ -1030,6 +1030,10 @@ func main() {
 			return
 		}
 		name := filepath.Base(req.Name)
+		if name == "" || name == "." || name == "/" || name != req.Name || !strings.HasSuffix(name, ".dae") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid backup file name"})
+			return
+		}
 		target := filepath.Join(o.BackupDir, name)
 		b, err := os.ReadFile(target)
 		if err != nil {
@@ -1060,7 +1064,12 @@ func main() {
 	})
 
 	mux.HandleFunc("DELETE /api/backups/{name}", func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(r.PathValue("name"))
+		rawName := r.PathValue("name")
+		name := filepath.Base(rawName)
+		if name == "" || name == "." || name == "/" || name != rawName || !strings.HasSuffix(name, ".dae") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid backup file name"})
+			return
+		}
 		target := filepath.Join(o.BackupDir, name)
 		if err := os.Remove(target); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -1071,7 +1080,12 @@ func main() {
 
 	mux.HandleFunc("GET /api/backups/{name}/content", handleGetBackupContent(o))
 	mux.HandleFunc("GET /api/backups/{name}/download", func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(r.PathValue("name"))
+		rawName := r.PathValue("name")
+		name := filepath.Base(rawName)
+		if name == "" || name == "." || name == "/" || name != rawName || !strings.HasSuffix(name, ".dae") {
+			http.Error(w, "invalid backup file name", http.StatusBadRequest)
+			return
+		}
 		target := filepath.Join(o.BackupDir, name)
 		b, err := os.ReadFile(target)
 		if err != nil {
