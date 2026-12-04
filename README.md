@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.5.1-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.6.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@
 
 ## 🌟 核心功能特性
 
+- 🎨 **v1.6.0 全栈体验与工程升级**：
+  - **PWA & 移动端深度适配**：支持手机浏览器「添加到主屏幕」全屏模式与 iOS 安全区适配；节点列表、配置管理与分流规则在移动端自动切换为单手友好的双行卡片视图。
+  - **前端性能瘦身**：`ConfigView` 异步懒加载 CodeMirror 6（首包 gzip 体积直降 75%）；实时日志引入零依赖虚拟滚动，统一 API 客户端提供 401 自动过期处理与短时 SWR 缓存。
+  - **可观测性与安全闭环**：首页实时流量图支持 **1 / 5 / 15 分钟**时间窗切换与触屏十字准星，新增「局域网活跃设备与热门域名」概览；分流规则与配置编辑统一支持保存前结构化 Diff + `dae validate` 实时预检，配置列表支持一键克隆。
+  - **CI 双端视觉回归门禁**：GitHub Actions 每次提交自动校验 V4 字体/色值 Token、`go test -race` 与移动端/PC 端无头 Chromium 双端零溢出回归。
 - 🎨 **v1.5.0 紧凑极简控制台（V4 设计规范）**：参考 UniFi 管理后台重构全站界面，采用 56px 可折叠图标侧栏 + 48px 紧凑顶栏 + `⌘K` / `Ctrl+K` 全局命令面板；严格收敛为 5 档字号（`11–16px`）与 3 档字重，内置自托管离线 Inter + JetBrains Mono 字体子集，深/浅双主题 100% 由语义 CSS 变量驱动。
 
 - 🚀 **单二进制嵌入架构 & Docker 部署**：基于 Go 标准库后端 + 嵌入式 Vue 3 单页前端，无外置依赖，支持单二进制 systemd 与官方 `Dockerfile` / `docker-compose.yml` 容器化部署。
@@ -165,7 +170,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.5.1 .
+docker build -t daex:v1.6.0 .
 
 docker run -d \
   --name daex \
@@ -178,7 +183,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.5.1
+  daex:v1.6.0
 ```
 
 > **挂载说明**：

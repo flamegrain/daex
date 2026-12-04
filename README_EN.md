@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.5.1-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.6.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🎨 **v1.6.0 Full-Stack Experience & Engineering Upgrade**:
+  - **PWA & Native-like Mobile Experience**: Installable Web App manifest with iOS safe-area insets; responsive 2-line mobile card views (`≤ 640px`) for Nodes, Config Profiles, and Routing Rules.
+  - **Frontend Performance & Architecture**: Lazy-loaded CodeMirror 6 in `ConfigView` (cutting gzip chunk size by 75%), zero-dependency virtualized log streaming (`VirtualList`), and unified `apiClient` with 401 session-expiry handling and SWR caching.
+  - **Observability & Pre-apply Safety**: 1m / 5m / 15m throughput history windows with mouse & touch crosshair scrubbing, Dashboard LAN Devices & Top Domains widget, one-click profile cloning, and live `dae validate` pre-check inside the Diff preview modal for both Config and Routing views.
+  - **Automated Dual-Viewport CI Gate**: GitHub Actions enforces typography/color tokens, `go test -race`, and headless Chromium regression checks across both Mobile (`390×844`) and Desktop (`1440×900`).
 - 🎨 **v1.5.0 Compact Minimal Console (V4 Design Spec)**: UniFi-inspired high-density interface with a collapsible 56px icon rail (expandable to 200px), 48px top bar, and `⌘K` / `Ctrl+K` command palette; strict 5-step type scale (`11–16px`), 3 font weights, bundled offline Inter + JetBrains Mono subsets, and pure token-driven dark/light themes.
 
 - 🚀 **Single Embedded Binary & Docker Support**: Go standard library backend with an embedded Vue 3 SPA. Zero external runtime dependencies, deployable via systemd or the included `Dockerfile` & `docker-compose.yml`.
@@ -158,7 +163,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.5.1 .
+docker build -t daex:v1.6.0 .
 
 docker run -d \
   --name daex \
@@ -171,7 +176,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.5.1
+  daex:v1.6.0
 ```
 
 > **Volume Notes**:
