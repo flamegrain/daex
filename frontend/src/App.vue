@@ -1041,11 +1041,14 @@ onUnmounted(() => {
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-2);
-    height: var(--topbar-h);
-    padding: 0 var(--sp-3);
+    min-height: var(--topbar-h);
+    padding: env(safe-area-inset-top, 0px) calc(var(--sp-3) + env(safe-area-inset-right, 0px)) 0 calc(var(--sp-3) + env(safe-area-inset-left, 0px));
     background: var(--bg-rail);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+  }
+  .workspace {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .mobile-brand {
     display: flex;

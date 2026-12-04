@@ -27,6 +27,10 @@ jobs:
         with:
           version: 10
 
+      - name: Typography & Color Token Guard
+        working-directory: frontend
+        run: node scripts/check-typography.mjs --colors
+
       - name: Install & Build Frontend
         working-directory: frontend
         run: |
@@ -48,4 +52,40 @@ jobs:
         working-directory: backend
         run: |
           go vet ./...
-          go test -v -race ./...
+          go test -v -count=1 -race ./...
+
+  ui-regression:
+    runs-on: ubuntu-latest
+    needs: [frontend, backend]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      - name: Build Full Binary
+        run: |
+          cd frontend && pnpm install --frozen-lockfile && pnpm build
+          cd ../backend && CGO_ENABLED=0 go build -o ../bin/daex .
+
+      - name: Dual-Viewport (Mobile 390x844 + Desktop 1440x900) Regression Audit
+        run: |
+          mkdir -p /tmp/daex-ci
+          ./bin/daex -listen 127.0.0.1:19091 -dae-config /tmp/daex-ci/config.mock.dae > /tmp/daex-ci/server.log 2>&1 &
+          DAEX_PID=$!
+          trap "kill $DAEX_PID 2>/dev/null || true" EXIT
+          sleep 2
+          TARGET_URL=http://127.0.0.1:19091 node frontend/scripts/ui-regression-audit.mjs

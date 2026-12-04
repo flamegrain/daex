@@ -936,3 +936,69 @@ a:hover {
     flex-wrap: wrap;
   }
 }
+
+/* ---------- Responsive Mobile Card List (<= 640px) ---------- */
+.ui-mobile-cards {
+  display: none;
+}
+@media (max-width: 640px) {
+  .ui-desktop-table {
+    display: none !important;
+  }
+  .ui-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+  .ui-mcard {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 10px var(--sp-3);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ui-mcard.active {
+    border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+    background: color-mix(in srgb, var(--ok) 4%, var(--bg-panel));
+  }
+  .ui-mcard.disabled {
+    opacity: 0.55;
+  }
+  .ui-mcard-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .ui-mcard-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+    color: var(--text-1);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+  }
+  .ui-mcard-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: var(--fs-xs);
+    color: var(--text-3);
+    min-width: 0;
+  }
+  .ui-mcard-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+}

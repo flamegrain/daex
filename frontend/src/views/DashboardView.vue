@@ -14,6 +14,7 @@ import TrafficSpeedChart from '../components/TrafficSpeedChart.vue'
 import { t } from '../composables/useSettings'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 import { toast, askConfirm } from '../composables/useToast'
+import { apiFetch, fetchJsonCached, getCachedJson } from '../utils/apiClient'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -62,9 +63,55 @@ interface EgressCheckData {
   checkedAt: string
 }
 
-const dashboardData = ref<any>(null)
-const loading = ref(true)
+const dashboardData = ref<any>(getCachedJson<any>('/api/dashboard', 30_000))
+const loading = ref(!dashboardData.value)
 const connectivityList = ref<ConnectivityItem[]>([])
+const speedWindowSec = ref<60 | 300 | 900>(300)
+
+interface LanDeviceSummary {
+  ip: string
+  mac?: string
+  iface?: string
+  connCount: number
+  outbounds: Record<string, number>
+  recentDomains: string[]
+  lastSeen: string
+}
+
+const lanActivityTab = ref<'devices' | 'domains'>('devices')
+const lanDevices = ref<LanDeviceSummary[]>(getCachedJson<any>('/api/connections/devices', 30_000)?.devices || [])
+const topDomains = ref<{ domain: string; count: number; outbound: string }[]>([])
+
+async function fetchLanActivity() {
+  try {
+    const [devData, connData] = await Promise.all([
+      fetchJsonCached<any>('/api/connections/devices', { ttlMs: 10_000 }),
+      fetchJsonCached<any>('/api/connections/recent?limit=200', { ttlMs: 10_000 })
+    ])
+    if (devData?.devices) {
+      lanDevices.value = devData.devices.slice(0, 6)
+    }
+    if (Array.isArray(connData?.events)) {
+      const counts = new Map<string, { count: number; outbound: string }>()
+      for (const ev of connData.events) {
+        const dom = (ev.domain || ev.destination || '').trim()
+        if (!dom) continue
+        const prev = counts.get(dom)
+        if (prev) {
+          prev.count++
+        } else {
+          counts.set(dom, { count: 1, outbound: ev.outbound || 'proxy' })
+        }
+      }
+      topDomains.value = Array.from(counts.entries())
+        .map(([domain, info]) => ({ domain, count: info.count, outbound: info.outbound }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6)
+    }
+  } catch (_) {
+    // non-critical dashboard widget
+  }
+}
 
 const readyNodesCount = computed(() => {
   const list: NodeItem[] = dashboardData.value?.nodes || []
@@ -145,7 +192,7 @@ function formatBytes(bytes: number) {
 
 async function fetchDashboard(signal?: AbortSignal) {
   try {
-    const res = await fetch('/api/dashboard', { signal })
+    const res = await apiFetch('/api/dashboard', { signal })
     if (res.ok) {
       dashboardData.value = await res.json()
     }
@@ -319,6 +366,7 @@ useVisibilityPolling(
 onMounted(() => {
   fetchConnectivity()
   checkEgressIP()
+  fetchLanActivity()
 })
 </script>
 
@@ -405,11 +453,16 @@ onMounted(() => {
           <div class="ui-panel-head">
             <h3>{{ t('dashboard.speed_chart_title') }}</h3>
             <div class="ui-panel-tools">
+              <div class="ui-seg">
+                <button :class="{ active: speedWindowSec === 60 }" @click="speedWindowSec = 60">{{ t('dashboard.window_1m') }}</button>
+                <button :class="{ active: speedWindowSec === 300 }" @click="speedWindowSec = 300">{{ t('dashboard.window_5m') }}</button>
+                <button :class="{ active: speedWindowSec === 900 }" @click="speedWindowSec = 900">{{ t('dashboard.window_15m') }}</button>
+              </div>
               <span class="ui-badge ok">{{ t('dashboard.speed_live') }}</span>
             </div>
           </div>
           <div class="ui-panel-body chart-body">
-            <TrafficSpeedChart :history="dashboardData?.history || []" />
+            <TrafficSpeedChart :history="dashboardData?.history || []" :window-sec="speedWindowSec" />
           </div>
         </div>
 
@@ -564,6 +617,53 @@ onMounted(() => {
                 {{ item.diagnosis }}
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LAN Activity & Top Domains Overview -->
+      <section class="ui-panel">
+        <div class="ui-panel-head">
+          <h3>{{ t('dashboard.lan_activity_title') }}</h3>
+          <div class="ui-panel-tools">
+            <div class="ui-seg">
+              <button :class="{ active: lanActivityTab === 'devices' }" @click="lanActivityTab = 'devices'">
+                {{ t('dashboard.lan_devices_tab') }}
+                <span class="ui-count">{{ lanDevices.length }}</span>
+              </button>
+              <button :class="{ active: lanActivityTab === 'domains' }" @click="lanActivityTab = 'domains'">
+                {{ t('dashboard.top_domains_tab') }}
+                <span class="ui-count">{{ topDomains.length }}</span>
+              </button>
+            </div>
+            <button class="ui-link" @click="emit('navigate-tab', 'logs')">{{ t('dashboard.lan_view_audit') }}</button>
+          </div>
+        </div>
+        <div v-if="lanActivityTab === 'devices'" class="lan-activity-list">
+          <div v-if="lanDevices.length === 0" class="lan-empty t-muted">{{ t('dashboard.lan_no_activity') }}</div>
+          <div v-for="dev in lanDevices" :key="dev.ip" class="ui-list-row lan-row">
+            <span class="mono t-1">{{ dev.ip }}</span>
+            <span v-if="dev.mac" class="mono t-caption lan-mac">{{ dev.mac }}</span>
+            <div class="lan-outbounds">
+              <span
+                v-for="(cnt, out) in dev.outbounds"
+                :key="out"
+                class="ui-badge"
+                :class="String(out).includes('direct') ? 'direct' : (String(out) === 'block' ? 'block' : 'proxy')"
+              >{{ out }}: {{ cnt }}</span>
+            </div>
+            <span class="t-caption t-num lan-count">{{ t('dashboard.lan_conns_count', { count: dev.connCount }) }}</span>
+          </div>
+        </div>
+        <div v-else class="lan-activity-list">
+          <div v-if="topDomains.length === 0" class="lan-empty t-muted">{{ t('dashboard.lan_no_activity') }}</div>
+          <div v-for="dom in topDomains" :key="dom.domain" class="ui-list-row lan-row">
+            <span class="mono t-1 truncate">{{ dom.domain }}</span>
+            <span
+              class="ui-badge"
+              :class="dom.outbound.includes('direct') ? 'direct' : (dom.outbound === 'block' ? 'block' : 'proxy')"
+            >{{ dom.outbound }}</span>
+            <span class="t-caption t-num lan-count">{{ t('dashboard.lan_conns_count', { count: dom.count }) }}</span>
           </div>
         </div>
       </section>
@@ -871,5 +971,32 @@ onMounted(() => {
 }
 .flag-inline {
   margin-right: 4px;
+}
+.lan-activity-list {
+  display: flex;
+  flex-direction: column;
+}
+.lan-empty {
+  padding: var(--sp-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.lan-row {
+  flex-wrap: wrap;
+}
+.lan-mac {
+  flex-shrink: 0;
+}
+.lan-outbounds {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.lan-count {
+  margin-left: auto;
+  white-space: nowrap;
 }
 </style>

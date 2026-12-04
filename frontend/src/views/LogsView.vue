@@ -27,6 +27,7 @@ import {
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
+import VirtualList from '../components/VirtualList.vue'
 
 interface LogEntry {
   timestamp: string
@@ -169,7 +170,7 @@ const autoRefresh = ref(true)
 const autoScroll = ref(true)
 const logSource = ref('dae runtime')
 const lastUpdateTime = ref('-')
-const consoleRef = ref<HTMLDivElement | null>(null)
+const consoleRef = ref<{ scrollToBottom: () => void; getScrollEl: () => HTMLDivElement | null } | null>(null)
 
 // Filters
 const searchQuery = ref('')
@@ -242,9 +243,7 @@ async function fetchLogs(showSpinner = false) {
 }
 
 function scrollToBottom() {
-  if (consoleRef.value) {
-    consoleRef.value.scrollTop = consoleRef.value.scrollHeight
-  }
+  consoleRef.value?.scrollToBottom()
 }
 
 function clearConsole() {
@@ -982,55 +981,64 @@ onUnmounted(() => {
 
     <!-- Main Terminal Stream Viewer -->
     <main v-if="activeViewTab === 'logs'" class="console-wrapper">
-      <div ref="consoleRef" class="console-body mono">
-        <div v-if="filteredLogs.length === 0" class="console-empty">
-          <Terminal :size="36" class="empty-icon" />
-          <p v-if="searchQuery || selectedLevel !== 'ALL' || selectedTag !== 'all'">
-            {{ t('logs.no_matching_logs', { query: searchQuery }) }}
-          </p>
-          <p v-else>{{ t('logs.waiting_for_events') }}</p>
-        </div>
+      <VirtualList
+        ref="consoleRef"
+        :items="filteredLogs"
+        :item-height="26"
+        :overscan="16"
+        :threshold="120"
+        class="console-body mono"
+      >
+        <template #empty>
+          <div class="console-empty">
+            <Terminal :size="36" class="empty-icon" />
+            <p v-if="searchQuery || selectedLevel !== 'ALL' || selectedTag !== 'all'">
+              {{ t('logs.no_matching_logs', { query: searchQuery }) }}
+            </p>
+            <p v-else>{{ t('logs.waiting_for_events') }}</p>
+          </div>
+        </template>
 
-        <div
-          v-for="(log, idx) in filteredLogs"
-          :key="idx"
-          class="log-row"
-          :class="log.level.toLowerCase()"
-          @dblclick="copyLogLine(log.raw)"
-          :title="t('logs.copy_row_dblclick')"
-        >
-          <!-- Line number -->
-          <span class="log-num">{{ idx + 1 }}</span>
-
-          <!-- Timestamp -->
-          <span class="log-ts">{{ log.timestamp }}</span>
-
-          <!-- Level Badge -->
-          <span class="log-level-badge" :class="log.level.toLowerCase()">
-            {{ log.level }}
-          </span>
-
-          <!-- Module Tag -->
-          <span class="log-tag-badge" :class="log.tag">
-            [{{ log.tag }}]
-          </span>
-
-          <!-- Message Body with Keyword Highlight -->
-          <span
-            class="log-msg"
-            v-html="highlightText(log.message, searchQuery)"
-          ></span>
-
-          <!-- Copy Button -->
-          <button
-            class="btn-copy-line"
-            @click.stop="copyLogLine(log.raw)"
-            :title="t('logs.copy_line')"
+        <template #default="{ item: log, index: idx }">
+          <div
+            class="log-row"
+            :class="log.level.toLowerCase()"
+            @dblclick="copyLogLine(log.raw)"
+            :title="t('logs.copy_row_dblclick')"
           >
-            <Copy :size="11" />
-          </button>
-        </div>
-      </div>
+            <!-- Line number -->
+            <span class="log-num">{{ idx + 1 }}</span>
+
+            <!-- Timestamp -->
+            <span class="log-ts">{{ log.timestamp }}</span>
+
+            <!-- Level Badge -->
+            <span class="log-level-badge" :class="log.level.toLowerCase()">
+              {{ log.level }}
+            </span>
+
+            <!-- Module Tag -->
+            <span class="log-tag-badge" :class="log.tag">
+              [{{ log.tag }}]
+            </span>
+
+            <!-- Message Body with Keyword Highlight -->
+            <span
+              class="log-msg"
+              v-html="highlightText(log.message, searchQuery)"
+            ></span>
+
+            <!-- Copy Button -->
+            <button
+              class="btn-copy-line"
+              @click.stop="copyLogLine(log.raw)"
+              :title="t('logs.copy_line')"
+            >
+              <Copy :size="11" />
+            </button>
+          </div>
+        </template>
+      </VirtualList>
     </main>
   </div>
 </template>

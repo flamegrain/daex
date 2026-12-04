@@ -27,7 +27,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.5.1"
+var version = "v1.6.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -176,8 +176,8 @@ func startTrafficCollector() {
 			}
 			recentSpeed = stat
 			historySpeed = append(historySpeed, stat)
-			if len(historySpeed) > 30 {
-				historySpeed = historySpeed[len(historySpeed)-30:]
+			if len(historySpeed) > 450 {
+				historySpeed = historySpeed[len(historySpeed)-450:]
 			}
 			trafficMu.Unlock()
 		}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Eye, Save, X } from 'lucide-vue-next'
+import { Eye, Save, X, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 
 interface DiffLine {
@@ -20,6 +20,8 @@ const props = defineProps<{
   safeApply: boolean
   customTitle?: string
   confirmLabel?: string
+  validateState?: 'idle' | 'checking' | 'valid' | 'invalid'
+  validateMessage?: string
 }>()
 
 const emit = defineEmits<{
@@ -69,6 +71,18 @@ const changedCount = computed(() =>
       <div class="diff-summary-bar">
         <span v-if="changedCount === 0">{{ t('config.diff_no_change') }}</span>
         <span v-else>{{ t('config.diff_changed_prefix') }} <strong>{{ changedCount }}</strong> {{ t('config.diff_changed_suffix') }}</span>
+        <span v-if="validateState === 'checking'" class="ui-badge accent">
+          <RefreshCw :size="11" class="spin" />
+          {{ t('config.diff_validating') }}
+        </span>
+        <span v-else-if="validateState === 'valid'" class="ui-badge ok">
+          <CheckCircle2 :size="11" />
+          {{ t('config.diff_valid_ok') }}
+        </span>
+        <span v-else-if="validateState === 'invalid'" class="ui-badge err" :title="validateMessage">
+          <AlertCircle :size="11" />
+          {{ t('config.diff_valid_err', { error: (validateMessage || '').slice(0, 60) }) }}
+        </span>
       </div>
       <div class="diff-body mono">
         <div
@@ -82,8 +96,8 @@ const changedCount = computed(() =>
         </div>
       </div>
       <div class="diff-modal-footer">
-        <button class="diff-btn secondary" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button class="diff-btn primary" :disabled="saving" @click="emit('confirm-save')">
+        <button class="ui-btn" @click="emit('close')">{{ t('common.cancel') }}</button>
+        <button class="ui-btn primary" :disabled="saving || validateState === 'checking' || validateState === 'invalid'" @click="emit('confirm-save')">
           <Save :size="14" />
           <span>{{ confirmLabel || (reloadAfterSave && safeApply ? t('config.diff_confirm_safe') : t('config.diff_confirm_save')) }}</span>
         </button>
@@ -105,23 +119,23 @@ const changedCount = computed(() =>
   padding: 16px;
 }
 .diff-modal-card {
-  width: 90%;
+  width: 92%;
   max-width: 820px;
-  max-height: 82vh;
+  max-height: 84vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+  box-shadow: var(--shadow-pop);
 }
 .diff-modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 10px var(--sp-4);
+  border-bottom: 1px solid var(--border);
 }
 .diff-header-title {
   display: flex;
@@ -131,8 +145,8 @@ const changedCount = computed(() =>
 .diff-header-title h3 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--text-main);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
 }
 .text-sky {
   color: var(--accent);
@@ -141,31 +155,37 @@ const changedCount = computed(() =>
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  border: 1px solid var(--border-color);
+  width: var(--ctrl-h);
+  height: var(--ctrl-h);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-3);
   cursor: pointer;
 }
 .diff-icon-btn:hover {
-  color: var(--text-main);
+  color: var(--text-1);
   border-color: var(--border-strong);
 }
 .diff-summary-bar {
-  padding: 10px 18px;
-  font-size: var(--fs-md);
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: 8px var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-inset);
 }
 .diff-body {
   flex: 1;
   overflow: auto;
-  padding: 10px 0;
+  padding: 8px 0;
   font-size: var(--fs-sm);
   line-height: 1.55;
-  background: var(--bg-main);
+  background: var(--bg-code);
 }
 .diff-line {
   display: flex;
@@ -174,52 +194,28 @@ const changedCount = computed(() =>
   word-break: break-all;
 }
 .diff-line.diff-add {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 .diff-line.diff-del {
-  background: color-mix(in srgb, var(--err) 16%, transparent);
+  background: var(--err-soft);
   color: var(--err);
 }
 .diff-line.diff-same {
-  color: var(--text-muted);
+  color: var(--text-3);
 }
 .diff-gutter {
   width: 20px;
   flex-shrink: 0;
   user-select: none;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .diff-modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--border-color);
-}
-.diff-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 8px;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-}
-.diff-btn.secondary {
-  background: transparent;
-  border-color: var(--border-color);
-  color: var(--text-main);
-}
-.diff-btn.primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent));
-  color: var(--text-on-accent);
-}
-.diff-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  gap: var(--sp-2);
+  padding: 10px var(--sp-4);
+  border-top: 1px solid var(--border);
 }
 .mono {
   font-family: var(--font-mono);

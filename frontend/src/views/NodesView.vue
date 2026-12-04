@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
 import { toast } from '../composables/useToast'
+import { fetchJsonCached, getCachedJson, invalidateApiCache } from '../utils/apiClient'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -181,7 +182,8 @@ async function refreshSubscriptions(tag = '') {
         }
         subMetas.value = map
       }
-      await fetchOverview()
+      invalidateApiCache('/api/nodes/overview')
+      await fetchOverview(true)
     }
   } catch (e) {
     console.error('Refresh subscriptions failed:', e)
@@ -278,12 +280,26 @@ const filteredNodes = computed(() => {
   return list
 })
 
-async function fetchOverview() {
+async function fetchOverview(force: boolean | Event = false) {
+  const forceRefresh = force === true || force instanceof Event
+  if (!forceRefresh && overview.value.nodes.length === 0) {
+    const cached = getCachedJson<any>('/api/nodes/overview', 30_000)
+    if (cached) {
+      overview.value = {
+        activeProfile: cached.activeProfile || 'config.dae',
+        nodes: Array.isArray(cached.nodes) ? cached.nodes : [],
+        groups: Array.isArray(cached.groups) ? cached.groups : [],
+        subscriptions: Array.isArray(cached.subscriptions) ? cached.subscriptions : [],
+        totalNodes: cached.totalNodes || 0,
+        activeNodes: cached.activeNodes || 0,
+        lastTestedAt: cached.lastTestedAt
+      }
+    }
+  }
   loading.value = true
   try {
-    const res = await fetch('/api/nodes/overview')
-    if (res.ok) {
-      const data = await res.json()
+    const data = await fetchJsonCached<any>('/api/nodes/overview', { ttlMs: 3_000, force: forceRefresh })
+    if (data) {
       overview.value = {
         activeProfile: data.activeProfile || 'config.dae',
         nodes: Array.isArray(data.nodes) ? data.nodes : [],
@@ -311,7 +327,8 @@ async function pingAllNodes() {
       body: JSON.stringify({ keys: [] })
     })
     if (res.ok) {
-      await fetchOverview()
+      invalidateApiCache('/api/nodes/overview')
+      await fetchOverview(true)
     }
   } catch (e) {
     console.error('Ping all nodes failed:', e)
@@ -330,7 +347,8 @@ async function pingSingleNode(key: string) {
       body: JSON.stringify({ keys: [key] })
     })
     if (res.ok) {
-      await fetchOverview()
+      invalidateApiCache('/api/nodes/overview')
+      await fetchOverview(true)
     }
   } catch (e) {
     console.error('Ping single node failed:', e)
@@ -388,7 +406,8 @@ async function selectGroupPolicy(groupName: string, policy: string) {
     const data = await res.json()
     if (res.ok && data.ok) {
       toast.success(t('nodes.group_switched', { group: groupName, policy }))
-      await fetchOverview()
+      invalidateApiCache('/api/nodes/overview')
+      await fetchOverview(true)
     } else {
       toast.error(data.error || t('nodes.group_switch_failed'))
     }
@@ -650,7 +669,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Nodes Table Wrapper -->
-        <div class="table-card">
+        <div class="table-card ui-desktop-table">
           <table class="nodes-table">
             <thead>
               <tr>
@@ -777,6 +796,55 @@ onUnmounted(() => {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <!-- Mobile Node Cards (<= 640px) -->
+        <div class="ui-mobile-cards">
+          <div v-if="filteredNodes.length === 0" class="ui-mcard empty-row">
+            {{ t('nodes.table.empty') }}
+          </div>
+          <div
+            v-for="node in filteredNodes"
+            :key="'mn-' + node.key"
+            class="ui-mcard"
+            :class="{ active: node.active && node.latency > 0 }"
+          >
+            <div class="ui-mcard-row">
+              <div class="ui-mcard-title">
+                <span class="ui-dot" :class="node.active && node.latency > 0 ? 'ok' : (node.latency > 0 ? 'off' : 'err')"></span>
+                <span>{{ node.flag }}</span>
+                <span class="truncate">{{ node.name }}</span>
+              </div>
+              <span
+                v-if="node.latency > 0"
+                class="latency-val mono"
+                :class="{
+                  fast: node.latency < 80,
+                  medium: node.latency >= 80 && node.latency < 200,
+                  slow: node.latency >= 200
+                }"
+              >{{ node.latency }} ms</span>
+              <span v-else class="ui-badge err">{{ t('nodes.table.unreachable') }}</span>
+            </div>
+            <div class="ui-mcard-meta">
+              <span class="proto-badge" :class="node.protocol.toLowerCase()">{{ node.protocol }}</span>
+              <span>{{ node.country }}</span>
+              <span class="mono truncate">{{ node.address }}<template v-if="node.port && node.port !== '-'">:{{ node.port }}</template></span>
+            </div>
+            <div class="ui-mcard-actions">
+              <span v-if="node.active && node.latency > 0" class="ui-badge ok">{{ t('nodes.table.active') }}</span>
+              <span v-else-if="node.latency > 0" class="ui-badge">{{ t('nodes.table.standby') }}</span>
+              <button
+                class="ui-btn sm"
+                style="margin-left: auto;"
+                :disabled="pingingKeys.has(node.key)"
+                @click="pingSingleNode(node.key)"
+              >
+                <Zap :size="12" :class="{ spin: pingingKeys.has(node.key) }" />
+                <span>{{ t('nodes.ping.single') }}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

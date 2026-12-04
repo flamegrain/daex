@@ -10,6 +10,7 @@ export interface TrafficPoint {
 
 const props = defineProps<{
   history: TrafficPoint[]
+  windowSec?: number
 }>()
 
 const wrapEl = ref<HTMLDivElement | null>(null)
@@ -45,7 +46,16 @@ const plotH = computed(() => Math.max(80, height.value - pad.top - pad.bottom))
 
 const points = computed(() => {
   const list = props.history || []
-  return list.map((h) => ({
+  if (list.length === 0) return []
+  const win = props.windowSec || 0
+  let sliced = list
+  if (win > 0) {
+    const latestTs = list[list.length - 1].timestamp
+    const cutoff = latestTs - win
+    const filtered = list.filter((h) => h.timestamp >= cutoff)
+    if (filtered.length > 0) sliced = filtered
+  }
+  return sliced.map((h) => ({
     time: new Date(h.timestamp * 1000).toLocaleTimeString([], { hour12: false }),
     down: Number((h.downloadBps / 1024 / 1024).toFixed(2)),
     up: Number((h.uploadBps / 1024 / 1024).toFixed(2))
@@ -135,7 +145,7 @@ const xLabels = computed(() => {
   for (let i = 0; i < n; i += step) {
     out.push({ x: xFor(i), label: points.value[i].time })
   }
-  if (n > 1 && out[out.length - 1]?.label !== points.value[n - 1].time) {
+  if (n > 1 && out.length > 0 && xFor(n - 1) - out[out.length - 1].x >= 60) {
     out.push({ x: xFor(n - 1), label: points.value[n - 1].time })
   }
   return out
@@ -158,17 +168,27 @@ const hoveredPoint = computed(() => {
   }
 })
 
-function onMouseMove(e: MouseEvent) {
+function updateHoverFromClientX(clientX: number) {
   const n = points.value.length
   if (n === 0 || !wrapEl.value) return
   const rect = wrapEl.value.getBoundingClientRect()
-  const mx = e.clientX - rect.left
+  const mx = clientX - rect.left
   if (mx < pad.left - 8 || mx > width.value - pad.right + 8) {
     hoverIdx.value = null
     return
   }
   const ratio = Math.max(0, Math.min(1, (mx - pad.left) / plotW.value))
   hoverIdx.value = n === 1 ? 0 : Math.round(ratio * (n - 1))
+}
+
+function onMouseMove(e: MouseEvent) {
+  updateHoverFromClientX(e.clientX)
+}
+
+function onTouchMove(e: TouchEvent) {
+  if (e.touches.length > 0) {
+    updateHoverFromClientX(e.touches[0].clientX)
+  }
 }
 
 function onMouseLeave() {
@@ -182,6 +202,9 @@ function onMouseLeave() {
     class="svg-speed-chart"
     @mousemove="onMouseMove"
     @mouseleave="onMouseLeave"
+    @touchstart.passive="onTouchMove"
+    @touchmove.passive="onTouchMove"
+    @touchend.passive="onMouseLeave"
   >
     <div class="chart-legend">
       <span class="legend-item">

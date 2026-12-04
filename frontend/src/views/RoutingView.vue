@@ -30,8 +30,11 @@ import {
   CheckSquare,
   HelpCircle,
   ExternalLink,
-  Layers
+  Layers,
+  Eye
 } from 'lucide-vue-next'
+import ConfigDiffModal from '../components/ConfigDiffModal.vue'
+import { apiFetch } from '../utils/apiClient'
 import {
   analyzeRoutingConflicts,
   type ConfigRouteRule,
@@ -158,6 +161,72 @@ const editingRule = ref<{
 // Last generated result display at the bottom
 const lastGeneratedRuleStatement = ref<string>('')
 const lastGeneratedExplain = ref<string>('')
+
+// Pre-apply Diff & Validation Preview
+const showRoutingDiffModal = ref(false)
+const diffOriginalText = ref('')
+const diffCurrentText = ref('')
+const diffValidateState = ref<'idle' | 'checking' | 'valid' | 'invalid'>('idle')
+const diffValidateMessage = ref('')
+const savingFromDiff = ref(false)
+
+async function openRoutingDiffPreview() {
+  showRoutingDiffModal.value = true
+  diffValidateState.value = 'checking'
+  diffValidateMessage.value = ''
+  try {
+    const [rawRes, serRes] = await Promise.all([
+      apiFetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`),
+      apiFetch('/api/config/serialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(configModel.value)
+      })
+    ])
+    const rawData = rawRes.ok ? await rawRes.json() : { content: '' }
+    const serData = serRes.ok ? await serRes.json() : { content: '' }
+    diffOriginalText.value = rawData.content || ''
+    diffCurrentText.value = serData.content || ''
+
+    const valRes = await apiFetch('/api/config/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: diffCurrentText.value })
+    })
+    const valData = await valRes.json()
+    if (valRes.ok && valData.valid) {
+      diffValidateState.value = 'valid'
+      diffValidateMessage.value = ''
+    } else {
+      diffValidateState.value = 'invalid'
+      diffValidateMessage.value = valData.error || valData.details || 'Validation failed'
+    }
+  } catch (e: any) {
+    diffValidateState.value = 'invalid'
+    diffValidateMessage.value = e?.message || String(e)
+  }
+}
+
+async function confirmSaveFromRoutingDiff() {
+  savingFromDiff.value = true
+  try {
+    const saveRes = await apiFetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: diffCurrentText.value, reload: currentSelectedConfig.value === activeRunningConfig.value })
+    })
+    if (saveRes.ok) {
+      isDirty.value = false
+      showRoutingDiffModal.value = false
+      toast.success(t('routing.save_success') || 'Saved')
+    } else {
+      const errData = await saveRes.json().catch(() => ({}))
+      toast.error(errData.error || errData.details || `HTTP ${saveRes.status}`)
+    }
+  } finally {
+    savingFromDiff.value = false
+  }
+}
 
 // 5. Conflict Analysis
 const routingHealthReport = computed<RoutingHealthReport>(() => {
@@ -749,6 +818,14 @@ onUnmounted(() => {
         </div>
 
         <button
+          class="btn btn-secondary"
+          @click="openRoutingDiffPreview"
+          :title="t('routing.btn_preview_diff')"
+        >
+          <Eye :size="14" /> {{ t('routing.btn_preview_diff') }}
+        </button>
+
+        <button
           v-if="!isEditorOpen"
           class="btn btn-primary"
           @click="openAddRuleEditor"
@@ -1123,7 +1200,7 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div v-else class="table-responsive">
+          <div v-else class="table-responsive ui-desktop-table">
             <table class="routing-table">
               <thead>
                 <tr>
@@ -1250,6 +1327,58 @@ onUnmounted(() => {
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          <!-- Mobile Card View (<= 640px) -->
+          <div v-if="configModel.routingRules.length > 0" class="ui-mobile-cards routing-mobile-cards">
+            <div
+              v-for="(rule, idx) in configModel.routingRules"
+              v-show="matchesRuleSearch(rule)"
+              :key="'mr-' + idx"
+              class="ui-mcard"
+              :class="{
+                disabled: !!rule.disabled,
+                active: highlightedRuleIndex === idx
+              }"
+            >
+              <div class="ui-mcard-row">
+                <div class="ui-mcard-title">
+                  <span class="idx-chip">#{{ idx + 1 }}</span>
+                  <span class="target-chip" :class="rule.target">{{ rule.target }}</span>
+                </div>
+                <span
+                  v-if="routingHealthReport.ruleStatusMap[idx]?.severity === 'error'"
+                  class="ui-badge err"
+                >{{ t('routing.status_conflict') }}</span>
+                <span
+                  v-else-if="routingHealthReport.ruleStatusMap[idx]?.severity === 'warning'"
+                  class="ui-badge warn"
+                >{{ t('routing.status_shadow') }}</span>
+                <span v-else class="ui-badge ok">{{ t('routing.status_ok') }}</span>
+              </div>
+              <div class="ui-mcard-meta mono" style="word-break: break-all; color: var(--text-1);">
+                {{ rule.condition }}
+              </div>
+              <div class="ui-mcard-actions">
+                <button
+                  v-if="!(idx === 0 && isPrivateBypassRule(rule)) && rule.condition !== 'fallback'"
+                  class="ui-btn sm"
+                  @click="toggleRuleDisabled(idx)"
+                >
+                  {{ rule.disabled ? t('routing.state_disabled') : t('routing.state_enabled') }}
+                </button>
+                <button class="ui-btn sm" @click="openEditRuleEditor(rule, idx)">
+                  <Edit2 :size="12" />
+                  <span>{{ t('routing.btn_edit_rule') }}</span>
+                </button>
+                <button class="ui-btn icon sm" @click="duplicateRule(idx)" :title="t('routing.btn_copy_rule')">
+                  <Copy :size="12" />
+                </button>
+                <button class="ui-btn icon sm danger" @click="deleteRule(idx)" :title="t('routing.btn_del_rule')">
+                  <Trash2 :size="12" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1457,6 +1586,22 @@ onUnmounted(() => {
         </div>
       </div>
     </main>
+
+    <ConfigDiffModal
+      :visible="showRoutingDiffModal"
+      :config-name="currentSelectedConfig"
+      :original-content="diffOriginalText"
+      :current-content="diffCurrentText"
+      :saving="savingFromDiff"
+      :reload-after-save="currentSelectedConfig === activeRunningConfig"
+      :safe-apply="false"
+      :custom-title="t('routing.diff_title', { name: currentSelectedConfig })"
+      :confirm-label="t('routing.diff_confirm_save')"
+      :validate-state="diffValidateState"
+      :validate-message="diffValidateMessage"
+      @close="showRoutingDiffModal = false"
+      @confirm-save="confirmSaveFromRoutingDiff"
+    />
   </div>
 </template>
 
@@ -2967,6 +3112,9 @@ onUnmounted(() => {
   }
   .routing-table {
     min-width: 640px;
+  }
+  .routing-mobile-cards {
+    padding: var(--sp-2);
   }
 }
 </style>

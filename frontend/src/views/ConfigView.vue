@@ -71,10 +71,8 @@ import {
 
 const routingPresetsList = computed<RoutingPreset[]>(() => getRoutingPresets())
 const routingSyntaxGuideList = computed<SyntaxDocSection[]>(() => getRoutingSyntaxGuide())
-import { EditorState, StateField, StateEffect } from '@codemirror/state'
-import { EditorView, lineNumbers, keymap, Decoration, type DecorationSet } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
+import { loadCodeMirror, type CodeMirrorBundle, type LazyEditorView } from '../utils/codeMirrorLoader'
+import { apiFetch, fetchJsonCached, getCachedJson, invalidateApiCache } from '../utils/apiClient'
 
 interface BackupItem {
   name: string
@@ -158,7 +156,8 @@ const currentMode = ref<Mode>('form')
 const activeSection = ref<FormSection>('global')
 
 const editorContainer = ref<HTMLDivElement | null>(null)
-const editorView = shallowRef<EditorView | null>(null)
+const editorView = shallowRef<LazyEditorView | null>(null)
+let cmBundle: CodeMirrorBundle | null = null
 
 function backToProfilesList() {
   if (editorView.value) {
@@ -246,33 +245,7 @@ const showSyntaxErrorModal = ref(false)
 const currentErrorProfile = ref<ConfigProfile | null>(null)
 const showDnsSyntaxDoc = ref(false)
 
-// CodeMirror Error Line Decoration
-const setErrorLineEffect = StateEffect.define<number | null>()
-
-const errorLineField = StateField.define<DecorationSet>({
-  create() {
-    return Decoration.none
-  },
-  update(decorations, tr) {
-    decorations = decorations.map(tr.changes)
-    for (const e of tr.effects) {
-      if (e.is(setErrorLineEffect)) {
-        if (e.value === null || e.value <= 0 || e.value > tr.state.doc.lines) {
-          decorations = Decoration.none
-        } else {
-          const line = tr.state.doc.line(e.value)
-          decorations = Decoration.set([
-            Decoration.line({
-              attributes: { class: 'cm-error-line' }
-            }).range(line.from)
-          ])
-        }
-      }
-    }
-    return decorations
-  },
-  provide: f => EditorView.decorations.from(f)
-})
+// CodeMirror Error Line Decoration is provided lazily by codeMirrorLoader.ts
 
 function findErrorLineInContent(content: string, msg: string): { line: number; col?: number; message: string } | null {
   if (!msg) return null
@@ -420,21 +393,21 @@ const erroneousSection = computed<FormSection | null>(() => {
   return null
 })
 
-function highlightErrorLineInEditor(lineNum?: number | null) {
+async function highlightErrorLineInEditor(lineNum?: number | null) {
   const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
   if (!isAttached) {
     if (editorContainer.value) {
-      initEditor(configContent.value)
+      await initEditor(configContent.value)
     } else {
       return
     }
   }
-  if (!editorView.value) return
+  if (!editorView.value || !cmBundle) return
 
   const target = lineNum || errorLineInfo.value?.line || activeSyntaxError.value?.line
   if (!target || target <= 0) {
     editorView.value.dispatch({
-      effects: setErrorLineEffect.of(null)
+      effects: cmBundle.setErrorLineEffect.of(null)
     })
     return
   }
@@ -442,7 +415,7 @@ function highlightErrorLineInEditor(lineNum?: number | null) {
   const validLine = Math.min(Math.max(1, target), doc.lines)
   const line = doc.line(validLine)
   editorView.value.dispatch({
-    effects: setErrorLineEffect.of(validLine),
+    effects: cmBundle.setErrorLineEffect.of(validLine),
     selection: { anchor: line.from },
     scrollIntoView: true
   })
@@ -456,10 +429,10 @@ async function switchToCodeAndLocate(targetLine?: number) {
   await nextTick()
   const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
   if (!isAttached && editorContainer.value) {
-    initEditor(configContent.value)
+    await initEditor(configContent.value)
   }
   const lineToJump = targetLine || errorLineInfo.value?.line || activeSyntaxError.value?.line || 1
-  highlightErrorLineInEditor(lineToJump)
+  await highlightErrorLineInEditor(lineToJump)
 }
 
 function quickInsertDnsRule(condition: string, preferredTarget?: string) {
@@ -809,8 +782,10 @@ const routingHealthReport = computed<RoutingHealthReport>(() => {
 const showSubModal = ref(false)
 const editingSub = ref<ConfigSubItem>({ tag: '', url: '' })
 
-// Initialize CodeMirror editor
-function initEditor(content: string) {
+// Initialize CodeMirror editor lazily (CodeMirror bundle only loads in Code Mode)
+async function initEditor(content: string) {
+  if (!editorContainer.value) return
+  const cm = cmBundle || (cmBundle = await loadCodeMirror())
   if (!editorContainer.value) return
 
   if (editorView.value) {
@@ -821,15 +796,15 @@ function initEditor(content: string) {
 
   const textToLoad = content ?? configContent.value ?? ''
 
-  const startState = EditorState.create({
+  const startState = cm.EditorState.create({
     doc: textToLoad,
     extensions: [
-      lineNumbers(),
-      history(),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      errorLineField,
-      EditorView.updateListener.of((update) => {
+      cm.lineNumbers(),
+      cm.history(),
+      cm.keymap.of([...cm.defaultKeymap, ...cm.historyKeymap]),
+      cm.syntaxHighlighting(cm.defaultHighlightStyle, { fallback: true }),
+      cm.errorLineField,
+      cm.EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           configContent.value = update.state.doc.toString()
           isDirty.value = true
@@ -837,16 +812,16 @@ function initEditor(content: string) {
             const rechecked = findErrorLineInContent(configContent.value, activeSyntaxError.value.message)
             if (rechecked) {
               activeSyntaxError.value = rechecked
-              if (editorView.value && rechecked.line) {
+              if (editorView.value && rechecked.line && cmBundle) {
                 const doc = editorView.value.state.doc
                 const validLine = Math.min(rechecked.line, doc.lines)
-                editorView.value.dispatch({ effects: setErrorLineEffect.of(validLine) })
+                editorView.value.dispatch({ effects: cmBundle.setErrorLineEffect.of(validLine) })
               }
             }
           }
         }
       }),
-      EditorView.theme({
+      cm.EditorView.theme({
         '&': {
           height: '100%',
           fontSize: 'var(--fs-sm)',
@@ -870,7 +845,7 @@ function initEditor(content: string) {
     ]
   })
 
-  editorView.value = new EditorView({
+  editorView.value = new cm.EditorView({
     state: startState,
     parent: editorContainer.value
   })
@@ -888,7 +863,7 @@ function setEditorText(text: string) {
   const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
   if (!isAttached) {
     if (editorContainer.value) {
-      initEditor(text)
+      void initEditor(text)
     }
     return
   }
@@ -900,16 +875,55 @@ function setEditorText(text: string) {
   }
 }
 
-async function fetchConfigProfiles() {
+async function fetchConfigProfiles(force = false) {
   try {
-    const res = await fetch('/api/configs')
-    if (res.ok) {
-      const data = await res.json()
+    if (!force && configProfiles.value.length === 0) {
+      const cached = getCachedJson<any>('/api/configs', 60_000)
+      if (cached) {
+        configProfiles.value = cached.configs || []
+        activeRunningConfig.value = cached.currentActive || 'config.dae'
+      }
+    }
+    const data = await fetchJsonCached<any>('/api/configs', { ttlMs: 3_000, force })
+    if (data) {
       configProfiles.value = data.configs || []
       activeRunningConfig.value = data.currentActive || 'config.dae'
     }
   } catch (e) {
     console.error('Fetch config profiles failed:', e)
+  }
+}
+
+async function quickCloneProfile(sourceName: string) {
+  try {
+    const resRaw = await apiFetch(`/api/config?name=${encodeURIComponent(sourceName)}`)
+    if (!resRaw.ok) {
+      toast.error(t('config.clone_fail', { error: `HTTP ${resRaw.status}` }))
+      return
+    }
+    const rawData = await resRaw.json()
+    const base = sourceName.replace(/\.dae$/i, '')
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, '')
+    const cloneName = `${base}-copy-${stamp}.dae`
+    const resCreate = await apiFetch('/api/configs/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: cloneName,
+        note: `Cloned from ${sourceName}`,
+        content: rawData.content || ''
+      })
+    })
+    const created = await resCreate.json()
+    if (resCreate.ok && created.ok) {
+      invalidateApiCache('/api/configs')
+      await fetchConfigProfiles(true)
+      toast.success(t('config.clone_success', { name: created.name || cloneName }))
+    } else {
+      toast.error(t('config.clone_fail', { error: created.error || created.details || '' }))
+    }
+  } catch (e: any) {
+    toast.error(t('config.clone_fail', { error: e?.message || e }))
   }
 }
 
@@ -994,11 +1008,11 @@ async function openEditProfile(name: string, targetTab?: FormSection, jumpToCode
   if (jumpToCode || currentMode.value === 'code') {
     const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
     if (!isAttached && editorContainer.value) {
-      initEditor(configContent.value)
+      await initEditor(configContent.value)
     }
     const lineToHighlight = errorLineInfo.value?.line || activeSyntaxError.value?.line
     if (lineToHighlight) {
-      highlightErrorLineInEditor(lineToHighlight)
+      await highlightErrorLineInEditor(lineToHighlight)
     }
   } else {
     if (targetTab) {
@@ -1354,11 +1368,11 @@ async function switchMode(mode: Mode) {
       await nextTick()
       const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
       if (!isAttached && editorContainer.value) {
-        initEditor(configContent.value)
+        await initEditor(configContent.value)
       }
       const lineToHighlight = errorLineInfo.value?.line || activeSyntaxError.value?.line
       if (lineToHighlight) {
-        highlightErrorLineInEditor(lineToHighlight)
+        await highlightErrorLineInEditor(lineToHighlight)
       }
     }
     return
@@ -1372,13 +1386,13 @@ async function switchMode(mode: Mode) {
     await nextTick()
     const isAttached = !!(editorView.value && editorContainer.value && editorContainer.value.contains(editorView.value.dom))
     if (!isAttached && editorContainer.value) {
-      initEditor(configContent.value)
+      await initEditor(configContent.value)
     } else if (editorView.value) {
       setEditorText(configContent.value)
     }
     const lineToHighlight = errorLineInfo.value?.line || activeSyntaxError.value?.line
     if (lineToHighlight) {
-      highlightErrorLineInEditor(lineToHighlight)
+      await highlightErrorLineInEditor(lineToHighlight)
     }
   } else {
     currentMode.value = 'form'
@@ -1434,8 +1448,8 @@ async function validateContent(content: string, showAlert = true) {
       }
     } else {
       activeSyntaxError.value = null
-      if (editorView.value) {
-        editorView.value.dispatch({ effects: setErrorLineEffect.of(null) })
+      if (editorView.value && cmBundle) {
+        editorView.value.dispatch({ effects: cmBundle.setErrorLineEffect.of(null) })
       }
     }
   } catch (e: any) {
@@ -2126,7 +2140,7 @@ onBeforeUnmount(() => {
         />
       </header>
 
-      <div class="profiles-table-container">
+      <div class="profiles-table-container ui-desktop-table">
         <table class="profiles-table">
           <thead>
             <tr>
@@ -2245,6 +2259,73 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Mobile Card View (<= 640px) -->
+      <div class="ui-mobile-cards">
+        <div
+          v-for="p in configProfiles"
+          :key="'m-' + p.name"
+          class="ui-mcard"
+          :class="{ active: p.isActive }"
+        >
+          <div class="ui-mcard-row">
+            <div class="ui-mcard-title">
+              <input
+                type="checkbox"
+                :value="p.name"
+                v-model="selectedProfileNames"
+                :disabled="p.isActive"
+                @click.stop
+              />
+              <FileCode :size="14" class="text-info flex-shrink-0" />
+              <span class="truncate">{{ p.name }}</span>
+            </div>
+            <span v-if="p.isActive" class="ui-badge ok">{{ t('config.status_active') }}</span>
+            <span
+              v-else-if="p.isValid === false"
+              class="ui-badge err"
+              @click.stop="openErrorModal(p)"
+            >{{ t('config.status_invalid') }}</span>
+            <span v-else class="ui-badge">{{ t('config.status_inactive') }}</span>
+          </div>
+          <div class="ui-mcard-meta">
+            <span v-if="p.note">{{ p.note }}</span>
+            <span class="ui-badge">{{ t('config.profile_rules_count', { count: p.rulesCount || 0 }) }}</span>
+            <span class="ui-badge">{{ t('config.profile_nodes_count', { count: p.nodesCount || 0 }) }}</span>
+            <span class="mono">{{ formatDate(p.modTime) }}</span>
+          </div>
+          <div class="ui-mcard-actions">
+            <button class="ui-btn primary sm" @click="openEditProfile(p.name)">
+              <Edit2 :size="12" />
+              <span>{{ t('config.action_edit') }}</span>
+            </button>
+            <button
+              v-if="!p.isActive"
+              class="ui-btn sm"
+              :disabled="activatingConfig"
+              @click="activateSelectedProfile(p.name)"
+            >
+              <Check :size="12" />
+              <span>{{ t('config.action_activate') }}</span>
+            </button>
+            <button class="ui-btn sm" @click="quickCloneProfile(p.name)" :title="t('config.btn_clone_quick')">
+              <Copy :size="12" />
+              <span>{{ t('config.btn_clone_quick') }}</span>
+            </button>
+            <button class="ui-btn icon sm" @click="downloadProfile(p.name)" :title="t('config.btn_download_profile')">
+              <Download :size="12" />
+            </button>
+            <button
+              v-if="!p.isActive"
+              class="ui-btn icon sm danger"
+              @click="deleteProfile(p.name)"
+              :title="t('common.delete')"
+            >
+              <Trash2 :size="12" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -4164,6 +4245,8 @@ onBeforeUnmount(() => {
       :saving="saving"
       :reload-after-save="reloadAfterSave"
       :safe-apply="safeApply"
+      :validate-state="validating ? 'checking' : (validationStatus.checked ? (validationStatus.valid ? 'valid' : 'invalid') : 'idle')"
+      :validate-message="validationStatus.message || ''"
       @close="showDiffModal = false"
       @confirm-save="saveConfig"
     />
