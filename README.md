@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-v1.5.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -64,7 +65,15 @@
 
 ---
 
-### 6. 系统服务管理与一键自检 (Service & Diagnostics)
+### 6. 实时日志、连接审计与局域网设备 (Logs & Connections Audit)
+实时流式查看内核运行日志、按级别/模块/关键字过滤，支持实时连接审计、按来源设备聚合与一键添加快捷分流规则。
+<p align="center">
+  <img src="docs/screenshots/logs.png" width="100%" alt="daeX Logs and Connections Audit" />
+</p>
+
+---
+
+### 7. 系统服务管理与一键自检 (Service & Diagnostics)
 无缝对接 systemd 守护进程，提供运行指标（PID、内存、CPU、运行时长）、启动/停止/重启/重载全生命周期操作，内置一键系统健康诊断报告。
 <p align="center">
   <img src="docs/screenshots/service.png" width="100%" alt="daeX Service Management" />
@@ -72,7 +81,25 @@
 
 ---
 
+### 8. 在线系统更新与规则库升级 (System & GeoDB Update)
+支持 `dae` 内核程序、`daeX` 控制台自更新与 `geoip.dat` / `geosite.dat` / URL 规则列表一键多通道容灾更新，内置 SHA-256 校验与离线升级包上传。
+<p align="center">
+  <img src="docs/screenshots/update.png" width="100%" alt="daeX System Update" />
+</p>
+
+---
+
+### 9. 系统设置、安全防护与自动化备份 (Settings & Automation)
+支持深浅双主题与中英双语即时切换、账户凭据管理、LAN-Only 私网访问防护、定时自动备份与订阅/规则自动更新调度。
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="100%" alt="daeX Settings" />
+</p>
+
+---
+
 ## 🌟 核心功能特性
+
+- 🎨 **v1.5.0 紧凑极简控制台（V4 设计规范）**：参考 UniFi 管理后台重构全站界面，采用 56px 可折叠图标侧栏 + 48px 紧凑顶栏 + `⌘K` / `Ctrl+K` 全局命令面板；严格收敛为 5 档字号（`11–16px`）与 3 档字重，内置自托管离线 Inter + JetBrains Mono 字体子集，深/浅双主题 100% 由语义 CSS 变量驱动。
 
 - 🚀 **单二进制嵌入架构 & Docker 部署**：基于 Go 标准库后端 + 嵌入式 Vue 3 单页前端，无外置依赖，支持单二进制 systemd 与官方 `Dockerfile` / `docker-compose.yml` 容器化部署。
 - 🔐 **登录鉴权与局域网安全防护**：强制 HttpOnly Session Cookie 鉴权拦截所有管理 API，密码采用加盐迭代 HMAC-SHA256 哈希落盘（零明文存储），内置默认弱密码顶部提醒与 **仅允许局域网私网访问 (LAN-Only)** 一键开关。
@@ -138,7 +165,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.4.0 .
+docker build -t daex:v1.5.0 .
 
 docker run -d \
   --name daex \
@@ -151,7 +178,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.4.0
+  daex:v1.5.0
 ```
 
 > **挂载说明**：

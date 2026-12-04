@@ -1,4 +1,8 @@
 import { createApp } from 'vue'
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource/jetbrains-mono/latin-400.css'
+import './styles/tokens.css'
+import './styles/base.css'
 import App from './App.vue'
 
 // Global fetch interceptor: redirect cleanly to Login gate when session expires (HTTP 401)

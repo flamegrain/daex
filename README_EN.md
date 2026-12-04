@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Version-v1.5.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -64,7 +65,15 @@ Parse and manage VLESS, VMess, Trojan, Shadowsocks, Hysteria2 protocols. Schedul
 
 ---
 
-### 6. System Service Management & Health Diagnostics
+### 6. Live Logs, Connections Audit & LAN Devices
+Stream real-time kernel logs with level/module filtering, inspect active connections by LAN device, and insert one-click Direct / Proxy / Block routing rules.
+<p align="center">
+  <img src="docs/screenshots/en/logs.png" width="100%" alt="daeX Logs and Connections Audit" />
+</p>
+
+---
+
+### 7. System Service Management & Health Diagnostics
 Seamless integration with systemd daemon: live metrics (PID, Memory, CPU, Uptime), full lifecycle actions (Start, Stop, Restart, Reload), and automated system diagnostic health checks.
 <p align="center">
   <img src="docs/screenshots/en/service.png" width="100%" alt="daeX Service Management" />
@@ -72,7 +81,25 @@ Seamless integration with systemd daemon: live metrics (PID, Memory, CPU, Uptime
 
 ---
 
+### 8. System Updates & GeoDB Rule Lists
+Resilient multi-mirror updates for `dae` core, `daeX` console self-update, and `geoip.dat` / `geosite.dat` / URL rule lists with SHA-256 verification and offline `.zip` upload.
+<p align="center">
+  <img src="docs/screenshots/en/update.png" width="100%" alt="daeX System Update" />
+</p>
+
+---
+
+### 9. Settings, Security & Automation
+Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only RFC1918 guard, scheduled backups with Diff preview, and automated subscription/rule refresh.
+<p align="center">
+  <img src="docs/screenshots/en/settings.png" width="100%" alt="daeX Settings" />
+</p>
+
+---
+
 ## 🌟 Key Features
+
+- 🎨 **v1.5.0 Compact Minimal Console (V4 Design Spec)**: UniFi-inspired high-density interface with a collapsible 56px icon rail (expandable to 200px), 48px top bar, and `⌘K` / `Ctrl+K` command palette; strict 5-step type scale (`11–16px`), 3 font weights, bundled offline Inter + JetBrains Mono subsets, and pure token-driven dark/light themes.
 
 - 🚀 **Single Embedded Binary & Docker Support**: Go standard library backend with an embedded Vue 3 SPA. Zero external runtime dependencies, deployable via systemd or the included `Dockerfile` & `docker-compose.yml`.
 - 🔐 **Session Authentication & LAN-Only Guard**: Enforced HttpOnly session cookie auth across all management APIs, salted iterative HMAC-SHA256 password storage (zero plaintext), default-password warning banner, and one-click **LAN-Only (RFC1918)** access restriction.
@@ -131,7 +158,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.4.0 .
+docker build -t daex:v1.5.0 .
 
 docker run -d \
   --name daex \
@@ -144,7 +171,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.4.0
+  daex:v1.5.0
 ```
 
 > **Volume Notes**:

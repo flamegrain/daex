@@ -114,8 +114,8 @@ const emit = defineEmits<{
 .sub-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(2, 6, 23, 0.72);
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -128,8 +128,8 @@ const emit = defineEmits<{
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-card, #0f172a);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
@@ -139,21 +139,21 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
 }
 .sub-modal-header h3 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
-  color: var(--text-main, #f8fafc);
+  font-size: var(--fs-lg);
+  color: var(--text-main);
 }
 .close-btn {
   background: transparent;
   border: none;
-  color: var(--text-muted, #94a3b8);
-  font-size: 22px;
+  color: var(--text-muted);
+  font-size: var(--fs-lg);
   cursor: pointer;
 }
 .sub-modal-body {
@@ -167,16 +167,16 @@ const emit = defineEmits<{
   justify-content: center;
   gap: 10px;
   padding: 36px;
-  color: var(--text-muted, #94a3b8);
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
 }
 .sub-nodes-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 10px;
-  font-size: 13px;
-  color: var(--text-muted, #94a3b8);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
 }
 .btn-text {
   display: inline-flex;
@@ -184,26 +184,26 @@ const emit = defineEmits<{
   gap: 5px;
   background: transparent;
   border: none;
-  color: #38bdf8;
-  font-size: 12.5px;
+  color: var(--accent);
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .sub-nodes-table-wrap {
   max-height: 400px;
   overflow-y: auto;
-  border: 1px solid var(--border-color, #1e293b);
+  border: 1px solid var(--border-color);
   border-radius: 8px;
 }
 .sub-nodes-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .sub-nodes-table th,
 .sub-nodes-table td {
   padding: 8px 10px;
   text-align: left;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
   vertical-align: middle;
 }
 .sub-nodes-table th {
@@ -213,15 +213,15 @@ const emit = defineEmits<{
   cursor: pointer;
 }
 .sub-nodes-table tbody tr.row-selected {
-  background: rgba(14, 165, 233, 0.1);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .proto-badge-sm {
   padding: 2px 6px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
-  background: rgba(56, 189, 248, 0.15);
-  color: #38bdf8;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
   white-space: nowrap;
 }
 .name-cell {
@@ -237,7 +237,7 @@ const emit = defineEmits<{
   line-height: 1.4;
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .sub-modal-actions {
   display: flex;
@@ -251,7 +251,7 @@ const emit = defineEmits<{
   gap: 6px;
   padding: 7px 14px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -259,12 +259,12 @@ const emit = defineEmits<{
 }
 .btn.secondary {
   background: transparent;
-  border-color: var(--border-color, #334155);
-  color: var(--text-main, #e2e8f0);
+  border-color: var(--border-color);
+  color: var(--text-main);
 }
 .btn.primary {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent));
+  color: var(--text-on-accent);
 }
 .btn:disabled {
   opacity: 0.55;

@@ -56,7 +56,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   position: fixed;
   top: 18px;
   right: 18px;
-  z-index: 9999;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -70,37 +70,37 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   gap: 9px;
   padding: 11px 14px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.45;
-  background: var(--bg-card, #0f172a);
-  color: var(--text-main, #f8fafc);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
   white-space: pre-line;
 }
 .global-toast-item.success {
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 .global-toast-item.success .toast-icon {
-  color: #34d399;
+  color: var(--ok);
 }
 .global-toast-item.error {
-  border-color: rgba(239, 68, 68, 0.5);
+  border-color: color-mix(in srgb, var(--err) 50%, transparent);
 }
 .global-toast-item.error .toast-icon {
-  color: #f87171;
+  color: var(--err);
 }
 .global-toast-item.warn {
-  border-color: rgba(245, 158, 11, 0.5);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
 }
 .global-toast-item.warn .toast-icon {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .global-toast-item.info {
-  border-color: rgba(56, 189, 248, 0.45);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .global-toast-item.info .toast-icon {
-  color: #38bdf8;
+  color: var(--accent);
 }
 .toast-icon {
   flex-shrink: 0;
@@ -113,7 +113,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 .toast-close {
   background: transparent;
   border: none;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
   cursor: pointer;
   padding: 2px;
   display: inline-flex;
@@ -131,8 +131,8 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 .global-confirm-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9998;
-  background: rgba(2, 6, 23, 0.68);
+  z-index: var(--z-toast);
+  background: color-mix(in srgb, var(--bg-panel) 68%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -142,8 +142,8 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 .global-confirm-card {
   width: 100%;
   max-width: 420px;
-  background: var(--bg-card, #0f172a);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   padding: 20px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
@@ -156,18 +156,18 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 }
 .confirm-head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--text-main, #f8fafc);
+  color: var(--text-main);
 }
 .confirm-icon {
-  color: #fbbf24;
+  color: var(--warn);
 }
 .confirm-body {
   margin: 0 0 18px;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   line-height: 1.55;
-  color: var(--text-muted, #cbd5e1);
+  color: var(--text-muted);
   white-space: pre-line;
 }
 .confirm-actions {
@@ -178,18 +178,18 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 .confirm-btn {
   padding: 7px 15px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
 }
 .confirm-btn.secondary {
   background: transparent;
-  border-color: var(--border-color, #334155);
-  color: var(--text-main, #e2e8f0);
+  border-color: var(--border-color);
+  color: var(--text-main);
 }
 .confirm-btn.primary {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent));
+  color: var(--text-on-accent);
 }
 </style>

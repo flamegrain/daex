@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { theme, t } from '../composables/useSettings'
+import { t } from '../composables/useSettings'
 
 export interface TrafficPoint {
   timestamp: number
@@ -14,7 +14,7 @@ const props = defineProps<{
 
 const wrapEl = ref<HTMLDivElement | null>(null)
 const width = ref(640)
-const height = ref(250)
+const height = ref(216)
 const hoverIdx = ref<number | null>(null)
 
 let ro: ResizeObserver | null = null
@@ -38,7 +38,7 @@ onUnmounted(() => {
   ro?.disconnect()
 })
 
-const pad = { top: 34, right: 16, bottom: 26, left: 60 }
+const pad = { top: 26, right: 36, bottom: 24, left: 66 }
 
 const plotW = computed(() => Math.max(100, width.value - pad.left - pad.right))
 const plotH = computed(() => Math.max(80, height.value - pad.top - pad.bottom))
@@ -129,7 +129,7 @@ const upAreaPath = computed(() => buildAreaPath(upLinePath.value, upCoords.value
 const xLabels = computed(() => {
   const n = points.value.length
   if (n === 0) return []
-  const maxLabels = Math.max(2, Math.floor(plotW.value / 95))
+  const maxLabels = Math.max(2, Math.floor(plotW.value / 96))
   const step = Math.max(1, Math.ceil((n - 1) / (maxLabels - 1)))
   const out: { x: number; label: string }[] = []
   for (let i = 0; i < n; i += step) {
@@ -141,9 +141,8 @@ const xLabels = computed(() => {
   return out
 })
 
-const isLight = computed(() => theme.value === 'light')
-const downLabel = computed(() => `${t('dashboard.chart_download')} (MB/s)`)
-const upLabel = computed(() => `${t('dashboard.chart_upload')} (MB/s)`)
+const downLabel = computed(() => t('dashboard.chart_download'))
+const upLabel = computed(() => t('dashboard.chart_upload'))
 
 const hoveredPoint = computed(() => {
   if (hoverIdx.value === null) return null
@@ -181,11 +180,9 @@ function onMouseLeave() {
   <div
     ref="wrapEl"
     class="svg-speed-chart"
-    :class="{ light: isLight }"
     @mousemove="onMouseMove"
     @mouseleave="onMouseLeave"
   >
-    <!-- Legend -->
     <div class="chart-legend">
       <span class="legend-item">
         <span class="legend-dot down"></span>
@@ -200,12 +197,12 @@ function onMouseLeave() {
     <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`" class="speed-svg">
       <defs>
         <linearGradient id="daexDownGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34" />
-          <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0" />
+          <stop offset="0%" style="stop-color: var(--accent); stop-opacity: 0.14" />
+          <stop offset="100%" style="stop-color: var(--accent); stop-opacity: 0" />
         </linearGradient>
         <linearGradient id="daexUpGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#10b981" stop-opacity="0.34" />
-          <stop offset="100%" stop-color="#10b981" stop-opacity="0.0" />
+          <stop offset="0%" style="stop-color: var(--ok); stop-opacity: 0.12" />
+          <stop offset="100%" style="stop-color: var(--ok); stop-opacity: 0" />
         </linearGradient>
       </defs>
 
@@ -216,16 +213,9 @@ function onMouseLeave() {
           :x2="width - pad.right"
           :y1="tk.y"
           :y2="tk.y"
-          :stroke="isLight ? '#f1f5f9' : '#1e293b'"
-          stroke-width="1"
+          class="grid-line"
         />
-        <text
-          :x="pad.left - 8"
-          :y="tk.y + 4"
-          text-anchor="end"
-          font-size="11"
-          fill="#64748b"
-        >
+        <text :x="pad.left - 8" :y="tk.y + 4" text-anchor="end" class="axis-label">
           {{ tk.label }}
         </text>
       </g>
@@ -236,8 +226,7 @@ function onMouseLeave() {
         :x2="width - pad.right"
         :y1="pad.top + plotH"
         :y2="pad.top + plotH"
-        :stroke="isLight ? '#e2e8f0' : '#334155'"
-        stroke-width="1"
+        class="axis-line"
       />
       <text
         v-for="(xl, idx) in xLabels"
@@ -245,8 +234,7 @@ function onMouseLeave() {
         :x="xl.x"
         :y="height - 6"
         text-anchor="middle"
-        font-size="11"
-        fill="#64748b"
+        class="axis-label"
       >
         {{ xl.label }}
       </text>
@@ -255,13 +243,13 @@ function onMouseLeave() {
       <path v-if="downAreaPath" :d="downAreaPath" fill="url(#daexDownGrad)" />
       <path v-if="upAreaPath" :d="upAreaPath" fill="url(#daexUpGrad)" />
 
-      <!-- Smooth Lines -->
+      <!-- Thin 1.5px Lines -->
       <path
         v-if="downLinePath"
         :d="downLinePath"
         fill="none"
-        stroke="#38bdf8"
-        stroke-width="2"
+        class="line-down"
+        stroke-width="1.5"
         stroke-linejoin="round"
         stroke-linecap="round"
       />
@@ -269,8 +257,8 @@ function onMouseLeave() {
         v-if="upLinePath"
         :d="upLinePath"
         fill="none"
-        stroke="#10b981"
-        stroke-width="2"
+        class="line-up"
+        stroke-width="1.5"
         stroke-linejoin="round"
         stroke-linecap="round"
       />
@@ -282,33 +270,32 @@ function onMouseLeave() {
           :x2="hoveredPoint.x"
           :y1="pad.top"
           :y2="pad.top + plotH"
-          :stroke="isLight ? '#94a3b8' : '#475569'"
-          stroke-width="1"
+          class="crosshair-line"
           stroke-dasharray="3 3"
         />
-        <circle :cx="hoveredPoint.x" :cy="hoveredPoint.downY" r="4" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5" />
-        <circle :cx="hoveredPoint.x" :cy="hoveredPoint.upY" r="4" fill="#10b981" stroke="#0f172a" stroke-width="1.5" />
+        <circle :cx="hoveredPoint.x" :cy="hoveredPoint.downY" r="3.5" class="point-down" />
+        <circle :cx="hoveredPoint.x" :cy="hoveredPoint.upY" r="3.5" class="point-up" />
       </g>
     </svg>
 
-    <!-- Hover Tooltip -->
     <div
       v-if="hoveredPoint"
       class="chart-tooltip"
-      :class="{ light: isLight }"
       :style="{
-        left: hoveredPoint.alignRight ? `${Math.max(8, hoveredPoint.x - 168)}px` : `${Math.min(width - 170, hoveredPoint.x + 12)}px`,
-        top: `${pad.top + 8}px`
+        left: hoveredPoint.alignRight ? `${Math.max(8, hoveredPoint.x - 156)}px` : `${Math.min(width - 160, hoveredPoint.x + 12)}px`,
+        top: `${pad.top + 6}px`
       }"
     >
       <div class="tt-time">{{ hoveredPoint.time }}</div>
       <div class="tt-row">
         <span class="tt-dot down"></span>
-        <span>{{ downLabel }}: <b>{{ hoveredPoint.down }} MB/s</b></span>
+        <span>{{ downLabel }}</span>
+        <span class="tt-val t-num">{{ hoveredPoint.down }} MB/s</span>
       </div>
       <div class="tt-row">
         <span class="tt-dot up"></span>
-        <span>{{ upLabel }}: <b>{{ hoveredPoint.up }} MB/s</b></span>
+        <span>{{ upLabel }}</span>
+        <span class="tt-val t-num">{{ hoveredPoint.up }} MB/s</span>
       </div>
     </div>
   </div>
@@ -319,7 +306,7 @@ function onMouseLeave() {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 230px;
+  min-height: 216px;
   user-select: none;
 }
 .speed-svg {
@@ -327,66 +314,89 @@ function onMouseLeave() {
   width: 100%;
   height: 100%;
 }
+.grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.axis-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.axis-label {
+  fill: var(--text-3);
+  font-size: var(--fs-xs);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.line-down {
+  stroke: var(--accent);
+}
+.line-up {
+  stroke: var(--ok);
+}
+.crosshair-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.point-down {
+  fill: var(--accent);
+  stroke: var(--bg-panel);
+  stroke-width: 1.5;
+}
+.point-up {
+  fill: var(--ok);
+  stroke: var(--bg-panel);
+  stroke-width: 1.5;
+}
 .chart-legend {
   position: absolute;
-  top: 2px;
-  right: 12px;
+  top: 0;
+  right: 8px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 12px;
-  color: #94a3b8;
+  gap: var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   pointer-events: none;
-}
-.svg-speed-chart.light .chart-legend {
-  color: #475569;
 }
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .legend-dot,
 .tt-dot {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
 }
 .legend-dot.down,
 .tt-dot.down {
-  background: #38bdf8;
+  background: var(--accent);
 }
 .legend-dot.up,
 .tt-dot.up {
-  background: #10b981;
+  background: var(--ok);
 }
 .chart-tooltip {
   position: absolute;
-  z-index: 10;
+  z-index: var(--z-sticky);
   pointer-events: none;
-  min-width: 156px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.94);
-  border: 1px solid #1e293b;
-  color: #e2e8f0;
-  font-size: 12px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-}
-.chart-tooltip.light {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: #e2e8f0;
-  color: #0f172a;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  min-width: 148px;
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  box-shadow: var(--shadow-pop);
 }
 .tt-time {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   margin-bottom: 4px;
-}
-.chart-tooltip.light .tt-time {
-  color: #64748b;
+  font-variant-numeric: tabular-nums;
 }
 .tt-row {
   display: flex;
@@ -394,5 +404,10 @@ function onMouseLeave() {
   gap: 6px;
   margin: 2px 0;
   white-space: nowrap;
+}
+.tt-val {
+  margin-left: auto;
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
 }
 </style>

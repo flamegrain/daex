@@ -100,8 +100,8 @@ function formatBytes(bytes: number) {
 .backup-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(2, 6, 23, 0.72);
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -111,8 +111,8 @@ function formatBytes(bytes: number) {
 .backup-modal-card {
   width: 92%;
   max-width: 680px;
-  background: var(--bg-card, #0f172a);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
@@ -122,22 +122,22 @@ function formatBytes(bytes: number) {
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
 }
 .backup-modal-header h3 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--text-main, #f8fafc);
+  color: var(--text-main);
 }
 .close-btn {
   background: transparent;
   border: none;
-  color: var(--text-muted, #94a3b8);
-  font-size: 22px;
+  color: var(--text-muted);
+  font-size: var(--fs-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -152,18 +152,18 @@ function formatBytes(bytes: number) {
   flex: 1;
   padding: 8px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-color, #334155);
-  background: var(--bg-main, #090d16);
-  color: var(--text-main, #f8fafc);
-  font-size: 13px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-main);
+  color: var(--text-main);
+  font-size: var(--fs-md);
 }
 .btn-create {
   padding: 8px 14px;
   border-radius: 8px;
   border: none;
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  color: #fff;
-  font-size: 13px;
+  background: linear-gradient(135deg, var(--accent), var(--accent));
+  color: var(--text-on-accent);
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -172,34 +172,34 @@ function formatBytes(bytes: number) {
   max-height: 400px;
   overflow-y: auto;
   margin-top: 12px;
-  border: 1px solid var(--border-color, #1e293b);
+  border: 1px solid var(--border-color);
   border-radius: 8px;
 }
 .empty-state {
   padding: 28px;
   text-align: center;
-  color: var(--text-muted, #94a3b8);
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
 }
 .backup-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .backup-table th,
 .backup-table td {
   padding: 9px 12px;
   text-align: left;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
 }
 .backup-table th {
   font-weight: 600;
-  color: var(--text-muted, #94a3b8);
-  background: rgba(15, 23, 42, 0.5);
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--bg-panel) 50%, transparent);
 }
 .name-cell {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: var(--text-main, #e2e8f0);
+  font-family: var(--font-mono);
+  color: var(--text-main);
 }
 .action-cell {
   display: flex;
@@ -213,22 +213,22 @@ function formatBytes(bytes: number) {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color);
   background: transparent;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
   cursor: pointer;
   text-decoration: none;
 }
 .btn-icon:hover {
-  color: #38bdf8;
-  border-color: #38bdf8;
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .btn-icon.restore:hover {
-  color: #34d399;
-  border-color: #34d399;
+  color: var(--ok);
+  border-color: var(--ok);
 }
 .btn-icon.delete:hover {
-  color: #f87171;
-  border-color: #f87171;
+  color: var(--err);
+  border-color: var(--err);
 }
 </style>

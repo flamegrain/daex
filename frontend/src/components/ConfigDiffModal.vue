@@ -96,8 +96,8 @@ const changedCount = computed(() =>
 .diff-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(2, 6, 23, 0.72);
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -110,8 +110,8 @@ const changedCount = computed(() =>
   max-height: 82vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg-card, #0f172a);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
@@ -121,7 +121,7 @@ const changedCount = computed(() =>
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
 }
 .diff-header-title {
   display: flex;
@@ -130,12 +130,12 @@ const changedCount = computed(() =>
 }
 .diff-header-title h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--text-main, #f8fafc);
+  color: var(--text-main);
 }
 .text-sky {
-  color: #38bdf8;
+  color: var(--accent);
 }
 .diff-icon-btn {
   display: inline-flex;
@@ -144,28 +144,28 @@ const changedCount = computed(() =>
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  border: 1px solid var(--border-color, #334155);
+  border: 1px solid var(--border-color);
   background: transparent;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
   cursor: pointer;
 }
 .diff-icon-btn:hover {
-  color: var(--text-main, #f8fafc);
-  border-color: #475569;
+  color: var(--text-main);
+  border-color: var(--border-strong);
 }
 .diff-summary-bar {
   padding: 10px 18px;
-  font-size: 13px;
-  color: var(--text-muted, #94a3b8);
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-color);
 }
 .diff-body {
   flex: 1;
   overflow: auto;
   padding: 10px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
-  background: var(--bg-main, #090d16);
+  background: var(--bg-main);
 }
 .diff-line {
   display: flex;
@@ -174,28 +174,28 @@ const changedCount = computed(() =>
   word-break: break-all;
 }
 .diff-line.diff-add {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
 }
 .diff-line.diff-del {
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--err) 16%, transparent);
+  color: var(--err);
 }
 .diff-line.diff-same {
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
 }
 .diff-gutter {
   width: 20px;
   flex-shrink: 0;
   user-select: none;
-  font-weight: 700;
+  font-weight: 600;
 }
 .diff-modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 18px;
-  border-top: 1px solid var(--border-color, #1e293b);
+  border-top: 1px solid var(--border-color);
 }
 .diff-btn {
   display: inline-flex;
@@ -203,25 +203,25 @@ const changedCount = computed(() =>
   gap: 6px;
   padding: 7px 14px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
 }
 .diff-btn.secondary {
   background: transparent;
-  border-color: var(--border-color, #334155);
-  color: var(--text-main, #e2e8f0);
+  border-color: var(--border-color);
+  color: var(--text-main);
 }
 .diff-btn.primary {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent), var(--accent));
+  color: var(--text-on-accent);
 }
 .diff-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 </style>

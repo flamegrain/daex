@@ -127,8 +127,8 @@ const emit = defineEmits<{
 .pm-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(2, 6, 23, 0.72);
+  z-index: var(--z-modal);
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -138,8 +138,8 @@ const emit = defineEmits<{
 .pm-card {
   width: 92%;
   max-width: 500px;
-  background: var(--bg-card, #0f172a);
-  border: 1px solid var(--border-color, #1e293b);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
@@ -152,24 +152,24 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color, #1e293b);
+  border-bottom: 1px solid var(--border-color);
 }
 .pm-header h3 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
-  color: var(--text-main, #f8fafc);
+  font-size: var(--fs-lg);
+  color: var(--text-main);
 }
 .text-danger {
-  color: #f87171;
+  color: var(--err);
 }
 .pm-close {
   background: transparent;
   border: none;
-  color: var(--text-muted, #94a3b8);
-  font-size: 22px;
+  color: var(--text-muted);
+  font-size: var(--fs-lg);
   cursor: pointer;
 }
 .pm-body {
@@ -183,9 +183,9 @@ const emit = defineEmits<{
 .pm-field label,
 .pm-label {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--text-main, #e2e8f0);
+  color: var(--text-main);
   margin-bottom: 4px;
 }
 .pm-input {
@@ -193,33 +193,33 @@ const emit = defineEmits<{
   box-sizing: border-box;
   padding: 8px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-color, #334155);
-  background: var(--bg-main, #090d16);
-  color: var(--text-main, #f8fafc);
-  font-size: 13px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-main);
+  color: var(--text-main);
+  font-size: var(--fs-md);
 }
 .pm-hint {
-  font-size: 11.5px;
-  color: var(--text-muted, #94a3b8);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
 .pm-danger-box {
   padding: 10px 12px;
   border-radius: 8px;
   margin-bottom: 12px;
-  font-size: 12.5px;
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
+  font-size: var(--fs-sm);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--err) 35%, transparent);
+  color: var(--err);
 }
 .pm-console {
   max-height: 220px;
   overflow: auto;
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--bg-main, #090d16);
-  border: 1px solid var(--border-color, #1e293b);
-  font-size: 12px;
-  color: #fca5a5;
+  background: var(--bg-main);
+  border: 1px solid var(--border-color);
+  font-size: var(--fs-sm);
+  color: var(--err);
 }
 .pm-console pre {
   margin: 0;
@@ -238,21 +238,21 @@ const emit = defineEmits<{
   gap: 6px;
   padding: 7px 14px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
 }
 .pm-btn.secondary {
   background: transparent;
-  border-color: var(--border-color, #334155);
-  color: var(--text-main, #e2e8f0);
+  border-color: var(--border-color);
+  color: var(--text-main);
 }
 .pm-btn.primary {
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
-  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent));
+  color: var(--text-on-accent);
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 </style>

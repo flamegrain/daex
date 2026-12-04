@@ -7,7 +7,6 @@ import {
   Server,
   Terminal,
   Settings,
-  CircleDot,
   RefreshCw,
   ArrowUpCircle,
   GitFork,
@@ -21,7 +20,10 @@ import {
   CheckCircle2,
   Sun,
   Moon,
-  Languages
+  Languages,
+  Search,
+  PanelLeftOpen,
+  PanelLeftClose
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
@@ -36,6 +38,7 @@ import { t, theme, lang, applyTheme, toggleTheme, toggleLang, isSystemUpdating, 
 import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
+import CommandPalette, { type PaletteItem } from './components/CommandPalette.vue'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -77,6 +80,83 @@ const daeStatus = ref<Record<string, any> | null>(null)
 const backendHealth = ref<Record<string, any> | null>(null)
 const loadingStatus = ref(false)
 const mobileMenuOpen = ref(false)
+
+// Navigation rail: collapsed icon rail (56px) by default, expandable to 200px with labels
+const RAIL_KEY = 'daex_rail_expanded'
+const railExpanded = ref(typeof localStorage !== 'undefined' && localStorage.getItem(RAIL_KEY) === '1')
+watch(railExpanded, (v) => {
+  try {
+    localStorage.setItem(RAIL_KEY, v ? '1' : '0')
+  } catch (_) {
+    // ignore storage errors (private mode)
+  }
+})
+
+interface NavEntry {
+  tab: Tab
+  icon: any
+  labelKey: string
+}
+const navGroups: { titleKey: string; items: NavEntry[] }[] = [
+  {
+    titleKey: 'nav.section.overview',
+    items: [
+      { tab: 'home', icon: Home, labelKey: 'nav.home' },
+      { tab: 'quick-setup', icon: Wand2, labelKey: 'nav.quick_setup' }
+    ]
+  },
+  {
+    titleKey: 'nav.section.core',
+    items: [
+      { tab: 'config', icon: FileText, labelKey: 'nav.config' },
+      { tab: 'routing', icon: GitFork, labelKey: 'nav.routing' },
+      { tab: 'nodes', icon: Server, labelKey: 'nav.nodes' },
+      { tab: 'logs', icon: Terminal, labelKey: 'nav.logs' }
+    ]
+  },
+  {
+    titleKey: 'nav.section.system',
+    items: [
+      { tab: 'service', icon: Activity, labelKey: 'nav.service' },
+      { tab: 'update', icon: ArrowUpCircle, labelKey: 'nav.update' },
+      { tab: 'settings', icon: Settings, labelKey: 'nav.settings' }
+    ]
+  }
+]
+
+const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
+const paletteItems = computed<PaletteItem[]>(() => [
+  ...navGroups.flatMap((g) =>
+    g.items.map((it) => ({
+      id: `nav-${it.tab}`,
+      label: t(it.labelKey),
+      group: 'pages' as const,
+      keywords: it.tab,
+      run: () => selectTab(it.tab)
+    }))
+  ),
+  { id: 'act-refresh', label: t('status.refresh'), group: 'actions', keywords: 'refresh status', run: () => refreshDaeStatus() },
+  { id: 'act-theme', label: t('app.toggle_theme_tip'), group: 'actions', keywords: 'theme dark light', run: () => toggleTheme() },
+  { id: 'act-lang', label: t('app.toggle_lang_tip'), group: 'actions', keywords: 'language english chinese', run: () => toggleLang() },
+  { id: 'act-rail', label: railExpanded.value ? t('rail.collapse') : t('rail.expand'), group: 'actions', keywords: 'sidebar', run: () => (railExpanded.value = !railExpanded.value) },
+  { id: 'act-logout', label: t('auth.logout_tip', { user: authUsername.value }), group: 'actions', keywords: 'logout sign out', run: () => handleLogout() }
+])
+
+const serviceActive = computed(() => daeStatus.value?.ActiveState === 'active')
+const daeVersionText = computed(
+  () =>
+    daeStatus.value?.runningVersion ||
+    daeStatus.value?.installedVersion ||
+    daeStatus.value?.version?.split(' ')[2] ||
+    '—'
+)
+const daexVersionText = computed(() => backendHealth.value?.version || daeStatus.value?.daexVersion || '—')
+const statusTooltip = computed(
+  () =>
+    `dae.service: ${daeStatus.value?.ActiveState || 'unknown'} · dae ${daeVersionText.value} · daeX ${daexVersionText.value} · ${
+      isMock.value ? t('status.env.mock') : t('status.env.prod')
+    }`
+)
 
 // Auth state
 const authChecked = ref(false)
@@ -312,12 +392,10 @@ onUnmounted(() => {
 
 <template>
   <!-- Auth Gate: Login Screen -->
-  <div v-if="authChecked && !authenticated" class="login-screen" :data-theme="theme">
+  <div v-if="authChecked && !authenticated" class="login-screen">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-logo lg">
-          <img src="/logo.png" alt="daeX" class="brand-logo-img" />
-        </div>
+        <img src="/logo.png" alt="daeX" class="login-logo" />
         <div>
           <h1>daeX</h1>
           <p>{{ t('auth.subtitle') }}</p>
@@ -325,10 +403,11 @@ onUnmounted(() => {
       </div>
 
       <form class="login-form" @submit.prevent="handleLogin">
-        <div class="login-field">
+        <div class="ui-field">
           <label>{{ t('auth.username') }}</label>
           <input
             v-model="loginUsername"
+            class="ui-input"
             type="text"
             placeholder="admin"
             autocomplete="username"
@@ -336,23 +415,24 @@ onUnmounted(() => {
           />
         </div>
 
-        <div class="login-field">
+        <div class="ui-field">
           <label>{{ t('auth.password') }}</label>
           <input
             v-model="loginPassword"
+            class="ui-input"
             type="password"
             :placeholder="t('auth.password_ph')"
             autocomplete="current-password"
           />
         </div>
 
-        <div v-if="loginError" class="login-error">
-          <ShieldAlert :size="15" />
+        <div v-if="loginError" class="ui-alert err">
+          <ShieldAlert :size="14" />
           <span>{{ loginError }}</span>
         </div>
 
-        <button type="submit" class="login-submit" :disabled="loggingIn">
-          <Lock :size="15" />
+        <button type="submit" class="ui-btn primary login-submit" :disabled="loggingIn">
+          <Lock :size="14" />
           <span>{{ loggingIn ? t('auth.signing_in') : t('auth.sign_in') }}</span>
         </button>
       </form>
@@ -364,217 +444,121 @@ onUnmounted(() => {
   </div>
 
   <!-- Main App Layout -->
-  <div v-else-if="authChecked && authenticated" class="app-layout" :data-theme="theme">
+  <div v-else-if="authChecked && authenticated" class="app-layout">
     <!-- Mobile Top Header (< 768px) -->
     <div class="mobile-topbar">
-      <button class="mobile-menu-btn" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Toggle menu">
-        <X v-if="mobileMenuOpen" :size="20" />
-        <Menu v-else :size="20" />
+      <button class="ui-btn icon ghost" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Toggle menu">
+        <X v-if="mobileMenuOpen" :size="16" />
+        <Menu v-else :size="16" />
       </button>
       <div class="mobile-brand">
-        <img src="/logo.png" alt="daeX" class="mobile-brand-img" />
+        <img src="/logo.png" alt="daeX" />
         <span>daeX</span>
       </div>
-      <span
-        class="status-pill"
-        :class="{
-          active: daeStatus?.ActiveState === 'active',
-          inactive: daeStatus?.ActiveState !== 'active'
-        }"
-      >
-        <CircleDot class="dot" :size="9" />
+      <span class="ui-status t-small">
+        <span class="ui-dot" :class="serviceActive ? 'ok' : 'err'"></span>
         {{ daeStatus?.ActiveState || 'unknown' }}
       </span>
     </div>
 
-    <!-- Mobile Backdrop -->
     <div v-if="mobileMenuOpen" class="mobile-backdrop" @click="mobileMenuOpen = false"></div>
 
-    <!-- Left Sidebar -->
-    <aside class="sidebar" :class="{ open: mobileMenuOpen }">
-      <!-- App Brand -->
-      <div class="brand">
-        <div class="brand-logo">
-          <img src="/logo.png" alt="daeX" class="brand-logo-img" />
-        </div>
-        <div class="brand-text">
-          <h2>{{ t('brand.title') }}</h2>
-          <span class="subtext">{{ t('brand.sub') }}</span>
+    <!-- Navigation Rail -->
+    <aside class="rail" :class="{ expanded: railExpanded || mobileMenuOpen, open: mobileMenuOpen }">
+      <div class="rail-brand">
+        <img src="/logo.png" alt="daeX" class="rail-logo" />
+        <div class="rail-brand-text">
+          <span class="rail-brand-name">daeX</span>
+          <span class="rail-brand-sub">{{ t('brand.sub') }}</span>
         </div>
       </div>
 
-      <!-- Navigation Menu -->
-      <nav class="nav-menu">
-        <div class="nav-section-title">{{ t('nav.section.overview') }}</div>
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'home' }"
-          @click="selectTab('home')"
-        >
-          <Home class="nav-icon" :size="18" />
-          <span>{{ t('nav.home') }}</span>
-        </button>
-
-        <button
-          class="nav-item nav-item-quick"
-          :class="{ active: activeTab === 'quick-setup' }"
-          @click="selectTab('quick-setup')"
-        >
-          <Wand2 class="nav-icon text-amber" :size="18" />
-          <span>{{ t('nav.quick_setup') }}</span>
-          <span class="badge badge-recommend">{{ t('nav.recommended') }}</span>
-        </button>
-
-        <div class="nav-section-title">{{ t('nav.section.core') }}</div>
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'config' }"
-          @click="selectTab('config')"
-        >
-          <FileText class="nav-icon" :size="18" />
-          <span>{{ t('nav.config') }}</span>
-          <span v-if="isMock" class="badge">mock</span>
-        </button>
-
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'routing' }"
-          @click="selectTab('routing')"
-        >
-          <GitFork class="nav-icon" :size="18" />
-          <span>{{ t('nav.routing') }}</span>
-        </button>
-
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'nodes' }"
-          @click="selectTab('nodes')"
-        >
-          <Server class="nav-icon" :size="18" />
-          <span>{{ t('nav.nodes') }}</span>
-        </button>
-
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'logs' }"
-          @click="selectTab('logs')"
-        >
-          <Terminal class="nav-icon" :size="18" />
-          <span>{{ t('nav.logs') }}</span>
-        </button>
-
-        <div class="nav-section-title">{{ t('nav.section.system') }}</div>
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'service' }"
-          @click="selectTab('service')"
-        >
-          <Activity class="nav-icon" :size="18" />
-          <span>{{ t('nav.service') }}</span>
-        </button>
-
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'update' }"
-          @click="selectTab('update')"
-        >
-          <ArrowUpCircle class="nav-icon" :size="18" />
-          <span>{{ t('nav.update') }}</span>
-        </button>
-
-        <button
-          class="nav-item"
-          :class="{ active: activeTab === 'settings' }"
-          @click="selectTab('settings')"
-        >
-          <Settings class="nav-icon" :size="18" />
-          <span>{{ t('nav.settings') }}</span>
-        </button>
+      <nav class="rail-nav">
+        <div v-for="(group, gi) in navGroups" :key="group.titleKey" class="rail-group">
+          <div class="rail-group-title">{{ t(group.titleKey) }}</div>
+          <div v-if="gi > 0" class="rail-divider"></div>
+          <button
+            v-for="item in group.items"
+            :key="item.tab"
+            class="rail-item"
+            :class="{ active: activeTab === item.tab }"
+            :data-tip="t(item.labelKey)"
+            :aria-label="t(item.labelKey)"
+            @click="selectTab(item.tab)"
+          >
+            <component :is="item.icon" :size="16" class="rail-icon" />
+            <span class="rail-label">{{ t(item.labelKey) }}</span>
+            <span v-if="item.tab === 'quick-setup'" class="rail-tag">{{ t('nav.recommended') }}</span>
+            <span v-if="item.tab === 'config' && isMock" class="rail-tag neutral">mock</span>
+          </button>
+        </div>
       </nav>
 
-      <!-- Sidebar Footer: Daemon Status Info -->
-      <div class="sidebar-footer">
-        <div class="status-card">
-          <div class="status-row">
-            <span class="label">dae.service</span>
-            <span
-              class="status-pill"
-              :class="{
-                active: daeStatus?.ActiveState === 'active',
-                inactive: daeStatus?.ActiveState !== 'active'
-              }"
-            >
-              <CircleDot class="dot" :size="10" />
+      <div class="rail-foot">
+        <!-- Service status -->
+        <button
+          class="rail-status"
+          :data-tip="statusTooltip"
+          :title="t('status.refresh')"
+          :disabled="loadingStatus"
+          @click="() => refreshDaeStatus()"
+        >
+          <span class="ui-dot" :class="serviceActive ? 'ok' : 'err'"></span>
+          <span class="rail-status-text">
+            <span class="rail-status-name">dae.service</span>
+            <span class="rail-status-state" :class="serviceActive ? 't-ok' : 't-err'">
               {{ daeStatus?.ActiveState || 'unknown' }}
             </span>
+          </span>
+          <RefreshCw :size="14" class="rail-status-refresh" :class="{ spin: loadingStatus }" />
+        </button>
+        <div class="rail-meta">
+          <div><span>dae</span><span class="mono">{{ daeVersionText }}</span></div>
+          <div><span>daeX</span><span class="mono">{{ daexVersionText }}</span></div>
+          <div>
+            <span>{{ t('status.env') }}</span>
+            <span :class="isMock ? 't-accent' : 't-ok'">{{ isMock ? t('status.env.mock') : t('status.env.prod') }}</span>
           </div>
+        </div>
 
-          <div class="status-meta">
-            <div class="meta-row">
-              <span>dae {{ t('status.version') }}:</span>
-              <span class="version-tag">{{ daeStatus?.runningVersion || daeStatus?.installedVersion || daeStatus?.version?.split(' ')[2] || t('dashboard.status_inactive') }}</span>
-            </div>
-            <div class="meta-row">
-              <span>daeX:</span>
-              <span class="version-tag">{{ backendHealth?.version || daeStatus?.daexVersion || 'v1.4.0' }}</span>
-            </div>
-            <div class="meta-row">
-              <span>{{ t('status.env') }}:</span>
-              <span :class="isMock ? 'mock-tag' : 'prod-tag'">
-                {{ isMock ? t('status.env.mock') : t('status.env.prod') }}
-              </span>
-            </div>
-          </div>
-
-          <div class="footer-actions-stack">
-            <button
-              class="refresh-btn"
-              :disabled="loadingStatus"
-              @click="() => refreshDaeStatus()"
-              :title="t('status.refresh')"
-            >
-              <RefreshCw class="icon" :size="12" :class="{ spin: loadingStatus }" />
-              <span>{{ loadingStatus ? t('status.refreshing') : t('status.refresh') }}</span>
-            </button>
-            <div class="footer-utility-row">
-              <button
-                class="quick-pref-btn"
-                @click="toggleTheme"
-                :title="t('app.toggle_theme_tip')"
-              >
-                <Sun v-if="theme === 'dark'" :size="13" />
-                <Moon v-else :size="13" />
-              </button>
-              <button
-                class="quick-pref-btn lang-btn"
-                @click="toggleLang"
-                :title="t('app.toggle_lang_tip')"
-              >
-                <Languages :size="12" />
-                <span>{{ lang === 'zh-CN' ? 'EN' : '中' }}</span>
-              </button>
-              <button
-                class="logout-btn"
-                @click="handleLogout"
-                :title="t('auth.logout_tip', { user: authUsername })"
-              >
-                <LogOut :size="13" />
-              </button>
-            </div>
-          </div>
+        <div class="rail-tools">
+          <button class="rail-tool" :data-tip="t('palette.open')" :aria-label="t('palette.open')" @click="paletteRef?.show()">
+            <Search :size="16" />
+          </button>
+          <button class="rail-tool" :data-tip="t('app.toggle_theme_tip')" :aria-label="t('app.toggle_theme_tip')" @click="toggleTheme">
+            <Sun v-if="theme === 'dark'" :size="16" />
+            <Moon v-else :size="16" />
+          </button>
+          <button class="rail-tool" :data-tip="t('app.toggle_lang_tip')" :aria-label="t('app.toggle_lang_tip')" @click="toggleLang">
+            <Languages :size="16" />
+          </button>
+          <button
+            class="rail-tool rail-toggle"
+            :data-tip="railExpanded ? t('rail.collapse') : t('rail.expand')"
+            :aria-label="railExpanded ? t('rail.collapse') : t('rail.expand')"
+            @click="railExpanded = !railExpanded"
+          >
+            <PanelLeftClose v-if="railExpanded" :size="16" />
+            <PanelLeftOpen v-else :size="16" />
+          </button>
+          <button
+            class="rail-tool danger"
+            :data-tip="t('auth.logout_tip', { user: authUsername })"
+            :aria-label="t('auth.logout_tip', { user: authUsername })"
+            @click="handleLogout"
+          >
+            <LogOut :size="16" />
+          </button>
         </div>
       </div>
     </aside>
 
-    <!-- Right Workspace Area -->
+    <!-- Workspace -->
     <main class="workspace">
-      <!-- Default Password Warning Bar -->
       <div v-if="isDefaultPassword" class="default-pwd-banner">
-        <div class="banner-left">
-          <ShieldAlert :size="15" />
-          <span>{{ t('auth.default_pwd_warn_prefix') }} <code>admin123</code>{{ t('auth.default_pwd_warn_suffix') }}</span>
-        </div>
-        <button class="banner-link-btn" @click="selectTab('settings')">{{ t('auth.goto_change_pwd') }}</button>
+        <ShieldAlert :size="14" />
+        <span class="banner-text">{{ t('auth.default_pwd_warn_prefix') }} <code>admin123</code>{{ t('auth.default_pwd_warn_suffix') }}</span>
+        <button class="ui-link" @click="selectTab('settings')">{{ t('auth.goto_change_pwd') }}</button>
       </div>
 
       <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
@@ -582,7 +566,6 @@ onUnmounted(() => {
       <ConfigView v-else-if="activeTab === 'config'" />
       <RoutingView v-else-if="activeTab === 'routing'" />
       <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
-
       <LogsView v-else-if="activeTab === 'logs'" />
       <ServiceView v-else-if="activeTab === 'service'" />
       <UpdateView v-else-if="activeTab === 'update'" />
@@ -590,968 +573,456 @@ onUnmounted(() => {
     </main>
 
     <!-- Global Safe Apply 30s Rollback Countdown Modal -->
-    <div v-if="rollbackStatus.active" class="rollback-modal-backdrop">
-      <div class="rollback-modal">
-        <div class="rollback-header">
-          <ShieldAlert :size="24" class="text-amber" />
-          <div>
-            <h3>{{ t('safe_apply.title') }}</h3>
-            <p>{{ t('safe_apply.desc') }}</p>
+    <div v-if="rollbackStatus.active" class="ui-modal-backdrop rollback-backdrop">
+      <div class="ui-modal rollback-modal">
+        <div class="ui-modal-head">
+          <ShieldAlert :size="16" class="t-warn" />
+          <h3>{{ t('safe_apply.title') }}</h3>
+        </div>
+        <div class="ui-modal-body">
+          <p class="rollback-desc">{{ t('safe_apply.desc') }}</p>
+          <div class="rollback-countdown">
+            <span class="t-stat t-warn">{{ rollbackStatus.remainingSec ?? 0 }}</span>
+            <span class="t-small t-muted">{{ t('safe_apply.unit') }}</span>
           </div>
         </div>
-
-        <div class="rollback-countdown">
-          <span class="countdown-num">{{ rollbackStatus.remainingSec ?? 0 }}</span>
-          <span class="countdown-unit">{{ t('safe_apply.unit') }}</span>
-        </div>
-
-        <div class="rollback-actions">
-          <button
-            class="btn-rb-cancel"
-            :disabled="rollbackActionBusy"
-            @click="cancelSafeApply"
-          >
-            <RotateCcw :size="15" />
+        <div class="ui-modal-foot">
+          <button class="ui-btn danger" :disabled="rollbackActionBusy" @click="cancelSafeApply">
+            <RotateCcw :size="14" />
             <span>{{ t('safe_apply.btn_rollback') }}</span>
           </button>
-          <button
-            class="btn-rb-confirm"
-            :disabled="rollbackActionBusy"
-            @click="confirmSafeApply"
-          >
-            <CheckCircle2 :size="15" />
+          <button class="ui-btn primary" :disabled="rollbackActionBusy" @click="confirmSafeApply">
+            <CheckCircle2 :size="14" />
             <span>{{ t('safe_apply.btn_confirm') }}</span>
           </button>
         </div>
       </div>
     </div>
+
+    <CommandPalette ref="paletteRef" :items="paletteItems" />
   </div>
   <GlobalFeedback />
 </template>
 
 <style>
-/* Theme CSS Variables */
-:root, html[data-theme="dark"] {
-  --bg-main: #090d16;
-  --bg-sidebar: #0b1120;
-  --bg-card: #0f172a;
-  --bg-input: #1e293b;
-  --border-color: #1e293b;
-  --border-subtle: #334155;
-  --text-main: #f8fafc;
-  --text-muted: #94a3b8;
-  --nav-hover: rgba(30, 41, 59, 0.6);
-  --nav-active: #1e293b;
-  --status-bg: rgba(15, 23, 42, 0.7);
-}
-
-html[data-theme="light"] {
-  --bg-main: #f8fafc;
-  --bg-sidebar: #ffffff;
-  --bg-card: #ffffff;
-  --bg-input: #f1f5f9;
-  --border-color: #e2e8f0;
-  --border-subtle: #cbd5e1;
-  --text-main: #0f172a;
-  --text-muted: #64748b;
-  --nav-hover: rgba(241, 245, 249, 0.9);
-  --nav-active: #e2e8f0;
-  --status-bg: rgba(241, 245, 249, 0.9);
-}
-
-/* Reset and global layout */
-* {
-  box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-subtle, #334155) transparent;
-}
-
-/* Custom modern scrollbars across the app */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border-subtle, #334155);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted, #64748b);
-}
-
-[data-theme="light"] * {
-  scrollbar-color: #cbd5e1 transparent;
-}
-
-[data-theme="light"] ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-}
-
-[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  background-color: var(--bg-main);
-  color: var(--text-main);
-  overflow: hidden;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-#app {
-  width: 100%;
-  height: 100%;
-}
-
+/* ================= App shell ================= */
 .app-layout {
   display: flex;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  background: var(--bg-canvas);
 }
 
-/* Sidebar styling */
-.sidebar {
-  width: 260px;
-  min-width: 260px;
+/* ---------- Navigation rail ---------- */
+.rail {
+  width: var(--rail-w);
+  min-width: var(--rail-w);
   height: 100%;
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border);
+  transition: width var(--dur) var(--ease), min-width var(--dur) var(--ease);
+  z-index: var(--z-rail);
+}
+.rail.expanded {
+  width: var(--rail-w-expanded);
+  min-width: var(--rail-w-expanded);
 }
 
-.brand {
+.rail-brand {
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.brand-logo {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  gap: var(--sp-2);
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(10, 27, 52, 0.4);
-  background: #0a1b34;
+}
+.rail-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-lg);
   flex-shrink: 0;
 }
-
-.brand-logo-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 8px;
-  display: block;
+.rail-brand-text {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+}
+.rail.expanded .rail-brand-text {
+  display: flex;
+}
+.rail-brand-name {
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+.rail-brand-sub {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.brand-text h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.3px;
-  color: var(--text-main);
-}
-
-.brand-text .subtext {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.nav-menu {
+.rail-nav {
   flex: 1;
-  padding: 16px 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--sp-2) 0;
+}
+.rail-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  overflow-y: auto;
+  gap: 2px;
+  padding: 0 var(--sp-2);
+}
+.rail-group + .rail-group {
+  margin-top: var(--sp-2);
+}
+.rail-group-title {
+  display: none;
+  padding: 6px 8px 4px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.rail.expanded .rail-group-title {
+  display: block;
+}
+.rail-divider {
+  height: 1px;
+  margin: 2px 6px 6px;
+  background: var(--border);
+}
+.rail.expanded .rail-divider {
+  display: none;
 }
 
-.nav-section-title {
-  font-size: 11px;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 600;
-  padding: 12px 10px 6px;
-  letter-spacing: 0.5px;
-}
-
-.nav-item {
+.rail-item {
+  position: relative;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-md);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
   text-align: left;
-  transition: all 0.15s ease;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-
-.nav-item:hover {
-  background: var(--nav-hover);
-  color: var(--text-main);
+.rail-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
-
-.nav-item.active {
-  background: var(--nav-active);
-  color: #38bdf8;
-  border-color: var(--border-subtle);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+.rail-item.active {
+  background: var(--bg-active);
+  color: var(--accent);
 }
-
-.nav-icon {
+.rail-item.active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.rail-icon {
   flex-shrink: 0;
 }
-
-.badge {
-  margin-left: auto;
-  font-size: 10px;
-  background: rgba(2, 132, 199, 0.15);
-  color: #38bdf8;
-  border: 1px solid rgba(2, 132, 199, 0.3);
-  padding: 2px 6px;
-  border-radius: 4px;
+.rail-label,
+.rail-tag {
+  display: none;
 }
-
-.badge-recommend {
-  background: rgba(245, 158, 11, 0.15) !important;
-  color: #f59e0b !important;
-  border: 1px solid rgba(245, 158, 11, 0.35) !important;
-  font-weight: 600;
+.rail.expanded .rail-label {
+  display: block;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.text-amber {
-  color: #f59e0b;
+.rail.expanded .rail-item.active .rail-label {
+  color: var(--text-1);
 }
-
-.sidebar-footer {
-  padding: 14px;
-  border-top: 1px solid var(--border-color);
-  background: var(--bg-main);
-}
-
-.status-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 12px;
-}
-
-.status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.status-row .label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #cbd5e1;
-}
-
-.status-pill {
+.rail.expanded .rail-tag {
   display: inline-flex;
+}
+.rail-tag {
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 12px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.rail-tag.neutral {
+  background: var(--neutral-soft);
+  color: var(--text-3);
 }
 
-.status-pill.active {
-  background: #064e3b44;
-  color: #34d399;
+/* Tooltip for collapsed rail */
+.rail:not(.expanded) [data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-active);
+  border: 1px solid var(--border);
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-pop);
+  z-index: var(--z-dropdown);
 }
 
-.status-pill.inactive {
-  background: #7f1d1d44;
-  color: #f87171;
-}
-
-.status-meta {
+/* ---------- Rail footer ---------- */
+.rail-foot {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  padding: var(--sp-2);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 11px;
-  color: #64748b;
-  border-top: 1px solid #1e293b;
-  padding-top: 8px;
-  margin-bottom: 8px;
+  gap: var(--sp-2);
 }
-
-.meta-row {
-  display: flex;
-  justify-content: space-between;
-}
-
-.version-tag {
-  color: #94a3b8;
-  font-family: monospace;
-}
-
-.mock-tag {
-  color: #38bdf8;
-  font-weight: 500;
-}
-
-.prod-tag {
-  color: #10b981;
-  font-weight: 600;
-}
-
-.refresh-btn {
-  width: 100%;
+.rail-status {
+  position: relative;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  background: #1e293b;
-  border: 1px solid #334155;
-  color: #94a3b8;
-  font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
+  gap: var(--sp-2);
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+}
+.rail.expanded .rail-status {
+  justify-content: flex-start;
+}
+.rail-status:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.rail-status-text,
+.rail-status-refresh {
+  display: none;
+}
+.rail.expanded .rail-status-text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.rail.expanded .rail-status-refresh {
+  display: block;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.rail-status-name {
+  color: var(--text-1);
+  font-weight: var(--fw-medium);
+}
+.rail-meta {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 12px 4px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-3);
+}
+.rail.expanded .rail-meta {
+  display: flex;
+}
+.rail-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.rail-meta .mono {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
-.refresh-btn:hover {
-  background: #334155;
-  color: #fff;
+.rail-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.rail.expanded .rail-tools {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.rail-tool {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.rail-tool:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.rail-tool.danger:hover {
+  color: var(--err);
 }
 
-.refresh-btn .spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-/* Workspace styling */
+/* ---------- Workspace ---------- */
 .workspace {
   flex: 1;
   min-width: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-main);
   overflow: hidden;
   position: relative;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  background: var(--bg-canvas);
 }
-
 .workspace > :not(.default-pwd-banner) {
   flex: 1;
   min-height: 0;
 }
 
-.placeholder-view {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: #64748b;
-  padding: 40px;
-  text-align: center;
-}
-
-.placeholder-view h3 {
-  color: var(--text-main);
-  margin: 16px 0 8px;
-  font-size: 18px;
-}
-
-.placeholder-view p {
-  max-width: 480px;
-  line-height: 1.5;
-  font-size: 13px;
-}
-
-.placeholder-view code {
-  color: #38bdf8;
-  background: var(--bg-input);
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.raw-status-box {
-  margin-top: 20px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 16px;
-  text-align: left;
-  max-width: 600px;
-  width: 100%;
-  max-height: 300px;
-  overflow: auto;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* ========================================================
-   GLOBAL LIGHT THEME OVERRIDES FOR ALL WORKSPACE VIEWS
-   ======================================================== */
-[data-theme="light"] .workspace,
-[data-theme="light"] .home-dashboard,
-[data-theme="light"] .config-view,
-[data-theme="light"] .nodes-view,
-[data-theme="light"] .update-view,
-[data-theme="light"] .settings-view,
-[data-theme="light"] .workspace-area,
-[data-theme="light"] .form-mode-container,
-[data-theme="light"] .form-section-body {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
-}
-
-[data-theme="light"] .settings-header,
-[data-theme="light"] .view-header,
-[data-theme="light"] .update-header,
-[data-theme="light"] .toolbar,
-[data-theme="light"] .form-subnav,
-[data-theme="light"] .status-bar {
-  background-color: #ffffff !important;
-  border-bottom-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] .settings-card,
-[data-theme="light"] .chart-card,
-[data-theme="light"] .metric-card,
-[data-theme="light"] .table-card,
-[data-theme="light"] .item-card,
-[data-theme="light"] .modal-card,
-[data-theme="light"] .status-card,
-[data-theme="light"] .nodes-section,
-[data-theme="light"] .stat-card,
-[data-theme="light"] .group-card,
-[data-theme="light"] .sub-card,
-[data-theme="light"] .simulator-modal,
-[data-theme="light"] .update-card,
-[data-theme="light"] .form-grid,
-[data-theme="light"] .table-wrapper {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-  color: #0f172a !important;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05) !important;
-}
-
-[data-theme="light"] .card-title,
-[data-theme="light"] .modal-header,
-[data-theme="light"] .section-title-bar {
-  border-bottom-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] .card-title h3,
-[data-theme="light"] .modal-header h3,
-[data-theme="light"] .section-title-bar h3,
-[data-theme="light"] .dash-header .title,
-[data-theme="light"] .settings-header h2,
-[data-theme="light"] .metric-val,
-[data-theme="light"] .bold {
-  color: #0f172a !important;
-}
-
-[data-theme="light"] .card-info .row .lbl,
-[data-theme="light"] .meta-label,
-[data-theme="light"] .setting-label,
-[data-theme="light"] .form-field label,
-[data-theme="light"] .dash-header .subtitle,
-[data-theme="light"] .subtitle,
-[data-theme="light"] .section-title-bar p {
-  color: #64748b !important;
-}
-
-[data-theme="light"] .card-info .row .val,
-[data-theme="light"] .meta-value,
-[data-theme="light"] .metric-title {
-  color: #1e293b !important;
-}
-
-[data-theme="light"] .text-input,
-[data-theme="light"] .select-input,
-[data-theme="light"] input:not([type="checkbox"]),
-[data-theme="light"] select {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
-
-[data-theme="light"] .theme-btn {
-  background-color: #f1f5f9 !important;
-  border-color: #e2e8f0 !important;
-  color: #64748b !important;
-}
-[data-theme="light"] .theme-btn:hover {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-}
-[data-theme="light"] .theme-btn.active {
-  background-color: #eff6ff !important;
-  border-color: #3b82f6 !important;
-  color: #2563eb !important;
-}
-
-[data-theme="light"] .user-meta-bar,
-[data-theme="light"] .about-item,
-[data-theme="light"] .raw-status-box {
-  background-color: #f8fafc !important;
-  border: 1px solid #e2e8f0 !important;
-}
-
-[data-theme="light"] .notice-box {
-  background-color: #eff6ff !important;
-  border-color: #bfdbfe !important;
-}
-[data-theme="light"] .notice-text {
-  color: #1e40af !important;
-}
-
-[data-theme="light"] .mode-switcher,
-[data-theme="light"] .form-subnav {
-  background-color: #f1f5f9 !important;
-  border-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] .mode-btn.active,
-[data-theme="light"] .subnav-item.active {
-  background-color: #ffffff !important;
-  color: #0284c7 !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
-}
-
-[data-theme="light"] .profile-select-wrapper {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-}
-[data-theme="light"] .profile-select {
-  color: #0284c7 !important;
-}
-[data-theme="light"] .profile-select option {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-
-[data-theme="light"] .btn-secondary,
-[data-theme="light"] .btn-icon-subtle,
-[data-theme="light"] .refresh-pill {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-  color: #334155 !important;
-}
-[data-theme="light"] .btn-secondary:hover,
-[data-theme="light"] .btn-icon-subtle:hover,
-[data-theme="light"] .refresh-pill:hover {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-}
-
-[data-theme="light"] .rule-table-wrap,
-[data-theme="light"] .nodes-table-wrap,
-[data-theme="light"] .sub-nodes-table-wrap,
-[data-theme="light"] .table-container {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] table th {
-  background-color: #f8fafc !important;
-  color: #64748b !important;
-  border-bottom-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] table td {
-  border-bottom-color: #e2e8f0 !important;
-  color: #1e293b !important;
-}
-
-[data-theme="light"] table tr:hover {
-  background-color: #f8fafc !important;
-}
-
-[data-theme="light"] .empty-state-box {
-  background-color: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-}
-[data-theme="light"] .empty-text {
-  color: #334155 !important;
-}
-
-[data-theme="light"] .editor-host,
-[data-theme="light"] .cm-editor {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-[data-theme="light"] .cm-gutters {
-  background-color: #f8fafc !important;
-  border-right-color: #e2e8f0 !important;
-  color: #94a3b8 !important;
-}
-
-[data-theme="light"] .proto-tag,
-[data-theme="light"] .badge-mock,
-[data-theme="light"] .proto-badge-sm,
-[data-theme="light"] .code-tag,
-[data-theme="light"] .filter-chip {
-  background-color: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-}
-
-[data-theme="light"] .nodes-table {
-  background-color: #ffffff !important;
-}
-
-[data-theme="light"] .connectivity-item {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-
-[data-theme="light"] .connectivity-item:hover {
-  background-color: #f1f5f9 !important;
-  border-color: #0284c7 !important;
-}
-
-[data-theme="light"] .connectivity-card .latency-badge {
-  background-color: #f1f5f9 !important;
-}
-
-[data-theme="light"] .btn-test-icon {
-  background-color: #ffffff !important;
-  border-color: #cbd5e1 !important;
-  color: #64748b !important;
-}
-
-[data-theme="light"] .btn-test-icon:hover:not(:disabled) {
-  background-color: #0284c7 !important;
-  border-color: #0284c7 !important;
-  color: #ffffff !important;
-}
-
-/* ================= Login Gate ================= */
-.login-screen {
-  width: 100vw;
-  height: 100vh;
-  background: var(--bg-main);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.login-card {
-  width: 100%;
-  max-width: 400px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  padding: 32px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
-}
-
-.login-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 24px;
-}
-
-.brand-logo.lg {
-  width: 48px;
-  height: 48px;
-}
-
-.login-brand h1 {
-  margin: 0;
-  font-size: 22px;
-  color: var(--text-main);
-}
-
-.login-brand p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.login-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.login-field label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.login-field input {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-input);
-  color: var(--text-main);
-  font-size: 14px;
-  outline: none;
-}
-
-.login-field input:focus {
-  border-color: #38bdf8;
-}
-
-.login-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #f87171;
-  font-size: 13px;
-}
-
-.login-submit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 11px;
-  border-radius: 8px;
-  border: none;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.login-submit:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.login-hint {
-  margin-top: 18px;
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.5;
-  text-align: center;
-}
-
-.login-hint code {
-  background: var(--bg-input);
-  padding: 2px 5px;
-  border-radius: 4px;
-  color: #38bdf8;
-}
-
-/* ================= Sidebar Footer Row & Default Password Banner ================= */
-.footer-actions-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.footer-utility-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-
-.logout-btn {
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.logout-btn:hover {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(239, 68, 68, 0.1);
-}
-
 .default-pwd-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 18px;
-  background: rgba(245, 158, 11, 0.12);
-  border-bottom: 1px solid rgba(245, 158, 11, 0.3);
-  color: #fbbf24;
-  font-size: 12.5px;
   flex-shrink: 0;
-}
-
-.default-pwd-banner .banner-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
+  height: 32px;
+  padding: 0 var(--sp-4);
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--warn);
+  font-size: var(--fs-sm);
 }
-
+.default-pwd-banner .banner-text {
+  color: var(--text-1);
+  flex: 1;
+  min-width: 0;
+}
 .default-pwd-banner code {
-  background: rgba(0, 0, 0, 0.25);
-  padding: 1px 5px;
-  border-radius: 4px;
+  font-size: var(--fs-xs);
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-soft);
 }
 
-.banner-link-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(245, 158, 11, 0.5);
-  background: rgba(245, 158, 11, 0.2);
-  color: #fde68a;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
+/* ---------- Rollback modal ---------- */
+.rollback-backdrop {
+  z-index: var(--z-toast);
 }
-
-/* ================= Global Safe Apply 30s Rollback Modal ================= */
-.rollback-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(4px);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
 .rollback-modal {
-  width: 100%;
-  max-width: 460px;
-  background: var(--bg-card);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  max-width: 420px;
 }
-
-.rollback-header {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+.rollback-desc {
+  font-size: var(--fs-md);
+  color: var(--text-2);
 }
-
-.rollback-header h3 {
-  margin: 0 0 4px;
-  font-size: 17px;
-  color: var(--text-main);
-}
-
-.rollback-header p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
 .rollback-countdown {
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 8px;
-  margin: 22px 0;
-  padding: 16px;
-  border-radius: 12px;
-  background: rgba(245, 158, 11, 0.1);
-}
-
-.countdown-num {
-  font-size: 42px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: #f59e0b;
-}
-
-.countdown-unit {
-  font-size: 14px;
-  color: var(--text-muted);
-}
-
-.rollback-actions {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-}
-
-.btn-rb-cancel,
-.btn-rb-confirm {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+  margin-top: var(--sp-4);
+  padding: var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
 }
 
-.btn-rb-cancel {
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
+/* ================= Login ================= */
+.login-screen {
+  width: 100vw;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: var(--bg-canvas);
+}
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  padding: var(--sp-6);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-6);
+}
+.login-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+}
+.login-brand h1 {
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+}
+.login-brand p {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.login-form .ui-input {
+  height: 32px;
+}
+.login-submit {
+  height: 32px;
+  margin-top: var(--sp-1);
+}
+.login-hint {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-3);
+  text-align: center;
+}
+.login-hint code {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
-.btn-rb-confirm {
-  border: none;
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #fff;
-}
-
-/* ================= Mobile Responsive Drawer (< 768px) ================= */
-.mobile-topbar {
-  display: none;
-}
-
+/* ================= Mobile (< 768px) ================= */
+.mobile-topbar,
 .mobile-backdrop {
   display: none;
 }
@@ -1560,93 +1031,51 @@ html, body {
   .app-layout {
     flex-direction: column;
   }
-
   .mobile-topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
-    background: var(--bg-sidebar);
-    border-bottom: 1px solid var(--border-color);
-    z-index: 40;
+    gap: var(--sp-2);
+    height: var(--topbar-h);
+    padding: 0 var(--sp-3);
+    background: var(--bg-rail);
+    border-bottom: 1px solid var(--border);
     flex-shrink: 0;
   }
-
-  .mobile-menu-btn {
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-input);
-    color: var(--text-main);
-    border-radius: 8px;
-    width: 36px;
-    height: 36px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-  }
-
   .mobile-brand {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-weight: 700;
-    font-size: 15px;
-    color: var(--text-main);
+    gap: var(--sp-2);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--text-1);
   }
-
-  .mobile-brand-img {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+  .mobile-brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-md);
   }
-
   .mobile-backdrop {
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 45;
+    background: var(--overlay);
+    z-index: var(--z-overlay);
   }
-
-  .sidebar {
+  .rail {
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
-    z-index: 50;
+    z-index: var(--z-modal);
     transform: translateX(-100%);
-    transition: transform 0.22s ease;
+    transition: transform var(--dur) var(--ease);
   }
-
-  .sidebar.open {
+  .rail.open {
     transform: translateX(0);
   }
-
-  .default-pwd-banner {
-    flex-direction: column;
-    align-items: flex-start;
+  .rail-toggle {
+    display: none;
   }
-}
-.quick-pref-btn {
-  width: 100%;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-main);
-  color: var(--text-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-.quick-pref-btn:hover {
-  color: var(--text-main);
-  border-color: var(--accent-primary);
 }
 </style>
