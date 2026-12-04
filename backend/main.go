@@ -27,7 +27,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.6.0"
+var version = "v1.6.1"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
