@@ -6808,10 +6808,11 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   margin-bottom: 24px;
   padding-bottom: 20px;
   border-bottom: 1px solid var(--border-color);
-  gap: 20px;
+  gap: 16px 20px;
 }
 
 .header-icon-wrap {
@@ -6851,7 +6852,9 @@ onBeforeUnmount(() => {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 10px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
   flex-shrink: 0;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
@@ -7636,6 +7639,7 @@ onBeforeUnmount(() => {
 .header-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   flex-shrink: 0;
 }
@@ -7946,5 +7950,44 @@ onBeforeUnmount(() => {
 .detail-text {
   font-size: var(--fs-xs);
   color: var(--text-3);
+}
+
+@media (max-width: 768px) {
+  .profiles-list-view {
+    padding: var(--sp-3);
+  }
+  .profiles-header {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: var(--sp-3);
+    padding-bottom: var(--sp-3);
+    gap: var(--sp-3);
+  }
+  .profiles-header .header-left {
+    flex: none;
+    width: 100%;
+  }
+  .header-icon-wrap {
+    width: 36px;
+    height: 36px;
+    margin-right: 10px;
+  }
+  .header-actions {
+    width: 100%;
+    gap: var(--sp-2);
+  }
+  .header-actions .btn {
+    height: var(--ctrl-h);
+    padding: 0 10px;
+    font-size: var(--fs-sm);
+  }
+  .toolbar {
+    padding: 8px var(--sp-3);
+    gap: var(--sp-2);
+  }
+  .toolbar-left {
+    flex-wrap: wrap;
+    width: 100%;
+  }
 }
 </style>

@@ -914,3 +914,25 @@ a:hover {
     transform: rotate(360deg);
   }
 }
+
+@media (max-width: 640px) {
+  .ui-header {
+    height: auto;
+    min-height: var(--topbar-h);
+    padding: 6px var(--sp-3);
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+  .ui-header-meta {
+    display: none;
+  }
+  .ui-body {
+    padding: var(--sp-3) var(--sp-3) var(--sp-6);
+  }
+  .ui-panel-head {
+    height: auto;
+    min-height: var(--panel-head-h);
+    padding: 6px var(--sp-3);
+    flex-wrap: wrap;
+  }
+}

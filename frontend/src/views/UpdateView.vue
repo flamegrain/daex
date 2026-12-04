@@ -1018,6 +1018,10 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
+.update-view > * {
+  flex-shrink: 0;
+}
+
 /* Header */
 .update-header {
   display: flex;
@@ -1121,12 +1125,19 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
 
 .card-title {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.card-icon {
+  flex-shrink: 0;
 }
 
 .card-title h3 {
@@ -1331,6 +1342,7 @@ onUnmounted(() => {
 
 .rules-table {
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: var(--fs-sm);
 }
@@ -1655,5 +1667,24 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .update-view {
+    padding: var(--sp-3);
+  }
+  .meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 12px;
+  }
+  .status-badge-group {
+    flex-wrap: wrap;
+  }
+  .card-action-bar .btn-upgrade,
+  .card-action-bar .action-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
 }
 </style>

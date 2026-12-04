@@ -1056,6 +1056,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border);
   gap: var(--sp-3);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .toolbar-left {
@@ -1114,6 +1115,7 @@ onUnmounted(() => {
 .toolbar-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1133,6 +1135,7 @@ onUnmounted(() => {
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-color);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .search-box {
@@ -1168,6 +1171,7 @@ onUnmounted(() => {
 .filter-pill-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
@@ -1175,6 +1179,7 @@ onUnmounted(() => {
   font-size: var(--fs-xs);
   color: var(--text-muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .level-pill {
@@ -1188,6 +1193,8 @@ onUnmounted(() => {
   font-size: var(--fs-xs);
   color: var(--text-muted);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s;
 }
 
@@ -1807,6 +1814,8 @@ onUnmounted(() => {
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s;
 }
 
@@ -1877,6 +1886,8 @@ onUnmounted(() => {
   padding: 8px 16px 0;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-card);
+  flex-shrink: 0;
+  overflow-x: auto;
 }
 
 .subtab-btn {
@@ -1891,6 +1902,8 @@ onUnmounted(() => {
   font-size: var(--fs-md);
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .subtab-btn.active {
@@ -2030,5 +2043,65 @@ onUnmounted(() => {
 .qr-btn.block {
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 40%, transparent);
+}
+
+@media (max-width: 768px) {
+  .logs-toolbar {
+    padding: 8px var(--sp-3);
+    gap: var(--sp-2);
+  }
+  .toolbar-left {
+    gap: var(--sp-2);
+  }
+  .toolbar-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .toolbar-actions .divider {
+    display: none;
+  }
+  .logs-subtabs {
+    padding: 6px var(--sp-3) 0;
+    gap: 4px;
+  }
+  .subtab-btn {
+    padding: 6px 10px;
+    font-size: var(--fs-sm);
+  }
+  .logs-filter-bar {
+    padding: 8px var(--sp-3);
+    gap: 8px;
+  }
+  .search-box {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+  .console-body {
+    padding: 8px var(--sp-3);
+  }
+  .log-row {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .log-num {
+    width: auto;
+    text-align: left;
+  }
+  .log-msg {
+    flex: 1 0 100%;
+    min-width: 0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .backup-dropdown-menu {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: auto;
+    width: auto;
+    max-width: none;
+  }
 }
 </style>

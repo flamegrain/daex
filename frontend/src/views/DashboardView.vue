@@ -671,6 +671,7 @@ onMounted(() => {
 }
 
 .dash-stats {
+  grid-auto-flow: row;
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 @media (max-width: 1120px) {
@@ -687,6 +688,15 @@ onMounted(() => {
 @media (max-width: 640px) {
   .dash-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-stats .ui-stat:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+  .dash-stats .ui-stat:nth-child(odd) {
+    border-left: none;
+  }
+  .dash-stats .ui-stat:nth-child(even) {
+    border-left: 1px solid var(--border);
   }
 }
 

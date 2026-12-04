@@ -918,17 +918,22 @@ onUnmounted(() => {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  height: 32px;
-  padding: 0 var(--sp-4);
+  flex-wrap: wrap;
+  gap: 4px var(--sp-2);
+  min-height: 32px;
+  padding: 6px var(--sp-4);
   background: var(--warn-soft);
   border-bottom: 1px solid var(--border);
   color: var(--warn);
   font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.default-pwd-banner > svg {
+  flex-shrink: 0;
 }
 .default-pwd-banner .banner-text {
   color: var(--text-1);
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
 }
 .default-pwd-banner code {
@@ -1076,6 +1081,9 @@ onUnmounted(() => {
   }
   .rail-toggle {
     display: none;
+  }
+  .default-pwd-banner {
+    padding: 6px var(--sp-3);
   }
 }
 </style>

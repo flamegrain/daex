@@ -1480,6 +1480,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border-color);
   gap: 16px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .toolbar-left {
@@ -1561,11 +1562,13 @@ onUnmounted(() => {
 .toolbar-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .tab-toggle-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   background: var(--bg-input);
   padding: 3px;
@@ -1585,6 +1588,8 @@ onUnmounted(() => {
   font-weight: 500;
   color: var(--text-muted);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s;
 }
 
@@ -2152,6 +2157,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
   padding: 12px 18px;
   background: var(--bg-input);
   border-bottom: 1px solid var(--border-color);
@@ -2160,13 +2167,15 @@ onUnmounted(() => {
 .table-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 .table-title h3 {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .rules-count-pill {
@@ -2176,6 +2185,7 @@ onUnmounted(() => {
   border-radius: 10px;
   background: var(--bg-card);
   color: var(--accent);
+  white-space: nowrap;
 }
 
 .table-tip {
@@ -2920,5 +2930,43 @@ onUnmounted(() => {
   border-color: color-mix(in srgb, var(--warn) 35%, transparent) !important;
   padding: 2px 7px !important;
   width: auto !important;
+}
+
+@media (max-width: 768px) {
+  .routing-toolbar {
+    padding: 10px var(--sp-3);
+    gap: var(--sp-2);
+  }
+  .routing-main {
+    padding: var(--sp-3);
+  }
+  .toolbar-right {
+    width: 100%;
+    gap: var(--sp-2);
+  }
+  .tab-toggle-group {
+    width: 100%;
+  }
+  .tab-btn {
+    padding: 5px 10px;
+  }
+  .table-card-header {
+    padding: 10px var(--sp-3);
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .table-right-tools {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: var(--sp-2) !important;
+  }
+  .table-right-tools .search-input-wrap {
+    flex: 1 1 100%;
+    min-width: 0 !important;
+    width: 100%;
+  }
+  .routing-table {
+    min-width: 640px;
+  }
 }
 </style>

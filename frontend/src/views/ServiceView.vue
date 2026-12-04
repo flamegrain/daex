@@ -817,7 +817,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   min-height: var(--topbar-h);
-  padding: 0 var(--sp-4);
+  padding: 8px var(--sp-4);
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;

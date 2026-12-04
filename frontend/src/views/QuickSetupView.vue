@@ -1355,6 +1355,10 @@ onMounted(async () => {
   gap: var(--sp-3);
 }
 
+.quick-setup-view > * {
+  flex-shrink: 0;
+}
+
 /* Header */
 .wizard-header {
   display: flex;
@@ -1625,6 +1629,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .form-label {
@@ -2241,6 +2246,9 @@ onMounted(async () => {
   border-radius: 6px;
   font-size: var(--fs-md);
   outline: none;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .form-control:focus {
@@ -2356,5 +2364,70 @@ onMounted(async () => {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@media (max-width: 768px) {
+  .quick-setup-view {
+    padding: var(--sp-3);
+  }
+  .wizard-header {
+    padding: var(--sp-3);
+  }
+  .stepper-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 8px var(--sp-2);
+  }
+  .step-item {
+    flex-shrink: 0;
+    padding: 6px 8px;
+    gap: 8px;
+  }
+  .step-divider {
+    min-width: 16px;
+  }
+  .step-card {
+    padding: var(--sp-3);
+  }
+  .scenario-grid {
+    grid-template-columns: 1fr;
+    gap: var(--sp-3);
+  }
+  .sc-tags {
+    flex-wrap: wrap;
+  }
+  .form-box {
+    padding: var(--sp-3);
+  }
+  .form-row-2 {
+    grid-template-columns: 1fr;
+    gap: var(--sp-3);
+  }
+  .rec-grid {
+    grid-template-columns: 1fr;
+    gap: var(--sp-2);
+  }
+  .import-input-row {
+    flex-direction: column;
+  }
+  .mode-select-grid {
+    grid-template-columns: 1fr;
+    gap: var(--sp-3);
+  }
+  .custom-mode-trigger-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-2);
+  }
+  .summary-review-box {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .diag-items-grid {
+    grid-template-columns: 1fr;
+  }
+  .step-footer {
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
 }
 </style>
