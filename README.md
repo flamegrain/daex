@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.6.1-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.7.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,12 @@
 
 ## 🌟 核心功能特性
 
+- 🔔 **v1.7.0 运维闭环、24 小时流量与企业级安全加固**：
+  - **多通道异常告警通知**：支持 Webhook / Telegram / Bark / 飞书机器人，内置后台健康巡检（`dae` 服务中断、30 秒安全应用自动回滚、订阅余量不足 / 临近到期），支持冷却去重与一键发送测试消息。
+  - **整机快照一键导出与恢复**：将主配置、多方案归档与安全白名单元数据打包为 `.tar.gz` 整机快照（自动剔除登录凭据与 Session 密钥），恢复前自动防 tar-bomb 校验、执行 `dae validate` 预检并保留回滚备份。
+  - **全链路交互式域名诊断抽屉**：通过 `⌘K` 全局命令面板或首页连通性栏一键呼出，串联展示「DNS + GeoIP 解析 → 命中分流规则 → 端到端 HTTP/TLS 探测」。
+  - **物理网卡精准过滤与 24 小时持久化趋势**：默认剔除 `docker*`/`veth*`/`br-*`/`wg*`/`tailscale*` 等虚拟网卡并支持手动指定物理网卡；1 分钟降采样落盘 `data/traffic_24h.json`，重启后仍可查看完整 **24 小时** 流量曲线。
+  - **原生 HTTPS/TLS、严格 CSP 与操作审计日志**：新增 `-tls-cert`/`-tls-key`（或环境变量 `DAE_TLS_CERT`/`DAE_TLS_KEY`）原生 TLS 1.2+ 与 HSTS 支持、全站严格 `Content-Security-Policy` 响应头，以及持久化 200 条管理员操作审计日志面板。
 - 🎨 **v1.6.0 全栈体验与工程升级**：
   - **PWA & 移动端深度适配**：支持手机浏览器「添加到主屏幕」全屏模式与 iOS 安全区适配；节点列表、配置管理与分流规则在移动端自动切换为单手友好的双行卡片视图。
   - **前端性能瘦身**：`ConfigView` 异步懒加载 CodeMirror 6（首包 gzip 体积直降 75%）；实时日志引入零依赖虚拟滚动，统一 API 客户端提供 401 自动过期处理与短时 SWR 缓存。
@@ -170,7 +176,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.6.1 .
+docker build -t daex:v1.7.0 .
 
 docker run -d \
   --name daex \
@@ -183,7 +189,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.6.1
+  daex:v1.7.0
 ```
 
 > **挂载说明**：

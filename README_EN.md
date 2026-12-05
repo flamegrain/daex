@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.6.1-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.7.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,12 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🔔 **v1.7.0 Ops Loop, 24h Traffic Persistence & Security Hardening**:
+  - **Multi-Channel Alert Notifications**: Supports Webhook, Telegram, Bark, and Feishu bots with cooldown deduplication, test delivery, and background health monitoring (`dae.service` outage, 30s Safe-Apply auto-rollback, subscription low-quota / near-expiry).
+  - **Whole-System Snapshot Export & Restore**: One-click `.tar.gz` export of primary config, archived profiles, and allowlisted metadata (strictly excluding auth credentials & session secrets); restore enforces tar-bomb limits, pre-import backup, and `dae validate` pre-check.
+  - **Full-Pipeline Interactive Domain Diagnostics Drawer**: Accessible via `⌘K` Command Palette or Dashboard Connectivity header, inspecting DNS + GeoIP → Matched Routing Rule → End-to-End HTTP/TLS probe in one view.
+  - **Physical NIC Filtering & 24h Persistent Traffic History**: Automatically excludes virtual/Docker/tunnel NICs (`veth*`, `docker*`, `br-*`, `wg*`, `tailscale*`) with manual NIC selector; persists 1-minute downsampled 24h traffic ring buffer across restarts (`24h` window on Dashboard).
+  - **Native HTTPS/TLS, Strict CSP & Admin Audit Log**: Added `-tls-cert`/`-tls-key` (`DAE_TLS_CERT`/`DAE_TLS_KEY`) TLS 1.2+ with HSTS, strict `Content-Security-Policy` headers, and a persistent 200-entry admin operation audit log in Settings.
 - 🎨 **v1.6.0 Full-Stack Experience & Engineering Upgrade**:
   - **PWA & Native-like Mobile Experience**: Installable Web App manifest with iOS safe-area insets; responsive 2-line mobile card views (`≤ 640px`) for Nodes, Config Profiles, and Routing Rules.
   - **Frontend Performance & Architecture**: Lazy-loaded CodeMirror 6 in `ConfigView` (cutting gzip chunk size by 75%), zero-dependency virtualized log streaming (`VirtualList`), and unified `apiClient` with 401 session-expiry handling and SWR caching.
@@ -163,7 +169,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.6.1 .
+docker build -t daex:v1.7.0 .
 
 docker run -d \
   --name daex \
@@ -176,7 +182,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.6.1
+  daex:v1.7.0
 ```
 
 > **Volume Notes**:
