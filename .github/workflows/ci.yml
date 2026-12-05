@@ -27,9 +27,11 @@ jobs:
         with:
           version: 10
 
-      - name: Typography & Color Token Guard
+      - name: Typography, Color Token & i18n Parity Guard
         working-directory: frontend
-        run: node scripts/check-typography.mjs --colors
+        run: |
+          node scripts/check-typography.mjs --colors
+          node scripts/check-i18n.mjs
 
       - name: Install, Test & Build Frontend
         working-directory: frontend

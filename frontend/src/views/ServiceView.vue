@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { formatUptime } from '../utils/i18nFormat'
 import { askConfirm } from '../composables/useToast'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 
@@ -471,7 +472,7 @@ onUnmounted(() => {
 
           <div class="metric-item">
             <span class="m-label">{{ t('service.metric_uptime') }}</span>
-            <span class="m-value">{{ servicesData?.dae?.uptime || '-' }}</span>
+            <span class="m-value">{{ formatUptime(servicesData?.dae?.uptimeSeconds, servicesData?.dae?.uptime) }}</span>
           </div>
 
           <div class="metric-item">
@@ -621,7 +622,7 @@ onUnmounted(() => {
 
           <div class="metric-item">
             <span class="m-label">{{ t('service.metric_uptime') }}</span>
-            <span class="m-value">{{ servicesData?.webui?.uptime || '-' }}</span>
+            <span class="m-value">{{ formatUptime(servicesData?.webui?.uptimeSeconds, servicesData?.webui?.uptime) }}</span>
           </div>
 
           <div class="metric-item">
@@ -1157,14 +1158,14 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 18px;
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--bg-inset);
   cursor: pointer;
   user-select: none;
   transition: background 0.15s;
 }
 
 .logs-header:hover {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-hover);
 }
 
 .logs-title-left {
@@ -1566,7 +1567,7 @@ onUnmounted(() => {
   color: var(--text-3);
   margin-top: 4px;
   font-family: var(--font-mono);
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-code);
   padding: 4px 8px;
   border-radius: 4px;
   word-break: break-all;

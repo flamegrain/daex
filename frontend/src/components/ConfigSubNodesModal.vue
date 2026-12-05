@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ListFilter, RefreshCw, CheckSquare, Plus } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { localizeCountry } from '../utils/i18nFormat'
 
 export interface FetchedSubNode {
   key: string
@@ -75,7 +76,7 @@ const emit = defineEmits<{
                   <td><span class="proto-badge">{{ node.protocol || 'NODE' }}</span></td>
                   <td class="name">{{ node.name }}</td>
                   <td class="tech">{{ node.address }}:{{ node.port }}</td>
-                  <td>{{ node.flag }} {{ node.country }}</td>
+                  <td>{{ node.flag }} {{ localizeCountry(node.country) }}</td>
                 </tr>
               </tbody>
             </table>

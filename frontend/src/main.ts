@@ -4,6 +4,7 @@ import '@fontsource/jetbrains-mono/latin-400.css'
 import './styles/tokens.css'
 import './styles/base.css'
 import App from './App.vue'
+import { initLocale } from './composables/useSettings'
 
 // Global fetch interceptor: redirect cleanly to Login gate when session expires (HTTP 401)
 if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -22,4 +23,6 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   }
 }
 
-createApp(App).mount('#app')
+void initLocale().then(() => {
+  createApp(App).mount('#app')
+})

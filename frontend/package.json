@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/check-typography.mjs && vue-tsc -b && vite build",
+    "build": "node scripts/check-typography.mjs && node scripts/check-i18n.mjs && vue-tsc -b && vite build",
     "test": "vitest run",
     "lint:type": "node scripts/check-typography.mjs --colors",
+    "lint:i18n": "node scripts/check-i18n.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -2,6 +2,7 @@
 import { ref, nextTick } from 'vue'
 import { X, Search, Globe2, GitFork, Zap, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
+import { localizeCountry } from '../utils/i18nFormat'
 import { apiFetch } from '../utils/apiClient'
 
 interface DomainDiagResult {
@@ -158,7 +159,7 @@ defineExpose({ show, close })
                   <div v-for="item in result.dns.ips" :key="item.ip" class="diag-ip-row">
                     <span class="mono t-1">{{ item.ip }}</span>
                     <span class="ui-badge mono">{{ item.version }}</span>
-                    <span class="t-small t-muted">{{ item.flag }} {{ item.country }}</span>
+                    <span class="t-small t-muted">{{ item.flag }} {{ localizeCountry(item.country) }}</span>
                   </div>
                 </div>
                 <div v-else class="t-small t-muted">—</div>

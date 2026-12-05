@@ -1628,7 +1628,7 @@ onUnmounted(() => {
   font-size: var(--fs-sm);
   border: 1px dashed var(--border-color);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.05);
+  background: var(--bg-inset);
 }
 
 .menu-empty .empty-icon {
@@ -1744,7 +1744,7 @@ onUnmounted(() => {
 /* Menu Footer */
 .menu-footer {
   padding: 8px 14px;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--bg-inset);
   border-top: 1px solid var(--border-color);
 }
 

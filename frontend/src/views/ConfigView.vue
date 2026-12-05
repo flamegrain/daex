@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { t, hasUnsavedChanges } from '../composables/useSettings'
+import { localizeProfileNote } from '../utils/i18nFormat'
 import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import ConfigBackupModal from '../components/ConfigBackupModal.vue'
@@ -192,7 +193,7 @@ const erroneousSection = computed<FormSection | null>(() => {
   return null
 })
 
-const currentProfileNote = computed(() => configProfiles.value.find(item => item.name === currentSelectedConfig.value)?.note || '')
+const currentProfileNote = computed(() => localizeProfileNote(configProfiles.value.find(item => item.name === currentSelectedConfig.value)?.note || ''))
 const selectableProfiles = computed(() => configProfiles.value.filter(p => !p.isActive))
 const isAllSelected = computed(
   () => selectableProfiles.value.length > 0 && selectableProfiles.value.every(p => selectedProfileNames.value.includes(p.name))

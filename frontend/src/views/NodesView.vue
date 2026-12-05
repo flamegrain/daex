@@ -22,6 +22,7 @@ import {
   Play
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
+import { localizeCountry } from '../utils/i18nFormat'
 import { toast } from '../composables/useToast'
 import { fetchJsonCached, getCachedJson, invalidateApiCache } from '../utils/apiClient'
 
@@ -653,7 +654,7 @@ onUnmounted(() => {
               <span class="sel-label">{{ t('nodes.filter.region') }}:</span>
               <select v-model="countryFilter" class="toolbar-select">
                 <option value="ALL">{{ t('nodes.filter.region.all') }}</option>
-                <option v-for="c in availableCountries" :key="c" :value="c">{{ c }}</option>
+                <option v-for="c in availableCountries" :key="c" :value="c">{{ localizeCountry(c) }}</option>
               </select>
             </div>
 
@@ -699,7 +700,7 @@ onUnmounted(() => {
                 <td class="country-cell">
                   <div class="country-cell-inner">
                     <span class="flag-icon">{{ node.flag }}</span>
-                    <span class="country-name">{{ node.country }}</span>
+                    <span class="country-name">{{ localizeCountry(node.country) }}</span>
                   </div>
                 </td>
 
@@ -828,7 +829,7 @@ onUnmounted(() => {
             </div>
             <div class="ui-mcard-meta">
               <span class="proto-badge" :class="node.protocol.toLowerCase()">{{ node.protocol }}</span>
-              <span>{{ node.country }}</span>
+              <span>{{ localizeCountry(node.country) }}</span>
               <span class="mono truncate">{{ node.address }}<template v-if="node.port && node.port !== '-'">:{{ node.port }}</template></span>
             </div>
             <div class="ui-mcard-actions">
@@ -1193,7 +1194,7 @@ onUnmounted(() => {
                     <span>{{ ip.flag }}</span>
                     <strong>{{ ip.ip }}</strong>
                     <span class="dns-ver">{{ ip.version }}</span>
-                    <span class="dns-cc">{{ ip.country }}</span>
+                    <span class="dns-cc">{{ localizeCountry(ip.country) }}</span>
                   </span>
                 </div>
                 <div v-else class="diag-muted">{{ t('nodes.diag.dns_empty') }}</div>
@@ -1303,7 +1304,7 @@ onUnmounted(() => {
                   <strong>{{ simResult.selectedNode.name }}</strong>
                   <span class="proto-tag">{{ simResult.selectedNode.protocol }}</span>
                   <span class="latency-tag mono">{{ simResult.selectedNode.latency }} ms</span>
-                  <span class="country-text">{{ simResult.selectedNode.country }}</span>
+                  <span class="country-text">{{ localizeCountry(simResult.selectedNode.country) }}</span>
                 </div>
               </div>
             </div>

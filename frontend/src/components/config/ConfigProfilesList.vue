@@ -16,6 +16,7 @@ import {
   Copy
 } from 'lucide-vue-next'
 import { t } from '../../composables/useSettings'
+import { localizeProfileNote } from '../../utils/i18nFormat'
 import { formatDate, type ConfigProfile } from './types'
 
 const props = defineProps<{
@@ -160,7 +161,7 @@ function toggleItem(name: string, checked: boolean) {
               </div>
             </td>
             <td class="profile-note-cell">
-              <span class="profile-note-text text-muted">{{ p.note || '-' }}</span>
+              <span class="profile-note-text text-muted">{{ localizeProfileNote(p.note) || '-' }}</span>
             </td>
             <td>
               <span class="badge-count">{{ t('config.profile_rules_count', { count: p.rulesCount || 0 }) }}</span>
@@ -265,7 +266,7 @@ function toggleItem(name: string, checked: boolean) {
           <span v-else class="ui-badge">{{ t('config.status_inactive') }}</span>
         </div>
         <div class="ui-mcard-meta">
-          <span v-if="p.note">{{ p.note }}</span>
+          <span v-if="p.note">{{ localizeProfileNote(p.note) }}</span>
           <span class="ui-badge">{{ t('config.profile_rules_count', { count: p.rulesCount || 0 }) }}</span>
           <span class="ui-badge">{{ t('config.profile_nodes_count', { count: p.nodesCount || 0 }) }}</span>
           <span class="mono">{{ formatDate(p.modTime) }}</span>

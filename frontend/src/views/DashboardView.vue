@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import TrafficSpeedChart from '../components/TrafficSpeedChart.vue'
 import { t } from '../composables/useSettings'
+import { localizeCountry } from '../utils/i18nFormat'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 import { toast, askConfirm } from '../composables/useToast'
 import { apiFetch, fetchJsonCached, getCachedJson } from '../utils/apiClient'
@@ -547,7 +548,7 @@ onMounted(() => {
                 <span class="t-muted">{{ t('dashboard.egress_proxy') }}</span>
                 <span v-if="checkingEgress && !egressData" class="t-muted">{{ t('dashboard.egress_probing') }}</span>
                 <span v-else-if="egressData?.proxy?.ip" class="mono t-1" :title="egressData.proxy.source">
-                  {{ egressData.proxy.flag }} {{ egressData.proxy.ip }} {{ egressData.proxy.country }}
+                  {{ egressData.proxy.flag }} {{ egressData.proxy.ip }} {{ localizeCountry(egressData.proxy.country) }}
                 </span>
                 <span v-else class="t-err">{{ egressData?.proxy?.error || t('dashboard.egress_unreachable') }}</span>
               </span>
@@ -765,7 +766,7 @@ onMounted(() => {
                   <div v-if="node.key && node.key !== node.name" class="node-key-sub mono">{{ node.key }}</div>
                 </td>
                 <td class="nowrap">
-                  <span class="flag-inline">{{ node.flag }}</span> {{ node.country }}
+                  <span class="flag-inline">{{ node.flag }}</span> {{ localizeCountry(node.country) }}
                 </td>
                 <td class="nowrap">
                   <span class="ui-badge mono">{{ node.protocol }}</span>

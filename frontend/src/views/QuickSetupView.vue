@@ -1613,7 +1613,7 @@ onMounted(async () => {
 
 /* Form Box */
 .form-box {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-inset);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 18px;
@@ -1797,7 +1797,7 @@ onMounted(async () => {
 }
 
 .nodes-list-section {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-inset);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 16px;
@@ -2073,7 +2073,7 @@ onMounted(async () => {
 }
 
 .diagnostics-panel {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-inset);
   border: 1px solid var(--border-color);
   border-radius: 10px;
   padding: 16px;

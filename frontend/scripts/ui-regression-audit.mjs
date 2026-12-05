@@ -23,9 +23,14 @@ function resolveChromeBin() {
 }
 
 const chromeBin = resolveChromeBin()
+const THEMES = (process.env.THEMES || 'dark,light').split(',').map((s) => s.trim()).filter(Boolean)
+
 if (OUT_DIR) {
-  mkdirSync(join(OUT_DIR, 'mobile'), { recursive: true })
-  mkdirSync(join(OUT_DIR, 'desktop'), { recursive: true })
+  for (const themeName of THEMES) {
+    const suffix = themeName === 'dark' ? '' : `-${themeName}`
+    mkdirSync(join(OUT_DIR, `mobile${suffix}`), { recursive: true })
+    mkdirSync(join(OUT_DIR, `desktop${suffix}`), { recursive: true })
+  }
 }
 
 const chrome = spawn(
@@ -153,16 +158,17 @@ const AUDIT_EXPR = `
 })()
 `
 
-async function auditViewport(cdp, label, metrics) {
+async function auditViewport(cdp, label, metrics, themeName = 'dark') {
+  await cdp.eval(`localStorage.setItem('dae_webui_theme', ${JSON.stringify(themeName)}); document.documentElement.setAttribute('data-theme', ${JSON.stringify(themeName)});`)
   await cdp.send('Emulation.setDeviceMetricsOverride', metrics)
   await cdp.send('Page.reload', { ignoreCache: true })
-  await sleep(1100)
+  await sleep(1000)
 
   const results = []
   for (let i = 0; i < PAGES.length; i++) {
     const hash = PAGES[i]
     await cdp.eval(`window.location.hash = '#${hash}'`)
-    await sleep(750)
+    await sleep(650)
     const m = await cdp.eval(AUDIT_EXPR)
     results.push({ page: hash, ...m })
     if (OUT_DIR) {
@@ -205,13 +211,18 @@ async function main() {
     })()
   `)
 
-  const mobile = await auditViewport(cdp, 'mobile', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
-  const desktop = await auditViewport(cdp, 'desktop', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
+  const batches = []
+  for (const themeName of THEMES) {
+    const suffix = themeName === 'dark' ? '' : `-${themeName}`
+    const mob = await auditViewport(cdp, `mobile${suffix}`, { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, themeName)
+    const desk = await auditViewport(cdp, `desktop${suffix}`, { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false }, themeName)
+    batches.push([`mobile${suffix}`, mob], [`desktop${suffix}`, desk])
+  }
 
   cdp.close()
 
   const failures = []
-  for (const [vp, list] of [['mobile', mobile], ['desktop', desktop]]) {
+  for (const [vp, list] of batches) {
     for (const r of list) {
       if (r.docOverflow > 2) failures.push(`${vp}/${r.page}: docOverflow=${r.docOverflow}`)
       if (r.bannerClipped) failures.push(`${vp}/${r.page}: default-pwd-banner clipped`)
@@ -223,7 +234,8 @@ async function main() {
     failures.push(`Runtime/console errors (${errors.length}): ${errors.join(' | ')}`)
   }
 
-  console.log(`[ui-regression-audit] mobile=${mobile.length} pages, desktop=${desktop.length} pages, errors=${errors.length}`)
+  const summary = batches.map(([vp, list]) => `${vp}=${list.length}`).join(', ')
+  console.log(`[ui-regression-audit] ${summary} pages, errors=${errors.length}`)
   if (failures.length) {
     console.error('[ui-regression-audit] FAILURES:\n - ' + failures.join('\n - '))
     process.exitCode = 1
