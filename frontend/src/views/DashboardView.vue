@@ -66,7 +66,35 @@ interface EgressCheckData {
 const dashboardData = ref<any>(getCachedJson<any>('/api/dashboard', 30_000))
 const loading = ref(!dashboardData.value)
 const connectivityList = ref<ConnectivityItem[]>([])
-const speedWindowSec = ref<60 | 300 | 900>(300)
+const speedWindowSec = ref<60 | 300 | 900 | 86400>(300)
+const selectedTrafficNic = ref('auto')
+
+const activeChartHistory = computed(() => {
+  if (speedWindowSec.value === 86400) {
+    const h24 = dashboardData.value?.history24h
+    if (Array.isArray(h24) && h24.length > 0) return h24
+  }
+  return dashboardData.value?.history || []
+})
+
+async function handleTrafficNicChange() {
+  try {
+    const res = await apiFetch('/api/settings/traffic', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interface: selectedTrafficNic.value })
+    })
+    if (res.ok) {
+      await fetchDashboard()
+    }
+  } catch (e) {
+    console.error('Switch traffic NIC failed:', e)
+  }
+}
+
+function openDomainDiagnostics(target?: string) {
+  window.dispatchEvent(new CustomEvent('daex-open-domain-diag', { detail: target }))
+}
 
 interface LanDeviceSummary {
   ip: string
@@ -194,7 +222,11 @@ async function fetchDashboard(signal?: AbortSignal) {
   try {
     const res = await apiFetch('/api/dashboard', { signal })
     if (res.ok) {
-      dashboardData.value = await res.json()
+      const data = await res.json()
+      dashboardData.value = data
+      if (data.trafficInterface) {
+        selectedTrafficNic.value = data.trafficInterface
+      }
     }
   } catch (e: any) {
     if (e?.name !== 'AbortError') {
@@ -452,17 +484,27 @@ onMounted(() => {
         <div class="ui-panel speed-panel">
           <div class="ui-panel-head">
             <h3>{{ t('dashboard.speed_chart_title') }}</h3>
-            <div class="ui-panel-tools">
+            <div class="ui-panel-tools speed-tools">
+              <select
+                v-if="(dashboardData?.physicalInterfaces || []).length > 0"
+                v-model="selectedTrafficNic"
+                class="ui-select nic-select mono"
+                @change="handleTrafficNicChange"
+              >
+                <option value="auto">{{ t('dashboard.nic_auto') }}</option>
+                <option v-for="nic in dashboardData.physicalInterfaces" :key="nic" :value="nic">{{ nic }}</option>
+              </select>
               <div class="ui-seg">
                 <button :class="{ active: speedWindowSec === 60 }" @click="speedWindowSec = 60">{{ t('dashboard.window_1m') }}</button>
                 <button :class="{ active: speedWindowSec === 300 }" @click="speedWindowSec = 300">{{ t('dashboard.window_5m') }}</button>
                 <button :class="{ active: speedWindowSec === 900 }" @click="speedWindowSec = 900">{{ t('dashboard.window_15m') }}</button>
+                <button :class="{ active: speedWindowSec === 86400 }" @click="speedWindowSec = 86400">{{ t('dashboard.window_24h') }}</button>
               </div>
               <span class="ui-badge ok">{{ t('dashboard.speed_live') }}</span>
             </div>
           </div>
           <div class="ui-panel-body chart-body">
-            <TrafficSpeedChart :history="dashboardData?.history || []" :window-sec="speedWindowSec" />
+            <TrafficSpeedChart :history="activeChartHistory" :window-sec="speedWindowSec" />
           </div>
         </div>
 
@@ -471,6 +513,14 @@ onMounted(() => {
           <div class="ui-panel-head">
             <h3>{{ t('dashboard.conn_title') }}</h3>
             <div class="ui-panel-tools">
+              <button
+                class="ui-link"
+                @click="openDomainDiagnostics()"
+                :title="t('diag.drawer_title')"
+              >
+                <Globe2 :size="12" class="inline-ico" />
+                {{ t('dashboard.btn_diag') }}
+              </button>
               <button
                 class="ui-btn icon sm ghost"
                 @click="showAddTargetForm = !showAddTargetForm"
@@ -815,6 +865,14 @@ onMounted(() => {
 .speed-panel {
   display: flex;
   flex-direction: column;
+}
+.speed-tools {
+  flex-wrap: wrap;
+}
+.nic-select {
+  height: var(--ctrl-h-sm);
+  font-size: var(--fs-xs);
+  padding: 0 6px;
 }
 .chart-body {
   flex: 1;

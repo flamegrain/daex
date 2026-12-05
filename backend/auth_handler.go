@@ -367,11 +367,13 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 
 		if strings.TrimSpace(req.Username) != u.Username || !verifyPassword(u, req.Password) {
 			recordLoginFailure(ip)
+			recordAudit(cfgDir, strings.TrimSpace(req.Username), ip, "auth.login", "Invalid username or password", "error")
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "用户名或密码错误"})
 			return
 		}
 
 		clearLoginFailures(ip)
+		recordAudit(cfgDir, u.Username, ip, "auth.login", "Authenticated to daeX console", "ok")
 		token := createSession(cfgDir, u)
 		http.SetCookie(w, &http.Cookie{
 			Name:     sessionCookieName,

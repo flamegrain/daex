@@ -348,8 +348,12 @@ func handleServiceAction(o Options) http.HandlerFunc {
 			serviceName = detectWebuiServiceName()
 		}
 
+		cfgDir := filepath.Dir(o.DaeConfig)
+		actor, ip := auditActorFromRequest(r, cfgDir)
+
 		// If restarting webui, respond first then trigger in background
 		if req.Target == "webui" && req.Action == "restart" {
+			recordAudit(cfgDir, actor, ip, "service."+req.Action, serviceName, "ok")
 			log.Printf("[ServiceAction] restarting webui service [%s] in 200ms...", serviceName)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":      true,
@@ -366,6 +370,7 @@ func handleServiceAction(o Options) http.HandlerFunc {
 		out, err := exec.CommandContext(ctx, "systemctl", req.Action, serviceName).CombinedOutput()
 		outStr := strings.TrimSpace(string(out))
 		if err != nil {
+			recordAudit(cfgDir, actor, ip, "service."+req.Action, serviceName+": "+err.Error(), "error")
 			log.Printf("[ServiceAction] systemctl %s %s failed: %v, output: %s", req.Action, serviceName, err, outStr)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
 				"error":   fmt.Sprintf("执行 systemctl %s %s 失败: %v", req.Action, serviceName, err),
@@ -374,6 +379,7 @@ func handleServiceAction(o Options) http.HandlerFunc {
 			return
 		}
 
+		recordAudit(cfgDir, actor, ip, "service."+req.Action, serviceName, "ok")
 		log.Printf("[ServiceAction] successfully executed systemctl %s %s", req.Action, serviceName)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,

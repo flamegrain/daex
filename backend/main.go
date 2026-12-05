@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,7 +28,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.6.1"
+var version = "v1.7.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -68,6 +69,8 @@ type Options struct {
 	DaeConfig  string
 	DaeService string
 	BackupDir  string
+	TLSCert    string
+	TLSKey     string
 }
 
 type BackupItem struct {
@@ -148,7 +151,11 @@ func startTrafficCollector() {
 	ticker := time.NewTicker(2 * time.Second)
 	go func() {
 		for range ticker.C {
-			rx, tx, err := readNetBytes()
+			trafficMu.RLock()
+			selIface := trafficSelected
+			trafficMu.RUnlock()
+
+			rx, tx, err := readNetBytesForInterface(selIface)
 			now := time.Now()
 
 			trafficMu.Lock()
@@ -179,6 +186,7 @@ func startTrafficCollector() {
 			if len(historySpeed) > 450 {
 				historySpeed = historySpeed[len(historySpeed)-450:]
 			}
+			recordTrafficMinuteSampleLocked(stat)
 			trafficMu.Unlock()
 		}
 	}()
@@ -223,6 +231,8 @@ func main() {
 	flag.StringVar(&o.DaeConfig, "dae-config", envOr("DAE_CONFIG", ""), "path to dae config (dev/test: config.mock.dae)")
 	flag.StringVar(&o.DaeService, "dae-service", envOr("DAE_SERVICE", "dae"), "systemd unit name of dae")
 	flag.StringVar(&o.BackupDir, "backup-dir", envOr("DAE_BACKUP_DIR", ""), "directory to store backups (defaults to <config_dir>/backups)")
+	flag.StringVar(&o.TLSCert, "tls-cert", envOr("DAE_TLS_CERT", ""), "optional path to TLS certificate PEM for HTTPS")
+	flag.StringVar(&o.TLSKey, "tls-key", envOr("DAE_TLS_KEY", ""), "optional path to TLS private key PEM for HTTPS")
 	flag.BoolVar(&allowSystemConfig, "allow-system-config", false, "allow using a config under "+systemConfigDir+" (production only)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
@@ -249,8 +259,10 @@ func main() {
 	}
 	_ = os.MkdirAll(o.BackupDir, 0700)
 
+	initTrafficStore(filepath.Dir(o.DaeConfig))
 	startTrafficCollector()
 	startBackgroundSchedulers(o)
+	startHealthMonitor(o)
 
 	mux := http.NewServeMux()
 
@@ -280,6 +292,9 @@ func main() {
 		current := recentSpeed
 		hist := make([]TrafficStats, len(historySpeed))
 		copy(hist, historySpeed)
+		hist24 := make([]TrafficStats, len(history24h))
+		copy(hist24, history24h)
+		selIface := trafficSelected
 		trafficMu.RUnlock()
 
 		ovw, _ := getNodesOverview(o.DaeConfig)
@@ -317,13 +332,16 @@ func main() {
 
 		isMock := strings.Contains(strings.ToLower(filepath.Base(o.DaeConfig)), "mock")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"dae":         daeStatus(r.Context(), o),
-			"isMock":      isMock,
-			"current":     current,
-			"history":     hist,
-			"nodes":       nodes,
-			"activeNodes": ovw.ActiveNodes,
-			"countries":   countryList,
+			"dae":                daeStatus(r.Context(), o),
+			"isMock":             isMock,
+			"current":            current,
+			"history":            hist,
+			"history24h":         hist24,
+			"trafficInterface":   selIface,
+			"physicalInterfaces": listPhysicalInterfaces(),
+			"nodes":              nodes,
+			"activeNodes":        ovw.ActiveNodes,
+			"countries":          countryList,
 		})
 	})
 
@@ -1133,6 +1151,8 @@ func main() {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存安全设置失败: " + err.Error()})
 			return
 		}
+		actor, ip := auditActorFromRequest(r, cfgDir)
+		recordAudit(cfgDir, actor, ip, "security.lan_only", fmt.Sprintf("lanOnly=%v", current.LanOnly), "ok")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"lanOnly": current.LanOnly,
@@ -1176,6 +1196,8 @@ func main() {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存用户信息失败: " + err.Error()})
 			return
 		}
+		actor, ip := auditActorFromRequest(r, cfgDir)
+		recordAudit(cfgDir, actor, ip, "user.update", fmt.Sprintf("Updated credentials for user %s", current.Username), "ok")
 
 		// Issue fresh cookie for current session so other devices' old sessions are immediately revoked
 		newToken := createSession(cfgDir, current)
@@ -1199,6 +1221,15 @@ func main() {
 	// 7.1 Auto backup settings & schedule
 	mux.HandleFunc("GET /api/settings/automation", handleGetAutomationConfig(o))
 	mux.HandleFunc("POST /api/settings/automation", handleSaveAutomationConfig(o))
+	mux.HandleFunc("GET /api/settings/notify", handleGetNotifyConfig(o))
+	mux.HandleFunc("POST /api/settings/notify", handleSaveNotifyConfig(o))
+	mux.HandleFunc("POST /api/settings/notify/test", handleTestNotify(o))
+	mux.HandleFunc("GET /api/settings/audit", handleGetAuditLogs(o))
+	mux.HandleFunc("DELETE /api/settings/audit", handleClearAuditLogs(o))
+	mux.HandleFunc("GET /api/settings/traffic", handleGetTrafficConfig(o))
+	mux.HandleFunc("POST /api/settings/traffic", handleSaveTrafficConfig(o))
+	mux.HandleFunc("GET /api/system/snapshot/export", handleExportSystemSnapshot(o))
+	mux.HandleFunc("POST /api/system/snapshot/import", handleImportSystemSnapshot(o))
 	mux.HandleFunc("GET /api/settings/backup", func(w http.ResponseWriter, r *http.Request) {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		cfg := loadAutoBackupConfig(cfgDir)
@@ -1240,16 +1271,33 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	useTLS := strings.TrimSpace(o.TLSCert) != "" && strings.TrimSpace(o.TLSKey) != ""
+	if useTLS {
+		srv.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		}
+	}
 	go func() {
-		log.Printf("daeX %s listening on %s (dae=%s config=%s backup=%s)", version, o.Listen, o.DaeBin, o.DaeConfig, o.BackupDir)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
+		scheme := "http"
+		if useTLS {
+			scheme = "https"
+		}
+		log.Printf("daeX %s listening on %s://%s (dae=%s config=%s backup=%s)", version, scheme, o.Listen, o.DaeBin, o.DaeConfig, o.BackupDir)
+		var serveErr error
+		if useTLS {
+			serveErr = srv.ListenAndServeTLS(o.TLSCert, o.TLSKey)
+		} else {
+			serveErr = srv.ListenAndServe()
+		}
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			log.Fatal(serveErr)
 		}
 	}()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-ctx.Done()
+	flushTrafficStoreOnShutdown()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
@@ -1259,7 +1307,8 @@ func bodyLimitMiddleware(maxBytes int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil &&
 			strings.HasPrefix(r.URL.Path, "/api/") &&
-			r.URL.Path != "/api/update/dae/upload" {
+			r.URL.Path != "/api/update/dae/upload" &&
+			r.URL.Path != "/api/system/snapshot/import" {
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		}
 		next.ServeHTTP(w, r)

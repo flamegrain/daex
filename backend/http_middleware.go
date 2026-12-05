@@ -59,7 +59,7 @@ func shouldSkipGzip(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	// Never wrap SSE streams or already-compressed/binary downloads
-	if strings.HasSuffix(p, "/stream") || strings.HasSuffix(p, "/download") || strings.HasSuffix(p, ".png") || strings.HasSuffix(p, ".ico") || strings.HasSuffix(p, ".webp") {
+	if strings.HasSuffix(p, "/stream") || strings.HasSuffix(p, "/download") || strings.HasSuffix(p, "/export") || strings.HasSuffix(p, ".png") || strings.HasSuffix(p, ".ico") || strings.HasSuffix(p, ".webp") {
 		return true
 	}
 	return false
@@ -96,6 +96,10 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'")
+		if isSecureRequest(r) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

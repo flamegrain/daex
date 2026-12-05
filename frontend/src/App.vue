@@ -39,6 +39,7 @@ import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
 import CommandPalette, { type PaletteItem } from './components/CommandPalette.vue'
+import DomainDiagDrawer from './components/DomainDiagDrawer.vue'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -125,6 +126,7 @@ const navGroups: { titleKey: string; items: NavEntry[] }[] = [
 ]
 
 const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
+const diagDrawerRef = ref<InstanceType<typeof DomainDiagDrawer> | null>(null)
 const paletteItems = computed<PaletteItem[]>(() => [
   ...navGroups.flatMap((g) =>
     g.items.map((it) => ({
@@ -135,6 +137,7 @@ const paletteItems = computed<PaletteItem[]>(() => [
       run: () => selectTab(it.tab)
     }))
   ),
+  { id: 'act-diag', label: t('diag.drawer_title'), group: 'actions', keywords: 'domain dns route diag diagnose test', run: () => diagDrawerRef.value?.show() },
   { id: 'act-refresh', label: t('status.refresh'), group: 'actions', keywords: 'refresh status', run: () => refreshDaeStatus() },
   { id: 'act-theme', label: t('app.toggle_theme_tip'), group: 'actions', keywords: 'theme dark light', run: () => toggleTheme() },
   { id: 'act-lang', label: t('app.toggle_lang_tip'), group: 'actions', keywords: 'language english chinese', run: () => toggleLang() },
@@ -340,6 +343,11 @@ async function refreshDaeStatus(signal?: AbortSignal) {
   }
 }
 
+function onOpenDomainDiagEvent(e: Event) {
+  const detail = (e as CustomEvent)?.detail
+  diagDrawerRef.value?.show(typeof detail === 'string' ? detail : undefined)
+}
+
 function onRollbackStartedEvent() {
   pollRollbackStatus()
 }
@@ -374,6 +382,7 @@ onMounted(() => {
   checkAuth()
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.addEventListener('daex-session-expired', onSessionExpiredEvent)
+  window.addEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
   window.addEventListener('beforeunload', onBeforeUnloadGuard)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
@@ -385,6 +394,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.removeEventListener('daex-session-expired', onSessionExpiredEvent)
+  window.removeEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
   window.removeEventListener('beforeunload', onBeforeUnloadGuard)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })
@@ -600,6 +610,7 @@ onUnmounted(() => {
     </div>
 
     <CommandPalette ref="paletteRef" :items="paletteItems" />
+    <DomainDiagDrawer ref="diagDrawerRef" />
   </div>
   <GlobalFeedback />
 </template>

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -76,6 +77,11 @@ func startSafeApplyRollback(o Options, backupFile string) *PendingRollback {
 		} else {
 			log.Printf("[SafeApply] rollback applied and %s reloaded successfully", o.DaeService)
 		}
+		cfgDir := filepath.Dir(target)
+		recordAudit(cfgDir, "system", "local", "safe_apply.rollback", fmt.Sprintf("Auto-rolled back %s from %s after 30s timeout", filepath.Base(target), filepath.Base(bFile)), "ok")
+		emitAlert(cfgDir, "rollback", "safe_apply_rollback",
+			"触发 30 秒防断网自动回滚",
+			fmt.Sprintf("配置 %s 在 30 秒内未收到浏览器确认，系统已自动从备份 %s 恢复并重载 %s。", filepath.Base(target), filepath.Base(bFile), o.DaeService))
 	})
 
 	activeRollback = rb

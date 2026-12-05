@@ -22,11 +22,15 @@ import {
   FolderArchive,
   Plus,
   RefreshCw,
-  Eye
+  Eye,
+  Bell,
+  Upload,
+  History
 } from 'lucide-vue-next'
 import { theme, lang, applyTheme, setLang, t, type ThemeMode, type LangType } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
+import { apiFetch } from '../utils/apiClient'
 
 interface WebUIUserInfo {
   username: string
@@ -108,6 +112,173 @@ const automationCfg = ref({
 })
 const savingAutomation = ref(false)
 const automationMsg = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+
+// Alert Notifications
+const notifyCfg = ref({
+  enabled: false,
+  channel: 'webhook',
+  webhookUrl: '',
+  telegramBotToken: '',
+  telegramChatId: '',
+  events: {
+    onServiceDown: true,
+    onRollback: true,
+    onSubExpiring: true,
+    onUpdateFail: true
+  },
+  subLowTrafficPercent: 10,
+  subExpireDays: 3,
+  cooldownMinutes: 15
+})
+const savingNotify = ref(false)
+const testingNotify = ref(false)
+const notifyMsg = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+
+// Whole-System Snapshot
+const snapshotInputRef = ref<HTMLInputElement | null>(null)
+const importingSnapshot = ref(false)
+const snapshotMsg = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+
+// Admin Operation Audit Log
+interface AuditLogItem {
+  timestamp: string
+  actor: string
+  clientIp: string
+  action: string
+  detail: string
+  result: string
+}
+const auditEntries = ref<AuditLogItem[]>([])
+const loadingAudit = ref(false)
+
+async function fetchNotifyConfig() {
+  try {
+    const res = await apiFetch('/api/settings/notify')
+    if (res.ok) {
+      const data = await res.json()
+      if (data.config) {
+        notifyCfg.value = {
+          ...notifyCfg.value,
+          ...data.config,
+          events: { ...notifyCfg.value.events, ...(data.config.events || {}) }
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to fetch notify config:', e)
+  }
+}
+
+async function handleSaveNotify() {
+  savingNotify.value = true
+  notifyMsg.value = null
+  try {
+    const res = await apiFetch('/api/settings/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(notifyCfg.value)
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      if (data.config) notifyCfg.value = { ...notifyCfg.value, ...data.config }
+      notifyMsg.value = { type: 'success', text: t('settings.notify_saved') }
+      void fetchAuditLogs()
+    } else {
+      notifyMsg.value = { type: 'error', text: data.error || `HTTP ${res.status}` }
+    }
+  } catch (e: any) {
+    notifyMsg.value = { type: 'error', text: e?.message || String(e) }
+  } finally {
+    savingNotify.value = false
+  }
+}
+
+async function handleTestNotify() {
+  testingNotify.value = true
+  notifyMsg.value = null
+  try {
+    const res = await apiFetch('/api/settings/notify/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(notifyCfg.value)
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      notifyMsg.value = { type: 'success', text: data.message || 'OK' }
+      toast.success(data.message || 'OK')
+    } else {
+      notifyMsg.value = { type: 'error', text: data.error || `HTTP ${res.status}` }
+    }
+  } catch (e: any) {
+    notifyMsg.value = { type: 'error', text: e?.message || String(e) }
+  } finally {
+    testingNotify.value = false
+  }
+}
+
+function handleExportSnapshot() {
+  window.open('/api/system/snapshot/export', '_blank')
+  setTimeout(() => void fetchAuditLogs(), 1000)
+}
+
+function triggerSnapshotImport() {
+  snapshotInputRef.value?.click()
+}
+
+async function handleSnapshotFileSelected(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!(await askConfirm(t('settings.snapshot_confirm')))) return
+
+  importingSnapshot.value = true
+  snapshotMsg.value = null
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await apiFetch('/api/system/snapshot/import', { method: 'POST', body: fd })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      snapshotMsg.value = { type: 'success', text: data.message || 'Restored' }
+      toast.success(data.message || 'Restored')
+      await Promise.all([fetchBackupSettings(), fetchAutomationConfig(), fetchNotifyConfig(), fetchSystemBackups(), fetchAuditLogs()])
+    } else {
+      snapshotMsg.value = { type: 'error', text: data.details ? `${data.error}: ${data.details}` : (data.error || `HTTP ${res.status}`) }
+    }
+  } catch (err: any) {
+    snapshotMsg.value = { type: 'error', text: err?.message || String(err) }
+  } finally {
+    importingSnapshot.value = false
+  }
+}
+
+async function fetchAuditLogs() {
+  loadingAudit.value = true
+  try {
+    const res = await apiFetch('/api/settings/audit?limit=80')
+    if (res.ok) {
+      const data = await res.json()
+      auditEntries.value = data.entries || []
+    }
+  } catch (e) {
+    console.error('Failed to fetch audit logs:', e)
+  } finally {
+    loadingAudit.value = false
+  }
+}
+
+async function handleClearAuditLogs() {
+  if (!(await askConfirm(t('settings.audit_clear_confirm')))) return
+  try {
+    const res = await apiFetch('/api/settings/audit', { method: 'DELETE' })
+    if (res.ok) {
+      await fetchAuditLogs()
+    }
+  } catch (e) {
+    console.error('Failed to clear audit logs:', e)
+  }
+}
 
 async function fetchAutomationConfig() {
   try {
@@ -397,6 +568,8 @@ onMounted(() => {
   fetchBackupSettings()
   fetchAutomationConfig()
   fetchSystemBackups()
+  fetchNotifyConfig()
+  fetchAuditLogs()
 })
 </script>
 
@@ -864,6 +1037,133 @@ onMounted(() => {
             <Save :size="15" />
             <span>{{ savingAutomation ? t('common.saving') : t('settings.automation_save_btn') }}</span>
           </button>
+        </div>
+      </section>
+
+      <!-- Section 4.6: Alert Notifications -->
+      <section class="settings-card">
+        <div class="card-title">
+          <Bell class="card-icon" :size="18" />
+          <h3>{{ t('settings.notify_title') }}</h3>
+        </div>
+
+        <div class="backup-switch-row">
+          <div class="switch-info">
+            <span class="switch-title">{{ t('settings.notify_enable') }}</span>
+            <span class="switch-desc">{{ t('settings.notify_enable_desc') }}</span>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" v-model="notifyCfg.enabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="form-row" style="margin-top: 12px;">
+          <div class="form-field">
+            <label>{{ t('settings.notify_channel') }}</label>
+            <select v-model="notifyCfg.channel" class="text-input">
+              <option value="webhook">Webhook (JSON)</option>
+              <option value="telegram">Telegram Bot</option>
+              <option value="bark">Bark (iOS)</option>
+              <option value="feishu">Feishu / Lark Bot</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>{{ t('settings.notify_cooldown') }}</label>
+            <input v-model.number="notifyCfg.cooldownMinutes" type="number" min="1" max="1440" class="text-input" />
+          </div>
+        </div>
+
+        <div v-if="notifyCfg.channel !== 'telegram'" class="form-field" style="margin-top: 10px;">
+          <label>{{ t('settings.notify_webhook_url') }}</label>
+          <input v-model="notifyCfg.webhookUrl" type="url" class="text-input mono" placeholder="https://..." />
+        </div>
+        <div v-else class="form-row" style="margin-top: 10px;">
+          <div class="form-field">
+            <label>{{ t('settings.notify_tg_token') }}</label>
+            <input v-model="notifyCfg.telegramBotToken" type="password" class="text-input mono" placeholder="123456:ABC-DEF..." />
+          </div>
+          <div class="form-field">
+            <label>{{ t('settings.notify_tg_chat') }}</label>
+            <input v-model="notifyCfg.telegramChatId" type="text" class="text-input mono" placeholder="-1001234567890" />
+          </div>
+        </div>
+
+        <div class="notify-events-row">
+          <label class="notify-check"><input type="checkbox" v-model="notifyCfg.events.onServiceDown" /><span>{{ t('settings.notify_ev_down') }}</span></label>
+          <label class="notify-check"><input type="checkbox" v-model="notifyCfg.events.onRollback" /><span>{{ t('settings.notify_ev_rollback') }}</span></label>
+          <label class="notify-check"><input type="checkbox" v-model="notifyCfg.events.onSubExpiring" /><span>{{ t('settings.notify_ev_sub') }}</span></label>
+        </div>
+
+        <div v-if="notifyMsg" class="feedback-msg" :class="notifyMsg.type" style="margin-top: 12px;">
+          <CheckCircle2 v-if="notifyMsg.type === 'success'" :size="15" />
+          <AlertCircle v-else :size="15" />
+          <span>{{ notifyMsg.text }}</span>
+        </div>
+
+        <div class="form-actions notify-actions" style="margin-top: 14px;">
+          <button class="ui-btn" :disabled="testingNotify" @click="handleTestNotify">
+            <Bell :size="14" />
+            <span>{{ t('settings.notify_test_btn') }}</span>
+          </button>
+          <button class="btn-save" :disabled="savingNotify" @click="handleSaveNotify">
+            <Save :size="15" />
+            <span>{{ savingNotify ? t('common.saving') : t('settings.notify_save_btn') }}</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 4.7: Whole-System Snapshot Export / Import -->
+      <section class="settings-card">
+        <div class="card-title">
+          <FolderArchive class="card-icon" :size="18" />
+          <h3>{{ t('settings.snapshot_title') }}</h3>
+        </div>
+        <p class="setting-desc" style="margin-bottom: 12px;">{{ t('settings.snapshot_desc') }}</p>
+        <div class="snapshot-actions">
+          <button class="ui-btn primary" @click="handleExportSnapshot">
+            <Download :size="14" />
+            <span>{{ t('settings.snapshot_export') }}</span>
+          </button>
+          <button class="ui-btn" :disabled="importingSnapshot" @click="triggerSnapshotImport">
+            <Upload :size="14" />
+            <span>{{ importingSnapshot ? t('settings.snapshot_importing') : t('settings.snapshot_import') }}</span>
+          </button>
+          <input ref="snapshotInputRef" type="file" accept=".tar.gz,.tgz,application/gzip" style="display: none;" @change="handleSnapshotFileSelected" />
+        </div>
+        <div v-if="snapshotMsg" class="feedback-msg" :class="snapshotMsg.type" style="margin-top: 12px;">
+          <CheckCircle2 v-if="snapshotMsg.type === 'success'" :size="15" />
+          <AlertCircle v-else :size="15" />
+          <span>{{ snapshotMsg.text }}</span>
+        </div>
+      </section>
+
+      <!-- Section 4.8: Admin Operation Audit Log -->
+      <section class="settings-card">
+        <div class="card-title justify-between">
+          <div class="title-left">
+            <History class="card-icon" :size="18" />
+            <h3>{{ t('settings.audit_title') }}</h3>
+            <span class="count-badge">{{ auditEntries.length }}</span>
+          </div>
+          <div class="audit-head-tools">
+            <button class="ui-btn sm" :disabled="loadingAudit" @click="fetchAuditLogs">
+              <RefreshCw :size="12" :class="{ spin: loadingAudit }" />
+            </button>
+            <button v-if="auditEntries.length > 0" class="ui-btn sm danger" @click="handleClearAuditLogs">
+              <Trash2 :size="12" />
+              <span>{{ t('settings.audit_clear') }}</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="auditEntries.length === 0" class="setting-desc">{{ t('settings.audit_empty') }}</div>
+        <div v-else class="audit-list">
+          <div v-for="(entry, idx) in auditEntries" :key="idx" class="audit-row">
+            <span class="mono t-caption audit-ts">{{ entry.timestamp }}</span>
+            <span class="ui-badge mono" :class="entry.result === 'ok' ? 'ok' : 'err'">{{ entry.action }}</span>
+            <span class="mono t-caption">{{ entry.actor }}@{{ entry.clientIp }}</span>
+            <span class="t-small audit-detail">{{ entry.detail }}</span>
+          </div>
         </div>
       </section>
 
@@ -1486,5 +1786,53 @@ input:checked + .slider:before {
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text-main);
+}
+.notify-events-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-top: 12px;
+}
+.notify-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.notify-actions,
+.snapshot-actions,
+.audit-head-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.audit-list {
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+.audit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.audit-row:last-child {
+  border-bottom: none;
+}
+.audit-ts {
+  white-space: nowrap;
+}
+.audit-detail {
+  color: var(--text-2);
+  word-break: break-word;
+  flex: 1 1 180px;
 }
 </style>
