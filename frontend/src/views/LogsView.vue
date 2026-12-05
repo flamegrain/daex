@@ -759,7 +759,10 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <div class="audit-table-wrap">
+      <div v-if="lanDevices.length === 0" class="audit-empty-state">
+        {{ devicesLoading ? t('common.loading') : t('logs.devices_empty') }}
+      </div>
+      <div v-else class="audit-table-wrap">
         <table class="audit-table">
           <thead>
             <tr>
@@ -807,11 +810,6 @@ onUnmounted(() => {
                 </div>
               </td>
             </tr>
-            <tr v-if="lanDevices.length === 0">
-              <td colspan="5" style="text-align: center; padding: 36px; color: var(--text-muted);">
-                {{ devicesLoading ? t('common.loading') : t('logs.devices_empty') }}
-              </td>
-            </tr>
           </tbody>
         </table>
       </div>
@@ -840,7 +838,10 @@ onUnmounted(() => {
         <span>{{ quickRuleMsg }}</span>
       </div>
 
-      <div class="audit-table-wrap">
+      <div v-if="filteredConnections.length === 0" class="audit-empty-state">
+        {{ connLoading ? t('logs.conn_loading') : t('logs.conn_empty') }}
+      </div>
+      <div v-else class="audit-table-wrap">
         <table class="audit-table">
           <thead>
             <tr>
@@ -879,11 +880,6 @@ onUnmounted(() => {
                     @click="addQuickRule(ev.domain || ev.destination || '', 'block')"
                   >{{ t('logs.quick_block') }}</button>
                 </div>
-              </td>
-            </tr>
-            <tr v-if="filteredConnections.length === 0">
-              <td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">
-                {{ connLoading ? t('logs.conn_loading') : t('logs.conn_empty') }}
               </td>
             </tr>
           </tbody>
@@ -1921,6 +1917,17 @@ onUnmounted(() => {
   border-color: color-mix(in srgb, var(--err) 40%, transparent);
 }
 
+.audit-empty-state {
+  padding: 40px 18px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
 @media (max-width: 768px) {
   .logs-toolbar {
     padding: 8px var(--sp-3);
@@ -1976,6 +1983,8 @@ onUnmounted(() => {
     left: 12px;
     right: 12px;
     top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: 75vh;
     width: auto;
     max-width: none;
   }

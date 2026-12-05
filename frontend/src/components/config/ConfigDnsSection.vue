@@ -119,30 +119,32 @@ const showDnsSyntaxDoc = ref(false)
         </button>
       </div>
 
-      <table class="dns-table">
-        <thead>
-          <tr>
-            <th style="width: 180px">{{ t('dns.col_upstream_tag') }}</th>
-            <th>{{ t('dns.col_upstream_addr') }}</th>
-            <th style="width: 100px; text-align: right">{{ t('dns.col_upstream_action') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(u, uIdx) in dns.upstreams" :key="uIdx">
-            <td>
-              <input v-model="u.tag" class="form-control form-control-sm" placeholder="tag" @input="$emit('dirty')" />
-            </td>
-            <td>
-              <input v-model="u.address" class="form-control form-control-sm mono" placeholder="udp://223.5.5.5:53" @input="$emit('dirty')" />
-            </td>
-            <td style="text-align: right">
-              <button class="btn-icon danger" @click="$emit('remove-upstream', uIdx)" :title="t('common.delete')">
-                <Trash2 :size="13" />
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-wrap">
+        <table class="dns-table">
+          <thead>
+            <tr>
+              <th style="width: 180px">{{ t('dns.col_upstream_tag') }}</th>
+              <th>{{ t('dns.col_upstream_addr') }}</th>
+              <th style="width: 100px; text-align: right">{{ t('dns.col_upstream_action') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(u, uIdx) in dns.upstreams" :key="uIdx">
+              <td>
+                <input v-model="u.tag" class="form-control form-control-sm" placeholder="tag" @input="$emit('dirty')" />
+              </td>
+              <td>
+                <input v-model="u.address" class="form-control form-control-sm mono" placeholder="udp://223.5.5.5:53" @input="$emit('dirty')" />
+              </td>
+              <td style="text-align: right">
+                <button class="btn-icon danger" @click="$emit('remove-upstream', uIdx)" :title="t('common.delete')">
+                  <Trash2 :size="13" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <!-- DNS Request Routing Rules -->
@@ -238,26 +240,27 @@ const showDnsSyntaxDoc = ref(false)
         </div>
       </div>
 
-      <table class="dns-table">
-        <thead>
-          <tr>
-            <th style="width: 50px">#</th>
-            <th>{{ t('dns.col_rule_cond') }}</th>
-            <th style="width: 220px">{{ t('dns.col_rule_upstream') }}</th>
-            <th style="width: 140px; text-align: right">{{ t('routing.col_order') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(dr, drIdx) in dns.requestRules" :key="drIdx">
-            <td class="idx-cell">{{ drIdx + 1 }}</td>
-            <td>
-              <input v-model="dr.condition" class="form-control form-control-sm mono" placeholder="qname(geosite:cn)" @input="$emit('dirty')" />
-            </td>
-            <td>
-              <select v-model="dr.target" class="form-control form-control-sm" @change="$emit('dirty')">
-                <option v-for="u in dns.upstreams" :key="u.tag" :value="u.tag">{{ u.tag }}</option>
-              </select>
-            </td>
+      <div class="table-wrap">
+        <table class="dns-table">
+          <thead>
+            <tr>
+              <th style="width: 50px">#</th>
+              <th>{{ t('dns.col_rule_cond') }}</th>
+              <th style="width: 220px">{{ t('dns.col_rule_upstream') }}</th>
+              <th style="width: 140px; text-align: right">{{ t('routing.col_order') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(dr, drIdx) in dns.requestRules" :key="drIdx">
+              <td class="idx-cell">{{ drIdx + 1 }}</td>
+              <td>
+                <input v-model="dr.condition" class="form-control form-control-sm mono" placeholder="qname(geosite:cn)" @input="$emit('dirty')" />
+              </td>
+              <td>
+                <select v-model="dr.target" class="form-control form-control-sm" @change="$emit('dirty')">
+                  <option v-for="u in dns.upstreams" :key="u.tag" :value="u.tag">{{ u.tag }}</option>
+                </select>
+              </td>
             <td style="text-align: right" class="row-action-cell">
               <button class="btn-icon" :disabled="drIdx === 0" @click="$emit('move-rule', drIdx, 'up')">
                 <ArrowUp :size="12" />
@@ -269,9 +272,10 @@ const showDnsSyntaxDoc = ref(false)
                 <Trash2 :size="12" />
               </button>
             </td>
-          </tr>
-        </tbody>
-      </table>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>

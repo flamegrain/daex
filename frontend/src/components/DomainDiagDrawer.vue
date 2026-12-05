@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { X, Search, Globe2, GitFork, Zap, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
@@ -59,6 +59,18 @@ function show(initialTarget?: string) {
 function close() {
   open.value = false
 }
+
+function handleHashChange() {
+  if (open.value) open.value = false
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', handleHashChange)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('hashchange', handleHashChange)
+})
 
 async function runDiag(preset?: string) {
   if (preset) targetInput.value = preset
@@ -268,7 +280,11 @@ defineExpose({ show, close })
 .diag-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
+}
+.diag-presets button {
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
 }
 .diag-results {
   display: flex;

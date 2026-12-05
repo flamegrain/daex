@@ -183,77 +183,136 @@ const showConflictDetails = ref(true)
       </button>
     </div>
 
-    <div v-else class="rule-table-wrap">
-      <table class="rule-table">
-        <thead>
-          <tr>
-            <th style="width: 60px">#</th>
-            <th>{{ t('routing.col_condition') }}</th>
-            <th style="width: 150px">{{ t('routing.col_action') }}</th>
-            <th style="width: 110px">{{ t('routing.col_status') }}</th>
-            <th style="width: 160px; text-align: right">{{ t('routing.col_order') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(rule, idx) in rules"
-            :key="idx"
-            :id="`route-row-${idx}`"
-            :class="{
-              'row-highlighted': highlightedRuleIndex === idx,
-              'row-error': healthReport.ruleStatusMap[idx]?.severity === 'error',
-              'row-warning': healthReport.ruleStatusMap[idx]?.severity === 'warning'
-            }"
-          >
-            <td class="idx-cell">
-              <span class="idx-num">{{ idx + 1 }}</span>
-            </td>
-            <td class="mono cond-cell">
-              <span v-if="rule.condition === 'fallback'" class="fallback-tag">{{ t('routing.drag_tip_fallback') }}</span>
-              <span v-else class="rule-condition-text">{{ rule.condition }}</span>
-            </td>
-            <td>
+    <template v-else>
+      <div class="rule-table-wrap ui-desktop-table">
+        <table class="rule-table">
+          <thead>
+            <tr>
+              <th style="width: 60px">#</th>
+              <th>{{ t('routing.col_condition') }}</th>
+              <th style="width: 150px">{{ t('routing.col_action') }}</th>
+              <th style="width: 110px">{{ t('routing.col_status') }}</th>
+              <th style="width: 160px; text-align: right">{{ t('routing.col_order') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(rule, idx) in rules"
+              :key="idx"
+              :id="`route-row-${idx}`"
+              :class="{
+                'row-highlighted': highlightedRuleIndex === idx,
+                'row-error': healthReport.ruleStatusMap[idx]?.severity === 'error',
+                'row-warning': healthReport.ruleStatusMap[idx]?.severity === 'warning'
+              }"
+            >
+              <td class="idx-cell">
+                <span class="idx-num">{{ idx + 1 }}</span>
+              </td>
+              <td class="mono cond-cell">
+                <span v-if="rule.condition === 'fallback'" class="fallback-tag">{{ t('routing.drag_tip_fallback') }}</span>
+                <span v-else class="rule-condition-text">{{ rule.condition }}</span>
+              </td>
+              <td>
+                <span class="target-tag" :class="rule.target">{{ rule.target }}</span>
+              </td>
+              <td>
+                <span
+                  v-if="healthReport.ruleStatusMap[idx]?.severity === 'error'"
+                  class="rule-health-tag danger"
+                  :title="healthReport.ruleStatusMap[idx]?.messages.join('\n')"
+                >
+                  <ShieldAlert :size="12" /> {{ t('routing.status_conflict') }}
+                </span>
+                <span
+                  v-else-if="healthReport.ruleStatusMap[idx]?.severity === 'warning'"
+                  class="rule-health-tag warning"
+                  :title="healthReport.ruleStatusMap[idx]?.messages.join('\n')"
+                >
+                  <AlertTriangle :size="12" /> {{ t('routing.status_shadow') }}
+                </span>
+                <span v-else class="rule-health-tag ok" :title="t('routing.status_ok')">
+                  <Check :size="12" /> {{ t('routing.status_ok') }}
+                </span>
+              </td>
+              <td style="text-align: right" class="row-action-cell">
+                <button class="btn-icon" :disabled="idx === 0" @click="$emit('move-up', idx)" :title="t('routing.table_tip_priority')">
+                  <ArrowUp :size="12" />
+                </button>
+                <button class="btn-icon" :disabled="idx === rules.length - 1" @click="$emit('move-down', idx)" :title="t('routing.table_tip_priority')">
+                  <ArrowDown :size="12" />
+                </button>
+                <button class="btn-icon" @click="$emit('duplicate', idx)" :title="t('common.copy')">
+                  <Copy :size="12" />
+                </button>
+                <button class="btn-icon" @click="$emit('edit', rule, idx)" :title="t('common.edit')">
+                  <Edit2 :size="12" />
+                </button>
+                <button class="btn-icon delete" @click="$emit('delete', idx)" :title="t('common.delete')">
+                  <Trash2 :size="12" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Mobile Single-Hand Rule Cards -->
+      <div class="ui-mobile-cards config-route-mobile-cards">
+        <div
+          v-for="(rule, idx) in rules"
+          :key="`m-${idx}`"
+          class="ui-mcard"
+          :class="{
+            'is-highlighted': highlightedRuleIndex === idx,
+            'is-error': healthReport.ruleStatusMap[idx]?.severity === 'error',
+            'is-warning': healthReport.ruleStatusMap[idx]?.severity === 'warning'
+          }"
+        >
+          <div class="ui-mcard-row">
+            <div class="ui-mcard-title">
+              <span class="idx-num">#{{ idx + 1 }}</span>
               <span class="target-tag" :class="rule.target">{{ rule.target }}</span>
-            </td>
-            <td>
-              <span
-                v-if="healthReport.ruleStatusMap[idx]?.severity === 'error'"
-                class="rule-health-tag danger"
-                :title="healthReport.ruleStatusMap[idx]?.messages.join('\n')"
-              >
-                <ShieldAlert :size="12" /> {{ t('routing.status_conflict') }}
-              </span>
-              <span
-                v-else-if="healthReport.ruleStatusMap[idx]?.severity === 'warning'"
-                class="rule-health-tag warning"
-                :title="healthReport.ruleStatusMap[idx]?.messages.join('\n')"
-              >
-                <AlertTriangle :size="12" /> {{ t('routing.status_shadow') }}
-              </span>
-              <span v-else class="rule-health-tag ok" :title="t('routing.status_ok')">
-                <Check :size="12" /> {{ t('routing.status_ok') }}
-              </span>
-            </td>
-            <td style="text-align: right" class="row-action-cell">
-              <button class="btn-icon" :disabled="idx === 0" @click="$emit('move-up', idx)" :title="t('routing.table_tip_priority')">
-                <ArrowUp :size="12" />
-              </button>
-              <button class="btn-icon" :disabled="idx === rules.length - 1" @click="$emit('move-down', idx)" :title="t('routing.table_tip_priority')">
-                <ArrowDown :size="12" />
-              </button>
-              <button class="btn-icon" @click="$emit('duplicate', idx)" :title="t('common.copy')">
-                <Copy :size="12" />
-              </button>
-              <button class="btn-icon" @click="$emit('edit', rule, idx)" :title="t('common.edit')">
-                <Edit2 :size="12" />
-              </button>
-              <button class="btn-icon delete" @click="$emit('delete', idx)" :title="t('common.delete')">
-                <Trash2 :size="12" />
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+            </div>
+            <span
+              v-if="healthReport.ruleStatusMap[idx]?.severity === 'error'"
+              class="rule-health-tag danger"
+            >
+              {{ t('routing.status_conflict') }}
+            </span>
+            <span
+              v-else-if="healthReport.ruleStatusMap[idx]?.severity === 'warning'"
+              class="rule-health-tag warning"
+            >
+              {{ t('routing.status_shadow') }}
+            </span>
+            <span v-else class="rule-health-tag ok">
+              {{ t('routing.status_ok') }}
+            </span>
+          </div>
+          <div class="ui-mcard-meta mono">
+            <span v-if="rule.condition === 'fallback'" class="fallback-tag">{{ t('routing.drag_tip_fallback') }}</span>
+            <span v-else class="rule-condition-text">{{ rule.condition }}</span>
+          </div>
+          <div class="ui-mcard-actions">
+            <button class="btn-icon" :disabled="idx === 0" @click="$emit('move-up', idx)" :title="t('routing.table_tip_priority')">
+              <ArrowUp :size="13" />
+            </button>
+            <button class="btn-icon" :disabled="idx === rules.length - 1" @click="$emit('move-down', idx)" :title="t('routing.table_tip_priority')">
+              <ArrowDown :size="13" />
+            </button>
+            <button class="btn-icon" @click="$emit('duplicate', idx)" :title="t('common.copy')">
+              <Copy :size="13" />
+            </button>
+            <button class="btn btn-secondary btn-sm" @click="$emit('edit', rule, idx)">
+              <Edit2 :size="12" /> {{ t('common.edit') }}
+            </button>
+            <button class="btn-icon delete" @click="$emit('delete', idx)" :title="t('common.delete')">
+              <Trash2 :size="13" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </template>
   </div>
 </template>

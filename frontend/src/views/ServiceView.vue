@@ -1586,4 +1586,26 @@ onUnmounted(() => {
   display: flex;
   gap: 8px;
 }
+
+@media (max-width: 768px) {
+  .v-divider {
+    display: none;
+  }
+  .metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric-item {
+    padding: 10px 12px;
+  }
+  .doctor-summary-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .doctor-modal-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+}
 </style>

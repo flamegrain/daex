@@ -11,10 +11,14 @@
 .config-view .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 
 .config-view .profiles-table-container,
-.config-view .rule-table-wrap { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
+.config-view .rule-table-wrap,
+.config-view .table-wrap { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.config-view .table-wrap { border: none; border-radius: 0; }
 .config-view .profiles-table,
 .config-view .dns-table,
 .config-view .rule-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.config-view .dns-table { min-width: 540px; }
+.config-view .rule-table { min-width: 640px; }
 .config-view .profiles-table th,
 .config-view .dns-table th,
 .config-view .rule-table th { height: var(--row-h); padding: 0 var(--sp-3); text-align: left; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-3); border-bottom: 1px solid var(--border); background: var(--bg-panel); }
@@ -254,11 +258,23 @@
 .config-view .ex-explain { color: var(--text-3); flex: 1; min-width: 120px; }
 
 @media (max-width: 768px) {
-  .config-view .profiles-list-view,
-  .config-view .form-section-body { padding: var(--sp-3); }
-  .config-view .toolbar { padding: var(--sp-2) var(--sp-3); }
-  .config-view .toolbar-actions { width: 100%; }
-  .config-view .form-subnav { padding: 0 var(--sp-2); }
+  .config-view,
+  .config-view .profile-detail-view,
+  .config-view .workspace-area,
+  .config-view .form-mode-container { height: auto; overflow: visible; }
+  .config-view .form-section-body { overflow: visible; padding: var(--sp-3); }
+  .config-view .editor-wrapper { min-height: 460px; }
+  .config-view .profiles-list-view { padding: var(--sp-3); }
+  .config-view .toolbar { padding: 8px var(--sp-3); gap: 6px; }
+  .config-view .toolbar .divider { display: none; }
+  .config-view .toolbar-left,
+  .config-view .toolbar-actions { width: 100%; gap: 6px; }
+  .config-view .form-subnav { padding: 0 var(--sp-2); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .config-view .form-subnav::-webkit-scrollbar { display: none; }
   .config-view .profile-current-pill { max-width: 100%; }
-  .config-view .status-bar { padding: 6px var(--sp-3); }
+  .config-view .status-bar { padding: 6px var(--sp-3); flex-wrap: wrap; gap: 4px 10px; }
+  .config-view .val-msg { max-width: 100%; white-space: normal; }
+  .config-view .dns-panel-box { padding: var(--sp-3); }
+  .config-view .config-route-mobile-cards { margin-top: var(--sp-2); }
+  .config-view .config-route-mobile-cards .ui-mcard-meta { color: var(--text-1); font-size: var(--fs-sm); word-break: break-word; overflow-wrap: anywhere; }
 }

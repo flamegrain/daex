@@ -1780,5 +1780,15 @@ onUnmounted(() => {
   .table-right-tools .search-input-wrap { flex: 1 1 100%; min-width: 0 !important; width: 100%; }
   .routing-table { min-width: 640px; }
   .routing-mobile-cards { padding: var(--sp-2); }
+  .template-list-row { flex-direction: column; align-items: stretch; padding: 12px var(--sp-3); }
+  .tmpl-right-actions { width: 100%; }
+  .tmpl-right-actions .btn { width: 100%; justify-content: center; }
+  .tmpl-cond-code { max-width: 100%; word-break: break-all; }
+  .syntax-doc-row { padding: 12px var(--sp-3); }
+  .example-full-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; }
+  .ex-code-wrap { min-width: 0; width: 100%; }
+  .ex-code { word-break: break-all; }
+  .ex-right-action { width: 100%; }
+  .ex-right-action .btn { width: 100%; justify-content: center; }
 }
 </style>
