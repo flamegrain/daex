@@ -865,13 +865,13 @@ onUnmounted(() => {
 }
 
 .toast-banner.success {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border-bottom: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
 }
 
 .toast-banner.error {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border-bottom: 1px solid color-mix(in srgb, var(--err) 30%, transparent);
 }
@@ -924,13 +924,13 @@ onUnmounted(() => {
 }
 
 .dae-avatar {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .webui-avatar {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -967,7 +967,7 @@ onUnmounted(() => {
 }
 
 .badge-state.status-active {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
 }
@@ -979,7 +979,7 @@ onUnmounted(() => {
 }
 
 .badge-state.status-failed {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border: 1px solid color-mix(in srgb, var(--err) 30%, transparent);
 }
@@ -1013,7 +1013,7 @@ onUnmounted(() => {
 }
 
 .badge-autostart.enabled {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
 }
@@ -1046,7 +1046,7 @@ onUnmounted(() => {
 }
 
 .btn-start {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 30%, transparent);
 }
@@ -1057,7 +1057,7 @@ onUnmounted(() => {
 }
 
 .btn-stop {
-  background: color-mix(in srgb, var(--err) 12%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 30%, transparent);
 }
@@ -1302,50 +1302,7 @@ onUnmounted(() => {
   100% { transform: translateX(100%); }
 }
 
-/* Helpers */
-.mono {
-  font-family: var(--font-mono);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.15s;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn.active {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.btn-sm {
-  padding: 5px 10px;
-  font-size: var(--fs-xs);
-}
-
-.btn-secondary {
-  background: var(--bg-input);
-  border-color: var(--border-color);
-  color: var(--text-main);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: var(--border-color);
-}
-
+/* Helpers (buttons, mono & spin inherited from base.css) */
 .btn-icon-xs {
   display: inline-flex;
   align-items: center;
@@ -1358,106 +1315,12 @@ onUnmounted(() => {
   color: var(--text-muted);
   cursor: pointer;
 }
-
 .btn-icon-xs:hover:not(:disabled) {
   background: var(--bg-input);
   color: var(--text-main);
 }
-
-.text-accent {
-  color: var(--accent);
-}
-
-.text-success {
-  color: var(--ok);
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* Light Theme Overrides */
-[data-theme="light"] .service-page {
-  background-color: var(--bg-hover) !important;
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .service-header {
-  background-color: var(--bg-panel) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .header-left h2 {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .service-card {
-  background-color: var(--bg-panel) !important;
-  border-color: var(--border) !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
-}
-
-[data-theme="light"] .card-header {
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .title-row h3 {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .metrics-grid {
-  background-color: var(--bg-hover) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .metric-item {
-  background-color: var(--bg-panel) !important;
-}
-
-[data-theme="light"] .m-value {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .logs-header {
-  background-color: var(--bg-hover) !important;
-}
-
-[data-theme="light"] .logs-title-left {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .logs-body {
-  border-top-color: var(--border) !important;
-  background-color: var(--bg-hover) !important;
-}
-
-[data-theme="light"] .console-line {
-  color: var(--text-2) !important;
-}
-
-[data-theme="light"] .console-line:hover {
-  background-color: var(--bg-hover) !important;
-}
-
-[data-theme="light"] .btn-reload {
-  background-color: var(--bg-hover) !important;
-  border-color: var(--border-strong) !important;
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .reconnect-modal {
-  background-color: var(--bg-panel) !important;
-  border-color: var(--border) !important;
-}
-
-[data-theme="light"] .reconnect-modal h3 {
-  color: var(--text-1) !important;
-}
+.text-accent { color: var(--accent); }
+.text-success { color: var(--ok); }
 
 /* Doctor Modal Styles */
 .doctor-modal-backdrop {
@@ -1561,17 +1424,17 @@ onUnmounted(() => {
 }
 
 .doctor-summary-banner.status-healthy {
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  background: var(--ok-soft);
   border-color: color-mix(in srgb, var(--ok) 30%, transparent);
 }
 
 .doctor-summary-banner.status-warning {
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  background: var(--warn-soft);
   border-color: color-mix(in srgb, var(--warn) 30%, transparent);
 }
 
 .doctor-summary-banner.status-error {
-  background: color-mix(in srgb, var(--err) 10%, transparent);
+  background: var(--err-soft);
   border-color: color-mix(in srgb, var(--err) 30%, transparent);
 }
 
@@ -1606,17 +1469,17 @@ onUnmounted(() => {
 }
 
 .count-tag.passed {
-  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 
 .count-tag.warning {
-  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .count-tag.failed {
-  background: color-mix(in srgb, var(--err) 20%, transparent);
+  background: var(--err-soft);
   color: var(--err);
 }
 
@@ -1678,17 +1541,17 @@ onUnmounted(() => {
 
 .item-status-badge.pass,
 .item-status-badge.ok {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 
 .item-status-badge.warn {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .item-status-badge.fail {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
 }
 
@@ -1721,56 +1584,5 @@ onUnmounted(() => {
 .footer-left {
   display: flex;
   gap: 8px;
-}
-
-/* Light Theme Overrides for Doctor Modal */
-[data-theme="light"] .doctor-modal-card {
-  background: var(--bg-panel) !important;
-  border-color: var(--border) !important;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
-}
-
-[data-theme="light"] .doctor-modal-header {
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .doctor-modal-header h3 {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .btn-close {
-  color: var(--text-3) !important;
-}
-
-[data-theme="light"] .btn-close:hover {
-  background: var(--bg-hover) !important;
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .summary-status-text {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .doctor-check-item {
-  background: var(--bg-hover) !important;
-  border-color: var(--border) !important;
-}
-
-[data-theme="light"] .item-name {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .item-message {
-  color: var(--text-2) !important;
-}
-
-[data-theme="light"] .item-detail {
-  background: var(--bg-hover) !important;
-  color: var(--text-3) !important;
-}
-
-[data-theme="light"] .doctor-modal-footer {
-  border-top-color: var(--border) !important;
-  background: var(--bg-hover) !important;
 }
 </style>

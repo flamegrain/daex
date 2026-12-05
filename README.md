@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.7.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.8.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@
 
 ## 🌟 核心功能特性
 
+- 🧩 **v1.8.0 代码工程化深度瘦身与前端自动化测试**：
+  - **巨石页面模块化拆解**：将 `ConfigView.vue`（原 8,076 行）按职责拆分为 12 个独立子组件与 composable（配置列表 / 全局参数 / 订阅 / 节点 / DNS / 策略组 / 分流规则 / CodeMirror 源码编辑器 / 编辑弹窗），主视图缩减 82.7%，并优化结构化配置优先渲染避免校验阻塞。
+  - **样式体系全面收敛**：将按钮、弹窗、表单与卡片原语统一收敛至 `base.css`，清理冗余与过时主题覆盖；`ConfigView` 产物 CSS 直降 **69.1%**（76.1 kB → 23.5 kB），全站源码 CSS 行数压缩 **48.6%**（14,121 → 7,262 行）。
+  - **后端核心按领域拆解**：将 `main.go` 与 `system_update.go` 拆分为 8 个高内聚短文件（`handlers_dashboard/config/settings.go` 与 `update_network/dae/rulelists.go`），保持全部 API 行为与竞态安全完全一致。
+  - **前端 Vitest 单元测试接入 CI**：新增 `routingAnalyzer`、`apiClient` 与 `logHighlight`（XSS 转义高亮）共 16 项自动化单元测试，并纳入 GitHub Actions `ci.yml` 强制门禁。
 - 🔔 **v1.7.0 运维闭环、24 小时流量与企业级安全加固**：
   - **多通道异常告警通知**：支持 Webhook / Telegram / Bark / 飞书机器人，内置后台健康巡检（`dae` 服务中断、30 秒安全应用自动回滚、订阅余量不足 / 临近到期），支持冷却去重与一键发送测试消息。
   - **整机快照一键导出与恢复**：将主配置、多方案归档与安全白名单元数据打包为 `.tar.gz` 整机快照（自动剔除登录凭据与 Session 密钥），恢复前自动防 tar-bomb 校验、执行 `dae validate` 预检并保留回滚备份。
@@ -176,7 +181,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.7.0 .
+docker build -t daex:v1.8.0 .
 
 docker run -d \
   --name daex \
@@ -189,7 +194,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.7.0
+  daex:v1.8.0
 ```
 
 > **挂载说明**：

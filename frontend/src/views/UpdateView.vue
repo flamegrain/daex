@@ -1093,12 +1093,7 @@ onUnmounted(() => {
   color: var(--accent);
 }
 
-.spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  100% { transform: rotate(360deg); }
-}
+
 
 /* Content */
 .update-content {
@@ -1179,7 +1174,7 @@ onUnmounted(() => {
   padding: 3px 9px;
   border-radius: 12px;
   font-size: var(--fs-xs);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
 }
@@ -1194,15 +1189,15 @@ onUnmounted(() => {
   font-weight: 500;
 }
 .status-badge.latest {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 .status-badge.update {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 .status-badge.offline {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
 }
 
@@ -1212,7 +1207,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 10px 14px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  background: var(--warn-soft);
   border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
   color: var(--warn);
   font-size: var(--fs-sm);
@@ -1397,11 +1392,11 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .pill.latest {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 .pill.update {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
@@ -1471,23 +1466,13 @@ onUnmounted(() => {
   font-style: italic;
 }
 
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
 /* Update Notification Banner */
 .update-notification-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-soft);
   border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
   border-radius: 8px;
   margin-bottom: 16px;
@@ -1497,7 +1482,7 @@ onUnmounted(() => {
 }
 
 .update-notification-banner.is-error {
-  background: color-mix(in srgb, var(--err) 14%, transparent);
+  background: var(--err-soft);
   border-color: color-mix(in srgb, var(--err) 35%, transparent);
   color: var(--err);
 }
@@ -1554,22 +1539,22 @@ onUnmounted(() => {
 }
 
 .type-pill.domain {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .type-pill.ipv4_cidr {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 
 .type-pill.ipv6_cidr {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .type-pill.url_list {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
@@ -1598,7 +1583,7 @@ onUnmounted(() => {
   margin-top: 12px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
@@ -1652,13 +1637,13 @@ onUnmounted(() => {
 }
 
 .dae-result-banner.is-success {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-soft);
   border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
   color: var(--ok);
 }
 
 .dae-result-banner.is-error {
-  background: color-mix(in srgb, var(--err) 12%, transparent);
+  background: var(--err-soft);
   border: 1px solid color-mix(in srgb, var(--err) 35%, transparent);
   color: var(--err);
 }

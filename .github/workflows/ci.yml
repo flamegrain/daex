@@ -31,10 +31,11 @@ jobs:
         working-directory: frontend
         run: node scripts/check-typography.mjs --colors
 
-      - name: Install & Build Frontend
+      - name: Install, Test & Build Frontend
         working-directory: frontend
         run: |
           pnpm install --frozen-lockfile
+          pnpm test
           pnpm build
 
   backend:

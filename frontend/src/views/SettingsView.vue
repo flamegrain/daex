@@ -1360,7 +1360,7 @@ onMounted(() => {
 }
 
 .theme-btn.active {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 20%, transparent);
@@ -1389,7 +1389,7 @@ onMounted(() => {
   align-items: flex-start;
   gap: 12px;
   padding: 12px 16px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 6px;
   margin-bottom: 20px;
@@ -1481,13 +1481,13 @@ onMounted(() => {
 }
 
 .feedback-msg.success {
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  background: var(--ok-soft);
   border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
   color: var(--ok);
 }
 
 .feedback-msg.error {
-  background: color-mix(in srgb, var(--err) 10%, transparent);
+  background: var(--err-soft);
   border: 1px solid color-mix(in srgb, var(--err) 30%, transparent);
   color: var(--err);
 }
@@ -1597,7 +1597,7 @@ input:checked + .slider:before {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
   padding: 16px;
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  background: var(--accent-soft);
   border: 1px dashed color-mix(in srgb, var(--accent) 25%, transparent);
   border-radius: 8px;
 }
@@ -1695,7 +1695,7 @@ input:checked + .slider:before {
   font-size: var(--fs-xs);
   padding: 1px 6px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -1729,7 +1729,7 @@ input:checked + .slider:before {
 }
 
 .btn-cell-action.restore {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 25%, transparent);
 }
@@ -1751,7 +1751,7 @@ input:checked + .slider:before {
 }
 
 .btn-cell-action.delete {
-  background: color-mix(in srgb, var(--err) 10%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 20%, transparent);
 }

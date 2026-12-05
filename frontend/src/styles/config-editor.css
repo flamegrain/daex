@@ -1,0 +1,264 @@
+/* Modular Config Editor styles (V4 tokens aligned with tokens.css; shared buttons/modals/cards/badges live in base.css) */
+.config-view { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--text-2); }
+
+/* Profiles List */
+.config-view .profiles-list-view { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) var(--sp-6); width: 100%; }
+.config-view .profiles-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
+.config-view .header-left { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.config-view .header-icon-wrap { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.config-view .profiles-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--text-1); margin: 0; }
+.config-view .profiles-subtitle { font-size: var(--fs-xs); color: var(--text-3); margin: 2px 0 0; }
+.config-view .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+
+.config-view .profiles-table-container,
+.config-view .rule-table-wrap { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
+.config-view .profiles-table,
+.config-view .dns-table,
+.config-view .rule-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.config-view .profiles-table th,
+.config-view .dns-table th,
+.config-view .rule-table th { height: var(--row-h); padding: 0 var(--sp-3); text-align: left; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-3); border-bottom: 1px solid var(--border); background: var(--bg-panel); }
+.config-view .profiles-table td,
+.config-view .dns-table td,
+.config-view .rule-table td { padding: 7px var(--sp-3); border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text-2); }
+.config-view tbody tr:last-child td { border-bottom: none; }
+.config-view .profiles-table tbody tr:hover td { background: var(--bg-hover); }
+.config-view tr.row-active td { background: color-mix(in srgb, var(--ok) 4%, transparent); }
+.config-view tr.row-selected td,
+.config-view tr.row-highlighted td { background: var(--accent-soft); }
+.config-view tr.row-error td { background: var(--err-soft); }
+.config-view tr.row-warning td { background: var(--warn-soft); }
+.config-view .profile-name-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.config-view .profile-filename { color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-view .profile-note-text { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+.config-view .profile-action-cell,
+.config-view .row-action-cell { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+
+/* Detail Shell & Toolbar */
+.config-view .profile-detail-view,
+.config-view .workspace-area,
+.config-view .form-mode-container,
+.config-view .editor-wrapper { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.config-view .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: var(--bg-panel); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.config-view .toolbar-left,
+.config-view .toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
+.config-view .toolbar .divider { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+
+.config-view .mode-switcher,
+.config-view .modal-subtabs,
+.config-view .route-input-tabs,
+.config-view .source-type-switcher { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.config-view .mode-btn,
+.config-view .subtab-btn,
+.config-view .tab-pill,
+.config-view .source-tab-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: var(--fs-xs); font-weight: var(--fw-medium); cursor: pointer; }
+.config-view .mode-btn.active,
+.config-view .subtab-btn.active,
+.config-view .tab-pill.active,
+.config-view .source-tab-btn.active { background: var(--bg-panel); color: var(--accent); }
+.config-view .mode-btn-error,
+.config-view .code-error-badge-dot,
+.config-view .subnav-has-error { color: var(--err); }
+
+.config-view .profile-current-pill { display: inline-flex; align-items: center; gap: 6px; height: var(--ctrl-h-sm); padding: 0 9px; border-radius: var(--radius-md); background: var(--bg-inset); border: 1px solid var(--border); font-size: var(--fs-xs); max-width: 300px; min-width: 0; }
+.config-view .profile-current-name { font-weight: var(--fw-semibold); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-view .profile-note-pill { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-view .dirty-dot { color: var(--warn); }
+
+/* Sub-Nav & Section Body */
+.config-view .form-subnav { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-4); background: var(--bg-panel); border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
+.config-view .subnav-item { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; border: none; background: transparent; color: var(--text-3); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; }
+.config-view .subnav-item:hover,
+.config-view .subnav-item.active { color: var(--text-1); }
+.config-view .subnav-item.active::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; background: var(--accent); }
+.config-view .subnav-error-badge,
+.config-view .section-error-pill { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--err-soft); color: var(--err); font-size: var(--fs-xs); }
+
+.config-view .form-section-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4) var(--sp-4) var(--sp-6); width: 100%; }
+.config-view .section-title-bar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.config-view .section-title-bar h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 3px; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--text-1); }
+.config-view .section-title-bar p { margin: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .title-with-badge { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.config-view .form-label-with-help { display: inline-flex; align-items: center; gap: 5px; }
+.config-view .help-icon { color: var(--text-3); cursor: help; }
+.config-view .btn-sub-fetch { display: inline-flex; align-items: center; gap: 4px; height: var(--ctrl-h-sm); padding: 0 8px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-inset); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-medium); cursor: pointer; }
+.config-view .btn-sub-fetch:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+/* Error Banner & DNS / Group Panels */
+.config-view .module-syntax-error-banner { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); background: var(--err-soft); }
+.config-view .module-syntax-error-banner .banner-body { flex: 1; min-width: 0; }
+.config-view .module-syntax-error-banner .banner-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-sm); margin-bottom: 4px; }
+.config-view .module-syntax-error-banner .banner-msg { font-size: var(--fs-xs); color: var(--text-2); word-break: break-word; }
+.config-view .error-line-badge { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--bg-panel); color: var(--err); font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+
+.config-view .dns-panel-box { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); }
+.config-view .dns-panel-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-1); margin: 0 0 var(--sp-3); }
+.config-view .panel-header-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); }
+.config-view .panel-header-row .dns-panel-title { margin-bottom: 2px; }
+.config-view .dns-syntax-guide-box { background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-3); }
+.config-view .guide-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-1); }
+.config-view .guide-cards-grid,
+.config-view .syntax-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-3); }
+.config-view .syntax-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-3); }
+.config-view .syntax-card-header,
+.config-view .syntax-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.config-view .syntax-card-head h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-1); }
+.config-view .syntax-tag,
+.config-view .code-tag,
+.config-view .syntax-example-list code,
+.config-view .ex-code { font-family: var(--font-mono); font-size: var(--fs-xs); padding: 1px 6px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); }
+.config-view .syntax-name,
+.config-view .syntax-desc,
+.config-view .syntax-summary,
+.config-view .meta-label { font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .syntax-desc,
+.config-view .syntax-summary { margin: 0 0 8px; }
+.config-view .syntax-example-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); }
+.config-view .quick-insert-bar,
+.config-view .chips-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.config-view .quick-chip-btn,
+.config-view .quick-name-btn { height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-2); font-size: var(--fs-xs); cursor: pointer; }
+.config-view .quick-chip-btn:hover,
+.config-view .quick-name-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.config-view .group-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.config-view .group-filter-box { display: flex; flex-direction: column; gap: 5px; }
+
+/* Routing Conflict Panel & Table */
+.config-view .health-badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+.config-view .health-badge.success { background: var(--ok-soft); color: var(--ok); }
+.config-view .health-badge.warning { background: var(--warn-soft); color: var(--warn); }
+.config-view .health-badge.danger { background: var(--err-soft); color: var(--err); }
+.config-view .conflict-panel-wrap { margin-bottom: var(--sp-4); }
+.config-view .health-summary-banner { display: flex; align-items: center; gap: var(--sp-3); padding: 10px var(--sp-3); border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--border)); background: var(--ok-soft); }
+.config-view .health-summary-banner .banner-icon { color: var(--ok); flex-shrink: 0; }
+.config-view .health-summary-banner .banner-text { display: flex; flex-direction: column; gap: 2px; }
+.config-view .health-summary-banner .banner-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-1); }
+.config-view .health-summary-banner .banner-sub { font-size: var(--fs-xs); color: var(--text-2); }
+.config-view .conflict-card { background: var(--bg-panel); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); border-radius: var(--radius-lg); overflow: hidden; }
+.config-view .conflict-card.has-error { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
+.config-view .conflict-card-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 10px var(--sp-3); cursor: pointer; background: var(--bg-hover); }
+.config-view .status-icon.danger { color: var(--err); flex-shrink: 0; }
+.config-view .status-icon.warning { color: var(--warn); flex-shrink: 0; }
+.config-view .conflict-card-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-1); display: flex; align-items: center; gap: 6px; }
+.config-view .conflict-count-pill { font-size: var(--fs-xs); padding: 0 6px; border-radius: 999px; background: var(--neutral-soft); color: var(--text-2); }
+.config-view .conflict-card-subtitle { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .conflict-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
+.config-view .conflict-item { padding: 10px var(--sp-3); border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-inset); display: flex; flex-direction: column; gap: 6px; }
+.config-view .conflict-item.error { border-left: 3px solid var(--err); }
+.config-view .conflict-item.warning { border-left: 3px solid var(--warn); }
+.config-view .conflict-item.info { border-left: 3px solid var(--accent); }
+.config-view .conflict-item-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.config-view .sev-tag { padding: 1px 6px; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+.config-view .sev-tag.error { background: var(--err-soft); color: var(--err); }
+.config-view .sev-tag.warning { background: var(--warn-soft); color: var(--warn); }
+.config-view .sev-tag.info { background: var(--accent-soft); color: var(--accent); }
+.config-view .conflict-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-1); }
+.config-view .involved-rules { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .rule-link-chip { padding: 1px 6px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-panel); color: var(--accent); font-family: var(--font-mono); font-size: var(--fs-xs); cursor: pointer; }
+.config-view .conflict-desc { font-size: var(--fs-xs); color: var(--text-2); line-height: var(--lh-sm); }
+.config-view .conflict-suggestion { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .sugg-icon { color: var(--warn); flex-shrink: 0; }
+.config-view .sugg-content { flex: 1; min-width: 180px; }
+.config-view .sugg-label { font-weight: var(--fw-semibold); color: var(--text-2); margin-right: 4px; }
+.config-view .btn-quick-fix { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); color: var(--accent); }
+.config-view .idx-cell { color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.config-view .cond-cell { font-size: var(--fs-xs); color: var(--text-1); word-break: break-all; }
+.config-view .fallback-tag { padding: 1px 6px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+.config-view .rule-health-tag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); white-space: nowrap; }
+.config-view .rule-health-tag.ok { color: var(--ok); }
+.config-view .rule-health-tag.warning { color: var(--warn); }
+.config-view .rule-health-tag.danger { color: var(--err); }
+
+/* CodeMirror & Status Bar */
+.config-view .code-editor-error-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 8px var(--sp-4); background: var(--err-soft); border-bottom: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); font-size: var(--fs-xs); }
+.config-view .banner-body-text { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.config-view .banner-error-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.config-view .editor-host { flex: 1; min-height: 360px; overflow: hidden; }
+.config-view .cm-error-line { background: var(--err-soft) !important; box-shadow: inset 3px 0 0 var(--err); }
+.config-view .status-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: 6px var(--sp-4); background: var(--bg-panel); border-top: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-3); flex-shrink: 0; }
+.config-view .status-left,
+.config-view .status-right { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.config-view .val-indicator { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.config-view .val-indicator.valid { color: var(--ok); }
+.config-view .val-indicator.invalid { color: var(--err); }
+.config-view .val-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
+
+/* Group & Route Modals */
+.config-view .modal-title-wrap,
+.config-view .modal-title-with-tabs { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.config-view .modal-title-icon { color: var(--accent); flex-shrink: 0; }
+.config-view .modal-subtitle { display: block; font-size: var(--fs-xs); color: var(--text-3); margin-top: 2px; }
+.config-view .form-step-card { background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.config-view .step-card-header { display: flex; align-items: center; gap: 8px; }
+.config-view .step-card-header h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-1); }
+.config-view .step-badge { width: 20px; height: 20px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-semibold); display: inline-flex; align-items: center; justify-content: center; }
+.config-view .quick-names-row,
+.config-view .nodes-select-toolbar,
+.config-view .nodes-select-actions,
+.config-view .picker-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--fs-xs); }
+.config-view .source-content-box,
+.config-view .fixed-node-picker-box,
+.config-view .builder-items-list,
+.config-view .syntax-examples-wrap { display: flex; flex-direction: column; gap: 8px; }
+.config-view .empty-hint-box,
+.config-view .no-candidate-warn { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--warn-soft); color: var(--text-2); font-size: var(--fs-xs); }
+.config-view .sub-matched-stats { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: var(--fs-xs); }
+.config-view .stat-pill { padding: 2px 7px; border-radius: var(--radius-sm); background: var(--ok-soft); color: var(--ok); }
+.config-view .search-input-wrap { position: relative; flex: 1; min-width: 180px; }
+.config-view .search-icon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.config-view .search-mini { width: 100%; height: var(--ctrl-h-sm); padding: 0 8px 0 28px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-1); font-size: var(--fs-xs); }
+.config-view .selected-count-badge { color: var(--accent); font-weight: var(--fw-medium); }
+.config-view .nodes-checkbox-list,
+.config-view .candidate-nodes-list { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
+.config-view .node-check-item,
+.config-view .candidate-node-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; font-size: var(--fs-xs); }
+.config-view .node-check-item:hover,
+.config-view .candidate-node-row:hover { background: var(--bg-hover); }
+.config-view .node-check-item.selected,
+.config-view .candidate-node-row.active { background: var(--accent-soft); color: var(--text-1); }
+.config-view .candidate-node-row .row-left,
+.config-view .candidate-node-row .row-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.config-view .node-name { flex: 1; min-width: 0; color: var(--text-1); }
+.config-view .node-addr { color: var(--text-3); font-family: var(--font-mono); }
+.config-view .node-proto-badge,
+.config-view .proto-tag,
+.config-view .index-badge,
+.config-view .latency-pill,
+.config-view .bound-tag { padding: 1px 5px; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-family: var(--font-mono); background: var(--neutral-soft); color: var(--text-2); flex-shrink: 0; }
+.config-view .bound-tag { background: var(--ok-soft); color: var(--ok); font-family: var(--font-ui); font-weight: var(--fw-semibold); }
+
+.config-view .policy-modes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.config-view .policy-mode-card { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-panel); cursor: pointer; }
+.config-view .policy-mode-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.config-view .mode-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.config-view .mode-title { font-size: var(--fs-xs); color: var(--text-1); font-family: var(--font-mono); }
+.config-view .mode-desc { font-size: var(--fs-xs); color: var(--text-3); }
+.config-view .fixed-code-banner,
+.config-view .preset-tip-box,
+.config-view .guide-banner { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--text-2); font-size: var(--fs-xs); }
+.config-view .guide-banner { flex-direction: column; margin-bottom: var(--sp-3); }
+.config-view .guide-banner p { margin: 0; }
+.config-view .dae-preview-code { margin: 0; padding: 10px; border-radius: var(--radius-md); background: var(--bg-code); border: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-2); overflow-x: auto; }
+
+.config-view .builder-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-inset); }
+.config-view .builder-not-check { display: inline-flex; align-items: center; gap: 4px; height: var(--ctrl-h); font-size: var(--fs-xs); color: var(--text-2); }
+.config-view .builder-type-select,
+.config-view .builder-mod-select { width: auto; min-width: 110px; }
+.config-view .builder-val-box { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 5px; }
+.config-view .quick-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.config-view .quick-chips .chip { padding: 1px 6px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-xs); cursor: pointer; }
+.config-view .quick-chips .chip:hover { color: var(--accent); border-color: var(--accent); }
+.config-view .syntax-preview-box { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--bg-code); border: 1px solid var(--border); font-size: var(--fs-xs); }
+.config-view .preview-code { font-family: var(--font-mono); color: var(--accent); word-break: break-all; }
+.config-view .syntax-example-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--fs-xs); }
+.config-view .ex-explain { color: var(--text-3); flex: 1; min-width: 120px; }
+
+@media (max-width: 768px) {
+  .config-view .profiles-list-view,
+  .config-view .form-section-body { padding: var(--sp-3); }
+  .config-view .toolbar { padding: var(--sp-2) var(--sp-3); }
+  .config-view .toolbar-actions { width: 100%; }
+  .config-view .form-subnav { padding: 0 var(--sp-2); }
+  .config-view .profile-current-pill { max-width: 100%; }
+  .config-view .status-bar { padding: 6px var(--sp-3); }
+}

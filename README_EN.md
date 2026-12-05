@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.7.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.8.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🧩 **v1.8.0 Deep Codebase Slimming & Frontend Unit Test Gate**:
+  - **Modular ConfigView Decomposition**: Split the 8,076-line `ConfigView.vue` monolith into 12 focused subcomponents and composables (Profile List, Global, Subscriptions, Nodes, DNS, Groups, Routing, lazy CodeMirror 6 editor, and Edit Modals), shrinking the orchestrator by 82.7% while populating forms immediately before background validation finishes.
+  - **CSS Primitive Convergence**: Consolidated shared button, modal, form, badge, and card primitives into `base.css` and stripped dead/redundant styles—cutting `ConfigView` built CSS by **69.1%** (`76.1 kB` → `23.5 kB`) and total source CSS lines by **48.6%** (`14,121` → `7,262`).
+  - **Domain-Driven Backend Decomposition**: Split `main.go` and `system_update.go` into 8 cohesive domain files (`handlers_dashboard/config/settings.go` and `update_network/dae/rulelists.go`) verified with `go vet` and `go test -race`.
+  - **Vitest Unit Tests in CI**: Added 16 automated Vitest unit tests covering `routingAnalyzer`, `apiClient` (401/SWR/dedup), and XSS-safe `logHighlight`, enforced in GitHub Actions `ci.yml`.
 - 🔔 **v1.7.0 Ops Loop, 24h Traffic Persistence & Security Hardening**:
   - **Multi-Channel Alert Notifications**: Supports Webhook, Telegram, Bark, and Feishu bots with cooldown deduplication, test delivery, and background health monitoring (`dae.service` outage, 30s Safe-Apply auto-rollback, subscription low-quota / near-expiry).
   - **Whole-System Snapshot Export & Restore**: One-click `.tar.gz` export of primary config, archived profiles, and allowlisted metadata (strictly excluding auth credentials & session secrets); restore enforces tar-bomb limits, pre-import backup, and `dae validate` pre-check.
@@ -169,7 +174,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.7.0 .
+docker build -t daex:v1.8.0 .
 
 docker run -d \
   --name daex \
@@ -182,7 +187,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.7.0
+  daex:v1.8.0
 ```
 
 > **Volume Notes**:

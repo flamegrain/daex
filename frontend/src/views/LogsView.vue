@@ -28,6 +28,7 @@ import {
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import VirtualList from '../components/VirtualList.vue'
+import { highlightLogText } from '../utils/logHighlight'
 
 interface LogEntry {
   timestamp: string
@@ -335,23 +336,8 @@ function formatBytes(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
 }
 
-// Highlight matching words in message
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-function highlightText(text: string, query: string) {
-  const safeText = escapeHtml(text || '')
-  const trimmed = query.trim()
-  if (!trimmed) return safeText
-  const safeQuery = escapeHtml(trimmed).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return safeText.replace(new RegExp(`(${safeQuery})`, 'gi'), '<mark class="log-mark">$1</mark>')
-}
+// Highlight matching words in message (XSS-safe pure utility)
+const highlightText = highlightLogText
 
 function closeStreams() {
   if (logStream) {
@@ -1362,22 +1348,22 @@ onUnmounted(() => {
 }
 
 .log-level-badge.info {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .log-level-badge.warn {
-  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
 .log-level-badge.error {
-  background: color-mix(in srgb, var(--err) 18%, transparent);
+  background: var(--err-soft);
   color: var(--err);
 }
 
 .log-level-badge.debug {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -1527,7 +1513,7 @@ onUnmounted(() => {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -1559,7 +1545,7 @@ onUnmounted(() => {
 }
 
 .tool-btn.close-tool-btn:hover {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 30%, transparent);
 }
@@ -1744,13 +1730,13 @@ onUnmounted(() => {
 }
 
 .item-act-btn.download:hover {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .item-act-btn.delete:hover {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 30%, transparent);
 }
@@ -1769,136 +1755,7 @@ onUnmounted(() => {
   line-height: 1.4;
 }
 
-/* Light Theme Overrides */
-[data-theme="light"] .backup-dropdown-menu {
-  background: var(--bg-panel) !important;
-  border-color: var(--border) !important;
-  box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.15), 0 6px 16px -2px rgba(0, 0, 0, 0.08) !important;
-}
-
-[data-theme="light"] .menu-header {
-  background: var(--bg-hover) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .menu-title {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .menu-input {
-  background: var(--bg-hover) !important;
-  border-color: var(--border-strong) !important;
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .menu-empty {
-  background: var(--bg-hover) !important;
-  border-color: var(--border) !important;
-}
-
-[data-theme="light"] .menu-list-wrapper {
-  background: var(--bg-hover) !important;
-  border-color: var(--border) !important;
-}
-
-[data-theme="light"] .backup-item {
-  border-bottom-color: var(--border) !important;
-}
-
-[data-theme="light"] .backup-item:hover {
-  background: var(--bg-hover) !important;
-}
-
-[data-theme="light"] .item-name {
-  color: var(--text-1) !important;
-}
-
-[data-theme="light"] .menu-footer {
-  background: var(--bg-hover) !important;
-  border-top-color: var(--border) !important;
-}
-
-/* Helpers */
-.mono {
-  font-family: var(--font-mono);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 12px;
-  border-radius: 5px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  border: 1px solid transparent;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: all 0.15s;
-}
-
-.btn.active {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.btn-sm {
-  padding: 4px 10px;
-  font-size: var(--fs-xs);
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: var(--text-on-accent);
-}
-
-.btn-primary:hover {
-  background: var(--accent);
-}
-
-.btn-secondary {
-  background: var(--bg-input);
-  border-color: var(--border-color);
-  color: var(--text-main);
-}
-
-.btn-secondary:hover {
-  background: var(--border-color);
-}
-
-.btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.btn-icon:hover {
-  background: var(--bg-input);
-  color: var(--text-main);
-}
-
-.btn-icon.delete:hover {
-  background: color-mix(in srgb, var(--err) 15%, transparent);
-  color: var(--err);
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+/* Helpers & shared buttons/spin inherited from base.css */
 .logs-subtabs {
   display: flex;
   gap: 8px;
@@ -1934,7 +1791,7 @@ onUnmounted(() => {
   font-size: var(--fs-xs);
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -1960,7 +1817,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  background: var(--ok-soft);
   border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
   color: var(--ok);
   font-size: var(--fs-md);

@@ -33,8 +33,12 @@ export function toggleLang() {
 // Apply theme to document element
 export function applyTheme(t: ThemeMode) {
   theme.value = t
-  document.documentElement.setAttribute('data-theme', t)
-  localStorage.setItem('dae_webui_theme', t)
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', t)
+  }
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('dae_webui_theme', t)
+  }
 }
 
 // Update browser tab document title

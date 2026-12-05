@@ -44,46 +44,43 @@ function formatBytes(bytes: number) {
 </script>
 
 <template>
-  <div v-if="visible" class="backup-modal-backdrop" @click.self="emit('close')">
-    <div class="backup-modal-card">
-      <div class="backup-modal-header">
-        <h3><Archive :size="18" /> {{ t('config.backup_modal_title') }}</h3>
+  <div v-if="visible" class="modal-backdrop" @click.self="emit('close')">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 class="flex items-center gap-2"><Archive :size="16" /> {{ t('config.backup_modal_title') }}</h3>
         <button class="close-btn" @click="emit('close')">&times;</button>
       </div>
-      <div class="backup-modal-body">
+      <div class="modal-body">
         <div class="create-backup-bar">
           <input
             type="text"
+            class="form-control"
             v-model="label"
             :placeholder="t('config.backup_label_ph')"
             @keydown.enter="handleCreate"
           />
-          <button class="btn-create" @click="handleCreate">{{ t('config.create_backup_btn') }}</button>
+          <button class="btn btn-primary" @click="handleCreate">{{ t('config.create_backup_btn') }}</button>
         </div>
 
         <div class="backup-list-box">
-          <div v-if="backups.length === 0" class="empty-state">{{ t('config.no_backups') }}</div>
-          <table v-else class="backup-table">
+          <div v-if="backups.length === 0" class="ui-empty">{{ t('config.no_backups') }}</div>
+          <table v-else class="ui-table">
             <thead>
               <tr>
                 <th>{{ t('config.backup_col_name') }}</th>
                 <th>{{ t('config.backup_col_time') }}</th>
                 <th>{{ t('config.backup_col_size') }}</th>
-                <th style="text-align: right">{{ t('common.action') }}</th>
+                <th class="actions">{{ t('common.action') }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="b in backups" :key="b.name">
-                <td class="name-cell">{{ b.name }}</td>
+                <td class="mono name">{{ b.name }}</td>
                 <td>{{ formatDate(b.modTime) }}</td>
                 <td>{{ formatBytes(b.size) }}</td>
                 <td class="action-cell">
-                  <button class="btn-icon" :title="t('backup.diff_btn')" @click="emit('diff', b.name)">
-                    <Eye :size="14" />
-                  </button>
-                  <a :href="`/api/backups/${encodeURIComponent(b.name)}/download`" target="_blank" class="btn-icon" :title="t('common.download')">
-                    <Download :size="14" />
-                  </a>
+                  <button class="btn-icon" :title="t('backup.diff_btn')" @click="emit('diff', b.name)"><Eye :size="14" /></button>
+                  <a :href="`/api/backups/${encodeURIComponent(b.name)}/download`" target="_blank" class="btn-icon" :title="t('common.download')"><Download :size="14" /></a>
                   <button class="btn-icon restore" :title="t('common.restore')" @click="emit('restore', b.name)"><RotateCcw :size="14" /></button>
                   <button class="btn-icon delete" :title="t('common.delete')" @click="emit('delete', b.name)"><Trash2 :size="14" /></button>
                 </td>
@@ -97,138 +94,8 @@ function formatBytes(bytes: number) {
 </template>
 
 <style scoped>
-.backup-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.backup-modal-card {
-  width: 92%;
-  max-width: 680px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
-}
-.backup-modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border-color);
-}
-.backup-modal-header h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--text-main);
-}
-.close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: var(--fs-lg);
-  line-height: 1;
-  cursor: pointer;
-}
-.backup-modal-body {
-  padding: 16px 18px 20px;
-}
-.create-backup-bar {
-  display: flex;
-  gap: 8px;
-}
-.create-backup-bar input {
-  flex: 1;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-main);
-  color: var(--text-main);
-  font-size: var(--fs-md);
-}
-.btn-create {
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent));
-  color: var(--text-on-accent);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.backup-list-box {
-  max-height: 400px;
-  overflow-y: auto;
-  margin-top: 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-}
-.empty-state {
-  padding: 28px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-}
-.backup-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-}
-.backup-table th,
-.backup-table td {
-  padding: 9px 12px;
-  text-align: left;
-  border-bottom: 1px solid var(--border-color);
-}
-.backup-table th {
-  font-weight: 600;
-  color: var(--text-muted);
-  background: color-mix(in srgb, var(--bg-panel) 50%, transparent);
-}
-.name-cell {
-  font-family: var(--font-mono);
-  color: var(--text-main);
-}
-.action-cell {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  text-decoration: none;
-}
-.btn-icon:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.btn-icon.restore:hover {
-  color: var(--ok);
-  border-color: var(--ok);
-}
-.btn-icon.delete:hover {
-  color: var(--err);
-  border-color: var(--err);
-}
+.create-backup-bar { display: flex; gap: var(--sp-2); }
+.backup-list-box { max-height: 400px; overflow-y: auto; margin-top: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.action-cell { display: flex; justify-content: flex-end; gap: 6px; }
+.btn-icon.restore:hover { color: var(--ok); border-color: var(--ok); }
 </style>

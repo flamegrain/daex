@@ -1522,7 +1522,7 @@ onMounted(async () => {
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent-soft);
   padding: 2px 8px;
   border-radius: 6px;
   margin-bottom: 6px;
@@ -1558,12 +1558,12 @@ onMounted(async () => {
 
 .scenario-card:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  background: var(--accent-soft);
 }
 
 .scenario-card.active {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-soft);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
@@ -1699,7 +1699,7 @@ onMounted(async () => {
 }
 
 .recommend-params-box {
-  background: color-mix(in srgb, var(--warn) 5%, transparent);
+  background: var(--warn-soft);
   border: 1px solid color-mix(in srgb, var(--warn) 20%, transparent);
   border-radius: 8px;
   padding: 12px 16px;
@@ -1791,7 +1791,7 @@ onMounted(async () => {
 }
 
 .sub-alert.success {
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border: 1px solid color-mix(in srgb, var(--ok) 20%, transparent);
 }
@@ -1843,7 +1843,7 @@ onMounted(async () => {
 }
 
 .node-proto-tag {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -1876,7 +1876,7 @@ onMounted(async () => {
 
 .btn-del-node:hover {
   color: var(--err);
-  background: color-mix(in srgb, var(--err) 10%, transparent);
+  background: var(--err-soft);
 }
 
 /* Step 3: Modes */
@@ -1899,12 +1899,12 @@ onMounted(async () => {
 
 .mode-pick-card:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  background: var(--accent-soft);
 }
 
 .mode-pick-card.active {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-soft);
   box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
@@ -1926,10 +1926,10 @@ onMounted(async () => {
   color: var(--accent);
 }
 
-.mp-icon.bypass_cn { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.mp-icon.gfwlist { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.mp-icon.only_cn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-.mp-icon.global { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mp-icon.bypass_cn { color: var(--ok); background: var(--ok-soft); }
+.mp-icon.gfwlist { color: var(--accent); background: var(--accent-soft); }
+.mp-icon.only_cn { color: var(--warn); background: var(--warn-soft); }
+.mp-icon.global { color: var(--accent); background: var(--accent-soft); }
 
 .mp-title-box {
   flex: 1;
@@ -2119,12 +2119,12 @@ onMounted(async () => {
 }
 
 .diag-badge-out.direct {
-  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
 }
 
 .diag-badge-out.proxy {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -2146,19 +2146,19 @@ onMounted(async () => {
 }
 
 .quality-fast {
-  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
 }
 
 .quality-slow {
-  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  background: var(--warn-soft);
   color: var(--warn);
   border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
 }
 
 .quality-fail {
-  background: color-mix(in srgb, var(--err) 20%, transparent);
+  background: var(--err-soft);
   color: var(--err);
   border: 1px solid color-mix(in srgb, var(--err) 40%, transparent);
 }
@@ -2173,7 +2173,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 16px;
-  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  background: var(--ok-soft);
   border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
   padding: 18px 20px;
   border-radius: 10px;
@@ -2183,7 +2183,7 @@ onMounted(async () => {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  background: var(--ok-soft);
   color: var(--ok);
   display: flex;
   align-items: center;
@@ -2233,138 +2233,12 @@ onMounted(async () => {
   background: color-mix(in srgb, var(--text-1) 8%, transparent);
 }
 
-.badge-target.direct { color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
-.badge-target.proxy { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
-.badge-target.block { color: var(--err); background: color-mix(in srgb, var(--err) 15%, transparent); }
+.badge-target.direct { color: var(--ok); background: var(--ok-soft); }
+.badge-target.proxy { color: var(--accent); background: var(--accent-soft); }
+.badge-target.block { color: var(--err); background: var(--err-soft); }
 
-/* Common styles */
-.form-control {
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  color: var(--text-main);
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: var(--fs-md);
-  outline: none;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.form-control:focus {
-  border-color: var(--accent);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 6px;
-  font-size: var(--fs-md);
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s ease;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: var(--text-on-accent);
-}
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent);
-}
-
-.btn-secondary {
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  color: var(--text-main);
-}
-.btn-secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-1) 8%, transparent);
-}
-
-.btn-success {
-  background: var(--ok);
-  color: var(--text-on-accent);
-}
-.btn-success:hover:not(:disabled) {
-  background: var(--ok);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-modal);
-}
-
-.modal-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  width: 90%;
-  max-width: 680px;
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  margin: 0;
-}
-
-.modal-body {
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.modal-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+/* Common form/btn/modal/utility styles inherited from base.css */
+.modal-card { max-width: 680px; }
 
 @media (max-width: 768px) {
   .quick-setup-view {
