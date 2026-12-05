@@ -405,7 +405,7 @@ onUnmounted(() => {
   <div v-if="authChecked && !authenticated" class="login-screen">
     <div class="login-card">
       <div class="login-brand">
-        <img src="/logo.png" alt="daeX" class="login-logo" />
+        <img src="/logo.svg" alt="daeX" class="login-logo" />
         <div>
           <h1>daeX</h1>
           <p>{{ t('auth.subtitle') }}</p>
@@ -462,7 +462,7 @@ onUnmounted(() => {
         <Menu v-else :size="16" />
       </button>
       <div class="mobile-brand">
-        <img src="/logo.png" alt="daeX" />
+        <img src="/logo.svg" alt="daeX" />
         <span>daeX</span>
       </div>
       <span class="ui-status t-small">
@@ -476,7 +476,7 @@ onUnmounted(() => {
     <!-- Navigation Rail -->
     <aside class="rail" :class="{ expanded: railExpanded || mobileMenuOpen, open: mobileMenuOpen }">
       <div class="rail-brand">
-        <img src="/logo.png" alt="daeX" class="rail-logo" />
+        <img src="/logo.svg" alt="daeX" class="rail-logo" />
         <div class="rail-brand-text">
           <span class="rail-brand-name">daeX</span>
           <span class="rail-brand-sub">{{ t('brand.sub') }}</span>

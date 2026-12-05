@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/logo-128.png" width="96" height="96" alt="daeX Logo" />
+  <img src="frontend/public/logo-256.png" width="96" height="96" alt="daeX Logo" />
 </p>
 
 <h1 align="center">daeX Console</h1>

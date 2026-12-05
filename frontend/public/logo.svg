@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="daeX">
+  <defs>
+    <linearGradient id="daex-bg" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191e29"/>
+      <stop offset="100%" stop-color="#0b0e14"/>
+    </linearGradient>
+    <linearGradient id="daex-blue" x1="126" y1="386" x2="388" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0055ff"/>
+      <stop offset="52%" stop-color="#007aff"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="daex-white" x1="126" y1="126" x2="386" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <radialGradient id="daex-glow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#0077ff" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#0077ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#daex-bg)"/>
+  <rect x="4" y="4" width="504" height="504" rx="112" stroke="#ffffff" stroke-opacity="0.10" stroke-width="4"/>
+  <circle cx="256" cy="256" r="196" fill="url(#daex-glow)"/>
+  <path d="M132 380 L380 132" stroke="url(#daex-blue)" stroke-width="64" stroke-linecap="round"/>
+  <path d="M132 132 L212 212" stroke="url(#daex-white)" stroke-width="64" stroke-linecap="round"/>
+  <path d="M300 300 L380 380" stroke="url(#daex-white)" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="380" cy="132" r="13" fill="#e0f2fe"/>
+</svg>
