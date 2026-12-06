@@ -76,6 +76,19 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("DELETE /api/routing/providers/{id}", handleDeleteRuleProvider(o))
 	mux.HandleFunc("POST /api/routing/providers/sync", handleSyncRuleProviders(o))
 
+	mux.HandleFunc("GET /api/routing/schedules", handleGetRoutingSchedules(o))
+	mux.HandleFunc("POST /api/routing/schedules", handleSaveRoutingSchedule(o))
+	mux.HandleFunc("DELETE /api/routing/schedules/{id}", handleDeleteRoutingSchedule(o))
+	mux.HandleFunc("GET /api/config/mixin", handleGetGlobalMixin(o))
+	mux.HandleFunc("POST /api/config/mixin", handleSaveGlobalMixin(o))
+	mux.HandleFunc("POST /api/config/mixin/apply", handleApplyGlobalMixin(o))
+
+	mux.HandleFunc("GET /api/conntrack", handleGetConntrack(o))
+	mux.HandleFunc("POST /api/conntrack/kill", handleKillConntrack(o))
+	mux.HandleFunc("POST /api/nodes/parse-uri", handleParseNodeURI())
+	mux.HandleFunc("POST /api/nodes/update-uri", handleUpdateNodeParams(o))
+	mux.HandleFunc("POST /api/groups/board", handleSaveGroupBoard(o))
+
 	mux.HandleFunc("GET /api/config/rollback-status", handleGetRollbackStatus())
 	mux.HandleFunc("POST /api/config/confirm-apply", handleConfirmApply())
 	mux.HandleFunc("POST /api/config/cancel-apply", handleCancelApplyRollback(o))
@@ -106,6 +119,10 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot read target config: " + err.Error()})
 			return
+		}
+		if mixin := loadGlobalMixin(filepath.Dir(o.DaeConfig)); mixin.Enabled && mixin.AutoApplyOnActivate {
+			m := parseDaeConfigToModel(string(b))
+			b = []byte(serializeModelToDae(applyGlobalMixinToModel(m, mixin)))
 		}
 		valid, msg := validateDaeConfig(r.Context(), o.DaeBin, string(b))
 		if !valid {

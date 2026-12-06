@@ -619,6 +619,59 @@ function quickBaseOrigin() {
   return typeof window !== 'undefined' ? window.location.origin : ''
 }
 
+// RBAC Sub-Accounts (viewer / operator)
+const rbacUsers = ref<{ username: string; role: string; createdAt?: string }[]>([])
+const newRbacUser = ref('')
+const newRbacPass = ref('')
+const newRbacRole = ref<'viewer' | 'operator'>('viewer')
+const savingRbac = ref(false)
+
+async function fetchRbacUsers() {
+  try {
+    const res = await apiFetch('/api/settings/rbac')
+    const data = await res.json()
+    if (res.ok && data.ok) rbacUsers.value = data.users || []
+  } catch {
+    // non-admin or unavailable
+  }
+}
+
+async function addRbacUser() {
+  if (!newRbacUser.value.trim() || !newRbacPass.value) return
+  savingRbac.value = true
+  try {
+    const res = await apiFetch('/api/settings/rbac', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: newRbacUser.value.trim(),
+        password: newRbacPass.value,
+        role: newRbacRole.value
+      })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      rbacUsers.value = data.users || []
+      newRbacUser.value = ''
+      newRbacPass.value = ''
+      toast.success(t('rbac.saved_toast'))
+    } else {
+      toast.error(data.error || `HTTP ${res.status}`)
+    }
+  } finally {
+    savingRbac.value = false
+  }
+}
+
+async function deleteRbacUser(username: string) {
+  const res = await apiFetch(`/api/settings/rbac/${encodeURIComponent(username)}`, { method: 'DELETE' })
+  const data = await res.json()
+  if (res.ok && data.ok) {
+    rbacUsers.value = data.users || []
+    toast.success(t('rbac.deleted_toast'))
+  }
+}
+
 onMounted(() => {
   fetchUserInfo()
   fetchBackupSettings()
@@ -627,6 +680,7 @@ onMounted(() => {
   fetchNotifyConfig()
   fetchAuditLogs()
   fetchQuickTokenConfig()
+  fetchRbacUsers()
 })
 </script>
 
@@ -1247,6 +1301,45 @@ onMounted(() => {
         </div>
       </section>
 
+      <!-- Section 4.66: Multi-Role Sub-Accounts (RBAC) -->
+      <section class="settings-card">
+        <div class="card-title">
+          <User class="card-icon" :size="18" />
+          <h3>{{ t('rbac.title') }}</h3>
+        </div>
+        <p class="setting-desc" style="margin-bottom: 12px;">{{ t('rbac.desc') }}</p>
+
+        <form @submit.prevent="addRbacUser" class="rbac-add-form">
+          <input v-model="newRbacUser" class="text-input" :placeholder="t('rbac.username_ph')" />
+          <input v-model="newRbacPass" type="password" class="text-input" :placeholder="t('rbac.password_ph')" />
+          <select v-model="newRbacRole" class="text-input">
+            <option value="viewer">{{ t('rbac.role_viewer') }}</option>
+            <option value="operator">{{ t('rbac.role_operator') }}</option>
+          </select>
+          <button type="submit" class="ui-btn primary" :disabled="savingRbac || !newRbacUser.trim() || newRbacPass.length < 6">
+            <Plus :size="13" />
+            <span>{{ t('common.add') }}</span>
+          </button>
+        </form>
+
+        <div v-if="!rbacUsers.length" class="setting-desc">{{ t('rbac.empty') }}</div>
+        <div v-else style="display: flex; flex-direction: column; gap: 6px;">
+          <div
+            v-for="u in rbacUsers"
+            :key="u.username"
+            style="display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-inset);"
+          >
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <strong class="mono">{{ u.username }}</strong>
+              <span class="ui-badge" :class="u.role === 'operator' ? 'info' : ''">{{ u.role }}</span>
+            </div>
+            <button class="ui-btn icon sm ghost danger" @click="deleteRbacUser(u.username)" :title="t('common.delete')">
+              <Trash2 :size="13" />
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Section 4.7: Whole-System Snapshot Export / Import -->
       <section class="settings-card">
         <div class="card-title">
@@ -1842,6 +1935,18 @@ input:checked + .slider:before {
 .time-cell {
   font-size: var(--fs-sm);
   color: var(--text-muted);
+}
+
+.rbac-add-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.9fr auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (max-width: 680px) {
+  .rbac-add-form {
+    grid-template-columns: 1fr;
+  }
 }
 
 .actions-cell {

@@ -29,6 +29,7 @@ const (
 
 type authSession struct {
 	Username  string
+	Role      string // "admin" | "operator" | "viewer"
 	ExpiresAt time.Time
 }
 
@@ -127,10 +128,13 @@ func verifySessionToken(cfgDir, token string, u WebUIUserConfig) (authSession, b
 	if time.Now().After(expiresAt) {
 		return authSession{}, false
 	}
-	if username != u.Username || ver != u.TokenVersion {
-		return authSession{}, false
+	if username == u.Username && ver == u.TokenVersion {
+		return authSession{Username: username, Role: "admin", ExpiresAt: expiresAt}, true
 	}
-	return authSession{Username: username, ExpiresAt: expiresAt}, true
+	if sub, found := findRBACUser(cfgDir, username); found && ver == sub.TokenVersion {
+		return authSession{Username: sub.Username, Role: sub.Role, ExpiresAt: expiresAt}, true
+	}
+	return authSession{}, false
 }
 
 func clientIPKey(remoteAddr string) string {
@@ -313,10 +317,17 @@ func authMiddleware(o Options, next http.Handler) http.Handler {
 			return
 		}
 
-		if _, ok := getSessionFromRequest(r, cfgDir, u); !ok {
+		sess, ok := getSessionFromRequest(r, cfgDir, u)
+		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error":     "请先登录 daeX 控制台",
 				"needLogin": true,
+			})
+			return
+		}
+		if !isRolePermitted(sess.Role, r.Method, p) {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": fmt.Sprintf("当前账号角色 (%s) 无权执行此操作", sess.Role),
 			})
 			return
 		}
@@ -340,7 +351,8 @@ func handleAuthMe(o Options) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated":     true,
 			"username":          sess.Username,
-			"isDefaultPassword": verifyPassword(u, "admin123"),
+			"role":              sess.Role,
+			"isDefaultPassword": sess.Role == "admin" && verifyPassword(u, "admin123"),
 			"lanOnly":           u.LanOnly,
 		})
 	}
@@ -367,16 +379,28 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		u := loadWebUIUser(cfgDir)
 
-		if strings.TrimSpace(req.Username) != u.Username || !verifyPassword(u, req.Password) {
+		uname := strings.TrimSpace(req.Username)
+		authedRole := ""
+		tokenVer := 0
+		isDefPwd := false
+		if uname == u.Username && verifyPassword(u, req.Password) {
+			authedRole = "admin"
+			tokenVer = u.TokenVersion
+			isDefPwd = verifyPassword(u, "admin123")
+		} else if sub, found := findRBACUser(cfgDir, uname); found && verifyRBACPassword(sub, req.Password) {
+			authedRole = sub.Role
+			tokenVer = sub.TokenVersion
+		}
+		if authedRole == "" {
 			recordLoginFailure(ip)
-			recordAudit(cfgDir, strings.TrimSpace(req.Username), ip, "auth.login", "Invalid username or password", "error")
+			recordAudit(cfgDir, uname, ip, "auth.login", "Invalid username or password", "error")
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "用户名或密码错误"})
 			return
 		}
 
 		clearLoginFailures(ip)
-		recordAudit(cfgDir, u.Username, ip, "auth.login", "Authenticated to daeX console", "ok")
-		token := createSession(cfgDir, u)
+		recordAudit(cfgDir, uname, ip, "auth.login", "Authenticated ("+authedRole+")", "ok")
+		token := signSessionToken(cfgDir, uname, tokenVer, time.Now().Add(sessionTTL))
 		http.SetCookie(w, &http.Cookie{
 			Name:     sessionCookieName,
 			Value:    token,
@@ -389,8 +413,9 @@ func handleAuthLogin(o Options) http.HandlerFunc {
 
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":                true,
-			"username":          u.Username,
-			"isDefaultPassword": verifyPassword(u, "admin123"),
+			"username":          uname,
+			"role":              authedRole,
+			"isDefaultPassword": isDefPwd,
 			"lanOnly":           u.LanOnly,
 		})
 	}

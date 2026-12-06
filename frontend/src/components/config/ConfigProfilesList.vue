@@ -13,7 +13,8 @@ import {
   Check,
   Download,
   Copy,
-  Share2
+  Share2,
+  Sliders
 } from 'lucide-vue-next'
 import { t } from '../../composables/useSettings'
 import { localizeProfileNote } from '../../utils/i18nFormat'
@@ -34,6 +35,7 @@ const emit = defineEmits<{
   (e: 'create'): void
   (e: 'open-import'): void
   (e: 'open-export'): void
+  (e: 'open-advanced'): void
   (e: 'toggle-select-all'): void
   (e: 'batch-delete'): void
   (e: 'open-backup'): void
@@ -87,6 +89,14 @@ function toggleItem(name: string, checked: boolean) {
         >
           <Share2 :size="15" />
           <span>{{ t('cfg_export.btn_open') }}</span>
+        </button>
+        <button
+          class="btn btn-secondary"
+          @click="$emit('open-advanced')"
+          :title="t('adv_cfg.title')"
+        >
+          <Sliders :size="15" />
+          <span>{{ t('adv_cfg.btn_open') }}</span>
         </button>
         <button
           class="btn btn-secondary"

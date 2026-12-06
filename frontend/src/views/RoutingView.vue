@@ -32,9 +32,11 @@ import {
   ExternalLink,
   Layers,
   Eye,
-  Wrench
+  Wrench,
+  CalendarClock
 } from 'lucide-vue-next'
 import RuleToolsModal from '../components/routing/RuleToolsModal.vue'
+import ScheduleMixinModal from '../components/routing/ScheduleMixinModal.vue'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import { apiFetch } from '../utils/apiClient'
 import {
@@ -167,6 +169,7 @@ const lastGeneratedExplain = ref<string>('')
 // Pre-apply Diff & Validation Preview
 const showRoutingDiffModal = ref(false)
 const ruleToolsRef = ref<InstanceType<typeof RuleToolsModal> | null>(null)
+const schMixinRef = ref<InstanceType<typeof ScheduleMixinModal> | null>(null)
 const diffOriginalText = ref('')
 const diffCurrentText = ref('')
 const diffValidateState = ref<'idle' | 'checking' | 'valid' | 'invalid'>('idle')
@@ -819,6 +822,14 @@ onUnmounted(() => {
             <span>{{ t('routing.tab_guide') }}</span>
           </button>
         </div>
+
+        <button
+          class="btn btn-secondary"
+          @click="schMixinRef?.show('schedule')"
+          :title="t('sch_mixin.btn_tip')"
+        >
+          <CalendarClock :size="14" /> {{ t('sch_mixin.btn_open') }}
+        </button>
 
         <button
           class="btn btn-secondary"
@@ -1614,6 +1625,7 @@ onUnmounted(() => {
       @confirm-save="confirmSaveFromRoutingDiff"
     />
     <RuleToolsModal ref="ruleToolsRef" @changed="loadConfig(currentSelectedConfig)" />
+    <ScheduleMixinModal ref="schMixinRef" @changed="loadConfig(currentSelectedConfig)" />
   </div>
 </template>
 

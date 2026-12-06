@@ -28,6 +28,9 @@ import { t } from '../composables/useSettings'
 import { formatUptime } from '../utils/i18nFormat'
 import { askConfirm } from '../composables/useToast'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
+import SystemDoctorModal from '../components/service/SystemDoctorModal.vue'
+
+const sysDoctorRef = ref<InstanceType<typeof SystemDoctorModal> | null>(null)
 
 interface ServiceDetail {
   name: string
@@ -328,6 +331,16 @@ onUnmounted(() => {
         >
           <component :is="autoPoll ? Pause : Play" :size="13" />
           <span>{{ t('service.auto_refresh') }} ({{ autoPoll ? t('common.on') : t('common.off') }})</span>
+        </button>
+
+        <!-- Kernel & eBPF Environment Doctor Modal -->
+        <button
+          class="btn btn-secondary btn-sm"
+          @click="sysDoctorRef?.show()"
+          :title="t('doctor.title')"
+        >
+          <Shield :size="13" />
+          <span>{{ t('doctor.btn_open') }}</span>
         </button>
 
         <!-- Doctor Self-Check Button -->
@@ -800,6 +813,7 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+    <SystemDoctorModal ref="sysDoctorRef" />
   </div>
 </template>
 
@@ -852,7 +866,8 @@ onUnmounted(() => {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* Toast */

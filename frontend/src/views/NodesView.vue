@@ -22,7 +22,8 @@ import {
   Play,
   Sparkles,
   Wand2,
-  QrCode
+  QrCode,
+  Edit3
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
@@ -32,6 +33,8 @@ import SubscriptionsTab from '../components/nodes/SubscriptionsTab.vue'
 import UnlockCheckModal from '../components/nodes/UnlockCheckModal.vue'
 import NodeInspectShareModal from '../components/nodes/NodeInspectShareModal.vue'
 import GroupWizardModal from '../components/nodes/GroupWizardModal.vue'
+import NodeParamEditorModal from '../components/nodes/NodeParamEditorModal.vue'
+import GroupDragBoardModal from '../components/nodes/GroupDragBoardModal.vue'
 import type {
   NodeOverviewItem as NodeItem,
   GroupOverviewItem,
@@ -135,6 +138,21 @@ async function runSafeSubAutoRefreshNow() {
 const showUnlockModal = ref(false)
 const nodeInspectRef = ref<InstanceType<typeof NodeInspectShareModal> | null>(null)
 const groupWizardRef = ref<InstanceType<typeof GroupWizardModal> | null>(null)
+const nodeEditorRef = ref<InstanceType<typeof NodeParamEditorModal> | null>(null)
+const dragBoardRef = ref<InstanceType<typeof GroupDragBoardModal> | null>(null)
+const kernelMetrics = ref<Record<string, { latencyMs: number; alive: boolean }>>({})
+
+async function fetchKernelMetrics() {
+  try {
+    const res = await apiFetch('/api/nodes/kernel-metrics')
+    const data = await res.json()
+    if (res.ok && data.ok && data.metrics) {
+      kernelMetrics.value = data.metrics
+    }
+  } catch {
+    // ignore
+  }
+}
 const unlockLoading = ref(false)
 const unlockResult = ref<UnlockCheckResponse | null>(null)
 
@@ -488,6 +506,7 @@ function formatTime(ts?: number) {
 }
 
 onMounted(() => {
+  void fetchKernelMetrics()
   fetchOverview()
   fetchSubscriptionMetas()
   fetchSubFetchSettings()
@@ -532,6 +551,15 @@ onUnmounted(() => {
         >
           <Sparkles :size="14" :class="{ spin: unlockLoading }" />
           <span>{{ t('nodes.unlock_btn') }}</span>
+        </button>
+
+        <button
+          class="action-btn secondary"
+          @click="dragBoardRef?.show()"
+          :title="t('drag_board.title')"
+        >
+          <Layers :size="14" />
+          <span>{{ t('drag_board.btn_open') }}</span>
         </button>
 
         <button
@@ -788,6 +816,13 @@ onUnmounted(() => {
                     >
                       {{ node.latency }} ms
                     </span>
+                    <span
+                      v-if="kernelMetrics[node.name]?.latencyMs || kernelMetrics[node.key]?.latencyMs"
+                      class="ui-badge info mono"
+                      :title="t('nodes.kernel_rtt_tip')"
+                    >
+                      dae {{ (kernelMetrics[node.name] || kernelMetrics[node.key]).latencyMs }}ms
+                    </span>
                   </div>
                   <span v-else class="unreachable-pill mono">
                     {{ t('nodes.table.unreachable') }}
@@ -795,6 +830,14 @@ onUnmounted(() => {
                 </td>
 
                 <td style="text-align: right; white-space: nowrap;">
+                  <button
+                    class="btn-ping"
+                    style="margin-right: 4px;"
+                    @click="nodeEditorRef?.show(node)"
+                    :title="t('node_edit.btn_tip')"
+                  >
+                    <Edit3 :size="12" />
+                  </button>
                   <button
                     class="btn-ping"
                     style="margin-right: 4px;"
@@ -863,6 +906,13 @@ onUnmounted(() => {
               <button
                 class="ui-btn sm ghost"
                 style="margin-left: auto;"
+                @click="nodeEditorRef?.show(node)"
+                :title="t('node_edit.btn_tip')"
+              >
+                <Edit3 :size="12" />
+              </button>
+              <button
+                class="ui-btn sm ghost"
                 @click="nodeInspectRef?.show(node)"
                 :title="t('node_inspect.btn_tip')"
               >
@@ -1040,6 +1090,8 @@ onUnmounted(() => {
     />
     <NodeInspectShareModal ref="nodeInspectRef" />
     <GroupWizardModal ref="groupWizardRef" @applied="fetchOverview" />
+    <NodeParamEditorModal ref="nodeEditorRef" @saved="fetchOverview" />
+    <GroupDragBoardModal ref="dragBoardRef" @saved="fetchOverview" />
 
     <!-- ================= Routing Simulator Modal ================= -->
     <div v-if="showSimulator" class="modal-backdrop" @click.self="showSimulator = false">

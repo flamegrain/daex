@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.13.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.14.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@
 
 ## 🌟 核心功能特性
 
+- 🏆 **v1.14.0 竞品对标全补齐套件**：
+  - **实时活跃连接 & 按设备流量排行 & 一键踢断**：基于 Linux `conntrack` 实时展示活跃 TCP/UDP 会话、单连接与按 LAN 设备真实字节流量（MB/GB）排行，支持一键开启 `nf_conntrack_acct` 及按单连接/按设备一键踢断旧会话。
+  - **单节点结构化参数编辑器 & 策略组拖拽编排**：拆解编辑 VLESS/Reality/VMess/Trojan/SS/Hysteria2/TUIC 全字段协议参数；新增节点/订阅 → 策略组可视化拖拽编排画布，并叠加回显 `dae` 内核健康检查实测延迟。
+  - **高级 Global 调优 & DNS 防污染向导**：图形化管理 `dial_mode`、`uTLS` 指纹伪装、`mptcp`、健康检查与限速参数，以及 `dns.routing.response` 防 DNS 污染响应分流一键预设。
+  - **Linux 内核与 eBPF 体检中心（System Doctor）**：一键巡检内核版本、BTF、IP 转发、Conntrack 统计、NTP 同步、53 端口、NOFILE 与 GeoData，支持安全一键修复内核参数。
+  - **定时分流策略 & 跨 Profile 全局 Mixin**：支持按星期/时段自动切换模式或设备策略，以及跨配置方案持久保留的全局 Mixin 覆写层。
+  - **多角色子账号（RBAC）& 多网关聚合切换**：支持创建只读访客（`viewer`）与操作员（`operator`）子账号，并在侧边栏新增多台 daeX 网关实时状态聚合与一键跳转。
 - 🚀 **v1.13.0 代理重度用户增强套件**：
   - **设备级分流策略中心**：无需手写 `mac()` 规则，为每台 LAN 设备一键配置直连/代理组/阻断及 30 分钟临时直连（到期自动恢复）。
   - **DNS 诊断中心 & 多维路由模拟**：支持一键 DNS 泄漏检测、UDP/TCP/DoT/DoH 上游并发测速、以及按设备 MAC/IP/端口/进程的多维路由与 DNS 分流模拟。
@@ -208,7 +215,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.13.0 .
+docker build -t daex:v1.14.0 .
 
 docker run -d \
   --name daex \
@@ -221,7 +228,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.13.0
+  daex:v1.14.0
 ```
 
 > **挂载说明**：

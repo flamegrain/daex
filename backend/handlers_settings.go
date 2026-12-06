@@ -316,6 +316,9 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("GET /api/quick/status", handleQuickStatus(o))
 	mux.HandleFunc("POST /api/quick/mode", handleQuickModeSwitch(o))
 	mux.HandleFunc("POST /api/quick/sub-refresh", handleQuickSubRefresh(o))
+	mux.HandleFunc("GET /api/settings/rbac", handleListRBACUsers(o))
+	mux.HandleFunc("POST /api/settings/rbac", handleCreateRBACUser(o))
+	mux.HandleFunc("DELETE /api/settings/rbac/{username}", handleDeleteRBACUser(o))
 
 	mux.HandleFunc("GET /api/settings/backup", func(w http.ResponseWriter, r *http.Request) {
 		cfgDir := filepath.Dir(o.DaeConfig)

@@ -18,6 +18,7 @@ import ConfigCodeEditor from '../components/config/ConfigCodeEditor.vue'
 import ConfigEditModals from '../components/config/ConfigEditModals.vue'
 import ConfigImportModal from '../components/config/ConfigImportModal.vue'
 import ConfigExportModal from '../components/config/ConfigExportModal.vue'
+import GlobalAdvancedModal from '../components/config/GlobalAdvancedModal.vue'
 import { useConfigModals } from '../components/config/useConfigModals'
 import {
   findErrorLineInContent,
@@ -767,6 +768,7 @@ async function copyCurrentProfile() {
 
 const showImportModal = ref(false)
 const configExportRef = ref<InstanceType<typeof ConfigExportModal> | null>(null)
+const globalAdvRef = ref<InstanceType<typeof GlobalAdvancedModal> | null>(null)
 
 async function handleImportConvertedSaved(payload: { name: string; openAfter: boolean; configs?: unknown[] }) {
   invalidateApiCache('/api/configs')
@@ -957,6 +959,7 @@ onBeforeUnmount(() => {
       @create="openCreateProfileModal"
       @open-import="showImportModal = true"
       @open-export="configExportRef?.show()"
+      @open-advanced="globalAdvRef?.show()"
       @toggle-select-all="toggleSelectAllProfiles"
       @batch-delete="batchDeleteProfiles"
       @open-backup="openBackupManager"
@@ -1374,5 +1377,6 @@ onBeforeUnmount(() => {
       @saved="handleImportConvertedSaved"
     />
     <ConfigExportModal ref="configExportRef" />
+    <GlobalAdvancedModal ref="globalAdvRef" @saved="loadConfig()" />
   </div>
 </template>

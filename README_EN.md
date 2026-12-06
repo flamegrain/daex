@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.13.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.14.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🏆 **v1.14.0 Competitive Parity & Ultimate Console Suite**:
+  - **Live Conntrack Sessions, Per-Device Traffic Ranking & One-Click Kill**: Real-time kernel TCP/UDP active connections, per-LAN-device byte traffic ranking (MB/GB) with one-click `nf_conntrack_acct` enablement, and single-flow / per-device session termination.
+  - **Structured Node Parameter Editor & Drag-and-Drop Group Board**: Edit VLESS/Reality/VMess/Trojan/SS/Hysteria2/TUIC parameters in structured forms, visually drag subscriptions/nodes into policy groups, and view `dae` kernel health-check latencies.
+  - **Advanced Global Tuning & DNS Anti-Pollution Wizard**: Visual controls for `dial_mode`, `uTLS` fingerprint imitation, `mptcp`, check intervals, bandwidth limits, and `dns.routing.response` anti-pollution presets.
+  - **Linux Kernel & eBPF Environment Doctor**: One-click diagnostics for kernel version, BTF, IP forwarding, conntrack accounting, NTP clock sync, port 53, FD limits, and geodata with safe sysctl fixes.
+  - **Scheduled Routing Policies & Cross-Profile Global Mixin**: Daily/weekly mode or per-device schedules plus persistent personal routing overrides auto-applied across profile switches.
+  - **Multi-Role Sub-Accounts (RBAC) & Multi-Gateway Switcher**: Scoped `viewer` (read-only) and `operator` sub-accounts plus a sidebar multi-gateway aggregator with live status/mode probing.
 - 🚀 **v1.13.0 Proxy Power-User Suite**:
   - **Per-Device Routing Policy Center**: Assign independent Direct / Proxy Group / Block policies or 30-minute temporary direct bypass with auto-revert for any LAN device without writing `mac()` rules.
   - **DNS Diagnostics Hub & Multi-Dim Route Simulator**: One-click DNS leak detection, concurrent UDP/TCP/DoT/DoH upstream latency benchmarks, and full simulation by device MAC/IP, domain/DIP, port, protocol, and process.
@@ -201,7 +208,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.13.0 .
+docker build -t daex:v1.14.0 .
 
 docker run -d \
   --name daex \
@@ -214,7 +221,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.13.0
+  daex:v1.14.0
 ```
 
 > **Volume Notes**:

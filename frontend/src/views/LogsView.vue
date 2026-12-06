@@ -24,13 +24,15 @@ import {
   ChevronDown,
   X,
   Plus,
-  Laptop
+  Laptop,
+  Activity
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import VirtualList from '../components/VirtualList.vue'
 import LanDevicesTab from '../components/logs/LanDevicesTab.vue'
 import ConnectionsAuditTab from '../components/logs/ConnectionsAuditTab.vue'
+import ConntrackLiveTab from '../components/logs/ConntrackLiveTab.vue'
 import { highlightLogText } from '../utils/logHighlight'
 import type {
   LogEntry,
@@ -39,7 +41,7 @@ import type {
   LanDeviceItem as LANDeviceItem
 } from '../types/api'
 
-const activeViewTab = ref<'logs' | 'connections' | 'devices'>('logs')
+const activeViewTab = ref<'logs' | 'connections' | 'devices' | 'conntrack'>('logs')
 const connEvents = ref<ConnectionAuditEvent[]>([])
 const connLoading = ref(false)
 const connSearch = ref('')
@@ -735,7 +737,18 @@ onUnmounted(() => {
         <span>{{ t('logs.tab_devices') }}</span>
         <span v-if="lanDevices.length > 0" class="subtab-count">{{ lanDevices.length }}</span>
       </button>
+      <button
+        class="subtab-btn"
+        :class="{ active: activeViewTab === 'conntrack' }"
+        @click="activeViewTab = 'conntrack'"
+      >
+        <Activity :size="14" />
+        <span>{{ t('conntrack.tab_title') }}</span>
+      </button>
     </div>
+
+    <!-- Live Conntrack & Per-Device Traffic Ranking Tab -->
+    <ConntrackLiveTab v-if="activeViewTab === 'conntrack'" />
 
     <!-- LAN Devices Overview Tab -->
     <LanDevicesTab

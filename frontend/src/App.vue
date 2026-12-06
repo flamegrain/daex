@@ -24,7 +24,8 @@ import {
   Languages,
   Search,
   PanelLeftOpen,
-  PanelLeftClose
+  PanelLeftClose,
+  Network
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
@@ -41,6 +42,7 @@ import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
 import CommandPalette, { type PaletteItem } from './components/CommandPalette.vue'
 import DomainDiagDrawer from './components/DomainDiagDrawer.vue'
+import GatewaySwitcherModal from './components/GatewaySwitcherModal.vue'
 
 type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
 
@@ -142,6 +144,7 @@ const navGroups: { titleKey: string; items: NavEntry[] }[] = [
 ]
 
 const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
+const gwSwitcherRef = ref<InstanceType<typeof GatewaySwitcherModal> | null>(null)
 const diagDrawerRef = ref<InstanceType<typeof DomainDiagDrawer> | null>(null)
 const paletteItems = computed<PaletteItem[]>(() => [
   ...navGroups.flatMap((g) =>
@@ -575,6 +578,9 @@ onUnmounted(() => {
         </div>
 
         <div class="rail-tools">
+          <button class="rail-tool" :data-tip="t('gateways.title')" :aria-label="t('gateways.title')" @click="gwSwitcherRef?.show()">
+            <Network :size="16" />
+          </button>
           <button class="rail-tool" :data-tip="t('palette.open')" :aria-label="t('palette.open')" @click="paletteRef?.show()">
             <Search :size="16" />
           </button>
@@ -675,6 +681,7 @@ onUnmounted(() => {
     </div>
 
     <CommandPalette ref="paletteRef" :items="paletteItems" />
+    <GatewaySwitcherModal ref="gwSwitcherRef" />
     <DomainDiagDrawer ref="diagDrawerRef" />
   </div>
   <GlobalFeedback />

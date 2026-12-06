@@ -21,7 +21,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.13.0"
+var version = "v1.14.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -160,6 +160,7 @@ func main() {
 	startDevicePolicyExpiryWatcher(ctx, o)
 	startRuleProviderScheduler(ctx, o)
 	startLatencyHistoryCollector(ctx, o)
+	startRoutingScheduleWatcher(ctx, o)
 
 	mux := http.NewServeMux()
 
