@@ -31,5 +31,10 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    { "name": "Dashboard", "url": "/#/" },
+    { "name": "Nodes", "url": "/#/nodes" },
+    { "name": "Routing", "url": "/#/routing" }
   ]
 }

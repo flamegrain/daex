@@ -300,13 +300,15 @@ func authMiddleware(o Options, next http.Handler) http.Handler {
 			return
 		}
 
-		// Public endpoints that do not require an authenticated session
+		// Public or independently token-authenticated endpoints
 		p := r.URL.Path
 		if !strings.HasPrefix(p, "/api/") ||
 			p == "/api/health" ||
 			p == "/api/auth/login" ||
 			p == "/api/auth/logout" ||
-			p == "/api/auth/me" {
+			p == "/api/auth/me" ||
+			p == "/api/sub/export" ||
+			strings.HasPrefix(p, "/api/quick/") {
 			next.ServeHTTP(w, r)
 			return
 		}

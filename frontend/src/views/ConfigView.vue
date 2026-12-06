@@ -17,6 +17,7 @@ import ConfigRoutingSection from '../components/config/ConfigRoutingSection.vue'
 import ConfigCodeEditor from '../components/config/ConfigCodeEditor.vue'
 import ConfigEditModals from '../components/config/ConfigEditModals.vue'
 import ConfigImportModal from '../components/config/ConfigImportModal.vue'
+import ConfigExportModal from '../components/config/ConfigExportModal.vue'
 import { useConfigModals } from '../components/config/useConfigModals'
 import {
   findErrorLineInContent,
@@ -765,6 +766,7 @@ async function copyCurrentProfile() {
 }
 
 const showImportModal = ref(false)
+const configExportRef = ref<InstanceType<typeof ConfigExportModal> | null>(null)
 
 async function handleImportConvertedSaved(payload: { name: string; openAfter: boolean; configs?: unknown[] }) {
   invalidateApiCache('/api/configs')
@@ -954,6 +956,7 @@ onBeforeUnmount(() => {
       :activating-config="activatingConfig"
       @create="openCreateProfileModal"
       @open-import="showImportModal = true"
+      @open-export="configExportRef?.show()"
       @toggle-select-all="toggleSelectAllProfiles"
       @batch-delete="batchDeleteProfiles"
       @open-backup="openBackupManager"
@@ -1370,5 +1373,6 @@ onBeforeUnmount(() => {
       @close="showImportModal = false"
       @saved="handleImportConvertedSaved"
     />
+    <ConfigExportModal ref="configExportRef" />
   </div>
 </template>

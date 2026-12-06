@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.12.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.13.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🚀 **v1.13.0 Proxy Power-User Suite**:
+  - **Per-Device Routing Policy Center**: Assign independent Direct / Proxy Group / Block policies or 30-minute temporary direct bypass with auto-revert for any LAN device without writing `mac()` rules.
+  - **DNS Diagnostics Hub & Multi-Dim Route Simulator**: One-click DNS leak detection, concurrent UDP/TCP/DoT/DoH upstream latency benchmarks, and full simulation by device MAC/IP, domain/DIP, port, protocol, and process.
+  - **Deep Node Inspection, QR Share & Junk/Region Wizard**: Inspect per-node TCP/TLS/ALPN/cert expiry and IP ASN purity (Residential vs Datacenter), share via pure-SVG QR codes, auto-exclude notice pseudo-nodes, and generate regional groups in one click.
+  - **Reverse Config Export & Tokenized Pull Subscription**: Export active dae nodes & rules to Clash/Mihomo YAML, sing-box JSON, or Base64 subscription with an optional read-only tokenized pull URL.
+  - **Static Rule Linter & Remote Rule Providers**: Detect and auto-clean duplicate/shadowed/dangling rules, and subscribe to external Clash/AdGuard/domain/IP rule lists with scheduled sync.
+  - **Installable PWA + Quick Control API + 24h Peak-Hour Stability Chart**: Added Service Worker shell, scoped Quick Control token (iOS Shortcuts / Stream Deck / curl), and 24h peak-hour (20:00–24:00) latency & uptime tracking.
 - 🌐 **v1.12.0 Extensible Multi-Language Pack Architecture + 6 Bundled Popular Locales**:
   - **Registry-Driven i18n Architecture**: Introduced [registry.ts](frontend/src/locales/registry.ts) as the single source of truth with async Vite chunk lazy-loading (zero initial bundle bloat), multi-level fallback chains (`current → fallback → en-US → zh-CN`), browser `navigator.languages` / `?lang=` auto-detection, and `<html lang>` / `<html dir>` (RTL-ready) sync.
   - **6 Bundled Mainstream Language Packs (100% 1,451-Key Coverage)**: **简体中文 (`zh-CN`)**, **繁體中文 (`zh-TW`)**, **English (`en-US`)**, **日本語 (`ja-JP`)**, **한국어 (`ko-KR`)**, and **Русский (`ru-RU`)**—accessible via the sidebar language popover, `⌘K` Command Palette, and dynamic Settings selector.
@@ -194,7 +201,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.12.0 .
+docker build -t daex:v1.13.0 .
 
 docker run -d \
   --name daex \
@@ -207,7 +214,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.12.0
+  daex:v1.13.0
 ```
 
 > **Volume Notes**:

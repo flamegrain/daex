@@ -63,6 +63,18 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 
 	mux.HandleFunc("GET /api/devices/aliases", handleGetLANDeviceAliases(o))
 	mux.HandleFunc("POST /api/devices/aliases", handleSaveLANDeviceAlias(o))
+	mux.HandleFunc("GET /api/devices/policies", handleGetDevicePolicies(o))
+	mux.HandleFunc("POST /api/devices/policies", handleSaveDevicePolicy(o))
+
+	mux.HandleFunc("POST /api/config/export-format", handleExportConfigFormat(o))
+	mux.HandleFunc("GET /api/sub/export", handlePublicSubExport(o))
+
+	mux.HandleFunc("POST /api/routing/lint", handleLintRoutingRules(o))
+	mux.HandleFunc("POST /api/routing/lint/fix", handleLintFixRoutingRules(o))
+	mux.HandleFunc("GET /api/routing/providers", handleGetRuleProviders(o))
+	mux.HandleFunc("POST /api/routing/providers", handleSaveRuleProvider(o))
+	mux.HandleFunc("DELETE /api/routing/providers/{id}", handleDeleteRuleProvider(o))
+	mux.HandleFunc("POST /api/routing/providers/sync", handleSyncRuleProviders(o))
 
 	mux.HandleFunc("GET /api/config/rollback-status", handleGetRollbackStatus())
 	mux.HandleFunc("POST /api/config/confirm-apply", handleConfirmApply())

@@ -25,7 +25,9 @@ import {
   Eye,
   Bell,
   Upload,
-  History
+  History,
+  Zap,
+  Copy
 } from 'lucide-vue-next'
 import { theme, lang, applyTheme, setLang, t, LOCALE_REGISTRY, type ThemeMode, type LangType } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
@@ -563,6 +565,60 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleString(lang.value, { hour12: false })
 }
 
+// Quick Control API Token (iOS Shortcuts / Webhook)
+const quickTokenCfg = ref<{ enabled: boolean; token: string; updatedAt?: string }>({
+  enabled: false,
+  token: ''
+})
+const savingQuickToken = ref(false)
+
+async function fetchQuickTokenConfig() {
+  try {
+    const res = await apiFetch('/api/settings/quick-token')
+    const data = await res.json()
+    if (res.ok && data.ok && data.config) {
+      quickTokenCfg.value = data.config
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function saveQuickToken(enabled: boolean, rotate = false) {
+  savingQuickToken.value = true
+  try {
+    const res = await apiFetch('/api/settings/quick-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled, rotate })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      quickTokenCfg.value = data.config
+      toast.success(t('quick_api.saved_toast'))
+    } else {
+      toast.error(data.error || `HTTP ${res.status}`)
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    savingQuickToken.value = false
+  }
+}
+
+async function copyQuickExample(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(t('common.copied'))
+  } catch {
+    toast.error(t('common.copy_failed'))
+  }
+}
+
+function quickBaseOrigin() {
+  return typeof window !== 'undefined' ? window.location.origin : ''
+}
+
 onMounted(() => {
   fetchUserInfo()
   fetchBackupSettings()
@@ -570,6 +626,7 @@ onMounted(() => {
   fetchSystemBackups()
   fetchNotifyConfig()
   fetchAuditLogs()
+  fetchQuickTokenConfig()
 })
 </script>
 
@@ -1111,6 +1168,82 @@ onMounted(() => {
             <Save :size="15" />
             <span>{{ savingNotify ? t('common.saving') : t('settings.notify_save_btn') }}</span>
           </button>
+        </div>
+      </section>
+
+      <!-- Section 4.65: Quick Control API Token (iOS Shortcuts / Webhook) -->
+      <section class="settings-card">
+        <div class="card-title">
+          <Zap class="card-icon" :size="18" />
+          <h3>{{ t('quick_api.title') }}</h3>
+        </div>
+        <div class="backup-switch-row">
+          <div class="switch-info">
+            <span class="switch-title">{{ t('quick_api.enable_label') }}</span>
+            <span class="switch-desc">{{ t('quick_api.enable_desc') }}</span>
+          </div>
+          <label class="toggle-switch">
+            <input
+              type="checkbox"
+              :checked="quickTokenCfg.enabled"
+              :disabled="savingQuickToken"
+              @change="saveQuickToken(($event.target as HTMLInputElement).checked, false)"
+            />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div v-if="quickTokenCfg.enabled && quickTokenCfg.token" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px;">
+          <div class="form-field">
+            <label>{{ t('quick_api.token_label') }}</label>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <input class="text-input mono" readonly :value="quickTokenCfg.token" style="flex: 1; min-width: 180px;" />
+              <button class="ui-btn" @click="copyQuickExample(quickTokenCfg.token)">
+                <Copy :size="13" />
+                <span>{{ t('common.copy') }}</span>
+              </button>
+              <button class="ui-btn" :disabled="savingQuickToken" @click="saveQuickToken(true, true)">
+                <RefreshCw :size="13" />
+                <span>{{ t('quick_api.rotate_btn') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label>{{ t('quick_api.shortcuts_label') }}</label>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <button
+                class="ui-btn sm"
+                @click="copyQuickExample(`curl -s '${quickBaseOrigin()}/api/quick/status?token=${quickTokenCfg.token}'`)"
+              >
+                <Copy :size="12" /> {{ t('quick_api.copy_status') }}
+              </button>
+              <button
+                class="ui-btn sm"
+                @click="copyQuickExample(`curl -s -X POST '${quickBaseOrigin()}/api/quick/mode?mode=rule&token=${quickTokenCfg.token}'`)"
+              >
+                <Copy :size="12" /> {{ t('quick_api.copy_rule') }}
+              </button>
+              <button
+                class="ui-btn sm"
+                @click="copyQuickExample(`curl -s -X POST '${quickBaseOrigin()}/api/quick/mode?mode=global&token=${quickTokenCfg.token}'`)"
+              >
+                <Copy :size="12" /> {{ t('quick_api.copy_global') }}
+              </button>
+              <button
+                class="ui-btn sm"
+                @click="copyQuickExample(`curl -s -X POST '${quickBaseOrigin()}/api/quick/mode?mode=direct&token=${quickTokenCfg.token}'`)"
+              >
+                <Copy :size="12" /> {{ t('quick_api.copy_direct') }}
+              </button>
+              <button
+                class="ui-btn sm"
+                @click="copyQuickExample(`curl -s -X POST '${quickBaseOrigin()}/api/quick/sub-refresh?token=${quickTokenCfg.token}'`)"
+              >
+                <Copy :size="12" /> {{ t('quick_api.copy_sub') }}
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

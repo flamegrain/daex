@@ -20,7 +20,9 @@ import {
   Compass,
   X,
   Play,
-  Sparkles
+  Sparkles,
+  Wand2,
+  QrCode
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
@@ -28,6 +30,8 @@ import { toast } from '../composables/useToast'
 import { fetchJsonCached, getCachedJson, invalidateApiCache, apiFetch } from '../utils/apiClient'
 import SubscriptionsTab from '../components/nodes/SubscriptionsTab.vue'
 import UnlockCheckModal from '../components/nodes/UnlockCheckModal.vue'
+import NodeInspectShareModal from '../components/nodes/NodeInspectShareModal.vue'
+import GroupWizardModal from '../components/nodes/GroupWizardModal.vue'
 import type {
   NodeOverviewItem as NodeItem,
   GroupOverviewItem,
@@ -129,6 +133,8 @@ async function runSafeSubAutoRefreshNow() {
 
 // Track 6: AI / Streaming Exit Unlock Check
 const showUnlockModal = ref(false)
+const nodeInspectRef = ref<InstanceType<typeof NodeInspectShareModal> | null>(null)
+const groupWizardRef = ref<InstanceType<typeof GroupWizardModal> | null>(null)
 const unlockLoading = ref(false)
 const unlockResult = ref<UnlockCheckResponse | null>(null)
 
@@ -530,6 +536,15 @@ onUnmounted(() => {
 
         <button
           class="action-btn secondary"
+          @click="groupWizardRef?.show()"
+          :title="t('wizard_grp.title')"
+        >
+          <Wand2 :size="14" />
+          <span>{{ t('wizard_grp.btn_open') }}</span>
+        </button>
+
+        <button
+          class="action-btn secondary"
           @click="showSimulator = true"
           :title="t('nodes.trace.title')"
         >
@@ -779,7 +794,15 @@ onUnmounted(() => {
                   </span>
                 </td>
 
-                <td style="text-align: right">
+                <td style="text-align: right; white-space: nowrap;">
+                  <button
+                    class="btn-ping"
+                    style="margin-right: 4px;"
+                    @click="nodeInspectRef?.show(node)"
+                    :title="t('node_inspect.btn_tip')"
+                  >
+                    <QrCode :size="12" />
+                  </button>
                   <button
                     class="btn-ping"
                     :disabled="pingingKeys.has(node.key)"
@@ -838,8 +861,15 @@ onUnmounted(() => {
               <span v-if="node.active && node.latency > 0" class="ui-badge ok">{{ t('nodes.table.active') }}</span>
               <span v-else-if="node.latency > 0" class="ui-badge">{{ t('nodes.table.standby') }}</span>
               <button
-                class="ui-btn sm"
+                class="ui-btn sm ghost"
                 style="margin-left: auto;"
+                @click="nodeInspectRef?.show(node)"
+                :title="t('node_inspect.btn_tip')"
+              >
+                <QrCode :size="12" />
+              </button>
+              <button
+                class="ui-btn sm"
                 :disabled="pingingKeys.has(node.key)"
                 @click="pingSingleNode(node.key)"
               >
@@ -1008,6 +1038,8 @@ onUnmounted(() => {
       @close="showUnlockModal = false"
       @recheck="runUnlockCheck"
     />
+    <NodeInspectShareModal ref="nodeInspectRef" />
+    <GroupWizardModal ref="groupWizardRef" @applied="fetchOverview" />
 
     <!-- ================= Routing Simulator Modal ================= -->
     <div v-if="showSimulator" class="modal-backdrop" @click.self="showSimulator = false">

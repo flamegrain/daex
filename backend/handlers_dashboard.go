@@ -275,6 +275,13 @@ func registerDashboardRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("GET /api/diagnostics/egress", handleCheckEgressIP())
 	mux.HandleFunc("POST /api/diagnostics/domain-check", handleDomainDiagnostics(o))
 	mux.HandleFunc("POST /api/diagnostics/unlock-check", handleUnlockCheck())
+	mux.HandleFunc("POST /api/diagnostics/dns-leak", handleDNSLeakCheck())
+	mux.HandleFunc("POST /api/diagnostics/dns-upstreams", handleDNSUpstreamsProbe(o))
+	mux.HandleFunc("POST /api/diagnostics/route-simulate", handleRouteSimulate(o))
+	mux.HandleFunc("GET /api/diagnostics/latency-history", handleGetLatencyHistory(o))
+	mux.HandleFunc("POST /api/nodes/inspect", handleInspectNode(o))
+	mux.HandleFunc("GET /api/groups/wizard/preview", handleGroupWizardPreview(o))
+	mux.HandleFunc("POST /api/groups/wizard/apply", handleGroupWizardApply(o))
 
 	// 2.3.3 System network interfaces for wizard and config
 	mux.HandleFunc("GET /api/system/interfaces", func(w http.ResponseWriter, r *http.Request) {

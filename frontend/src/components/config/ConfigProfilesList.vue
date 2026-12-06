@@ -12,7 +12,8 @@ import {
   Edit2,
   Check,
   Download,
-  Copy
+  Copy,
+  Share2
 } from 'lucide-vue-next'
 import { t } from '../../composables/useSettings'
 import { localizeProfileNote } from '../../utils/i18nFormat'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   (e: 'update:selectedNames', val: string[]): void
   (e: 'create'): void
   (e: 'open-import'): void
+  (e: 'open-export'): void
   (e: 'toggle-select-all'): void
   (e: 'batch-delete'): void
   (e: 'open-backup'): void
@@ -77,6 +79,14 @@ function toggleItem(name: string, checked: boolean) {
         >
           <Upload :size="15" />
           <span>{{ t('config.btn_import_convert') }}</span>
+        </button>
+        <button
+          class="btn btn-secondary"
+          @click="$emit('open-export')"
+          :title="t('cfg_export.title')"
+        >
+          <Share2 :size="15" />
+          <span>{{ t('cfg_export.btn_open') }}</span>
         </button>
         <button
           class="btn btn-secondary"

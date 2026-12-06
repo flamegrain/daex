@@ -8,9 +8,12 @@ import {
   AlertTriangle,
   ShieldCheck,
   Plus,
-  X
+  X,
+  Monitor
 } from 'lucide-vue-next'
 import TrafficSpeedChart from '../components/TrafficSpeedChart.vue'
+import LatencyHistoryChart from '../components/LatencyHistoryChart.vue'
+import DevicePolicyDrawer from '../components/DevicePolicyDrawer.vue'
 import { t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
@@ -514,6 +517,8 @@ useVisibilityPolling(
   { intervalMs: 3000, immediate: true }
 )
 
+const devicePolicyRef = ref<InstanceType<typeof DevicePolicyDrawer> | null>(null)
+
 onMounted(() => {
   fetchRoutingMode()
   fetchHistory24h()
@@ -841,6 +846,7 @@ onMounted(() => {
               </div>
             </div>
           </div>
+          <LatencyHistoryChart />
         </div>
       </section>
 
@@ -849,6 +855,10 @@ onMounted(() => {
         <div class="ui-panel-head">
           <h3>{{ t('dashboard.lan_activity_title') }}</h3>
           <div class="ui-panel-tools">
+            <button class="ui-btn sm ghost" @click="devicePolicyRef?.show()" :title="t('devpol.title')">
+              <Monitor :size="13" />
+              <span>{{ t('devpol.btn_open') }}</span>
+            </button>
             <div class="ui-seg">
               <button :class="{ active: lanActivityTab === 'devices' }" @click="lanActivityTab = 'devices'">
                 {{ t('dashboard.lan_devices_tab') }}
@@ -971,6 +981,7 @@ onMounted(() => {
         </div>
       </section>
     </div>
+    <DevicePolicyDrawer ref="devicePolicyRef" />
   </div>
 </template>
 

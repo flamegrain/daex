@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.12.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.13.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@
 
 ## 🌟 核心功能特性
 
+- 🚀 **v1.13.0 代理重度用户增强套件**：
+  - **设备级分流策略中心**：无需手写 `mac()` 规则，为每台 LAN 设备一键配置直连/代理组/阻断及 30 分钟临时直连（到期自动恢复）。
+  - **DNS 诊断中心 & 多维路由模拟**：支持一键 DNS 泄漏检测、UDP/TCP/DoT/DoH 上游并发测速、以及按设备 MAC/IP/端口/进程的多维路由与 DNS 分流模拟。
+  - **节点深度体检 & 二维码分享 & 垃圾节点净化向导**：探测单节点 TCP/TLS/ALPN/证书有效期与 IP ASN 纯净度（住宅 vs 机房），生成免依赖可扫二维码，并支持一键排除公告假节点及自动生成区域策略组。
+  - **配置双向流转（反向导出 & 订阅拉取）**：一键导出 Clash/Mihomo YAML、sing-box JSON、Base64 订阅，可选开启独立 Token 只读订阅拉取 URL。
+  - **规则体检器（Rule Linter）& 远程规则集（Rule Providers）**：静态扫描重复/遮蔽/悬空规则并一键清理；订阅外部 Clash/AdGuard/域名/IP 规则列表自动热更新。
+  - **PWA 手机桌面版 + 快捷指令 API + 24h 晚高峰稳定性趋势图**：支持 Service Worker 离线壳与最小权限快捷控制 Token（iOS Shortcuts / Stream Deck / curl），Dashboard 新增 24 小时晚高峰（20–24h）延迟与可用率趋势。
 - 🌐 **v1.12.0 可扩展多语言包架构 + 6 大主流语言全量内置**：
   - **插件化多语言注册表架构**：新增 [registry.ts](frontend/src/locales/registry.ts) 单一事实来源注册表、异步按需懒加载分包（首包 `index.js` 零膨胀）、多级回退链（`当前语言 → 回退语言 → en-US → zh-CN`）、浏览器 `navigator.languages` / `?lang=` 自动识别，以及 `<html lang>` / `<html dir>`（兼容未来 RTL 语言）同步。
   - **首批内置 6 大热门语言包（100% 全量 1,451 键精准翻译）**：**简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)**、**日本語 (`ja-JP`)**、**한국어 (`ko-KR`)**、**Русский (`ru-RU`)**；侧边栏新增浮动语言选择器、`⌘K` 命令面板支持按语言快速搜索切换、系统设置页动态渲染全语言列表。
@@ -201,7 +208,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.12.0 .
+docker build -t daex:v1.13.0 .
 
 docker run -d \
   --name daex \
@@ -214,7 +221,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.12.0
+  daex:v1.13.0
 ```
 
 > **挂载说明**：

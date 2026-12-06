@@ -31,8 +31,10 @@ import {
   HelpCircle,
   ExternalLink,
   Layers,
-  Eye
+  Eye,
+  Wrench
 } from 'lucide-vue-next'
+import RuleToolsModal from '../components/routing/RuleToolsModal.vue'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import { apiFetch } from '../utils/apiClient'
 import {
@@ -164,6 +166,7 @@ const lastGeneratedExplain = ref<string>('')
 
 // Pre-apply Diff & Validation Preview
 const showRoutingDiffModal = ref(false)
+const ruleToolsRef = ref<InstanceType<typeof RuleToolsModal> | null>(null)
 const diffOriginalText = ref('')
 const diffCurrentText = ref('')
 const diffValidateState = ref<'idle' | 'checking' | 'valid' | 'invalid'>('idle')
@@ -816,6 +819,14 @@ onUnmounted(() => {
             <span>{{ t('routing.tab_guide') }}</span>
           </button>
         </div>
+
+        <button
+          class="btn btn-secondary"
+          @click="ruleToolsRef?.show('lint')"
+          :title="t('rule_tools.btn_tip')"
+        >
+          <Wrench :size="14" /> {{ t('rule_tools.btn_open') }}
+        </button>
 
         <button
           class="btn btn-secondary"
@@ -1602,6 +1613,7 @@ onUnmounted(() => {
       @close="showRoutingDiffModal = false"
       @confirm-save="confirmSaveFromRoutingDiff"
     />
+    <RuleToolsModal ref="ruleToolsRef" @changed="loadConfig(currentSelectedConfig)" />
   </div>
 </template>
 

@@ -309,6 +309,13 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("POST /api/settings/traffic", handleSaveTrafficConfig(o))
 	mux.HandleFunc("GET /api/system/snapshot/export", handleExportSystemSnapshot(o))
 	mux.HandleFunc("POST /api/system/snapshot/import", handleImportSystemSnapshot(o))
+	mux.HandleFunc("GET /api/settings/export-token", handleGetExportToken(o))
+	mux.HandleFunc("POST /api/settings/export-token", handleSaveExportToken(o))
+	mux.HandleFunc("GET /api/settings/quick-token", handleGetQuickToken(o))
+	mux.HandleFunc("POST /api/settings/quick-token", handleSaveQuickToken(o))
+	mux.HandleFunc("GET /api/quick/status", handleQuickStatus(o))
+	mux.HandleFunc("POST /api/quick/mode", handleQuickModeSwitch(o))
+	mux.HandleFunc("POST /api/quick/sub-refresh", handleQuickSubRefresh(o))
 
 	mux.HandleFunc("GET /api/settings/backup", func(w http.ResponseWriter, r *http.Request) {
 		cfgDir := filepath.Dir(o.DaeConfig)
