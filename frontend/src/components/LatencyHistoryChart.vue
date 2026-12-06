@@ -80,7 +80,7 @@ onUnmounted(() => {
   ro?.disconnect()
 })
 
-const pad = { top: 14, right: 14, bottom: 22, left: 54 }
+const pad = { top: 14, right: 12, bottom: 22, left: 56 }
 const plotW = computed(() => Math.max(80, chartW.value - pad.left - pad.right))
 const plotH = computed(() => Math.max(60, chartH.value - pad.top - pad.bottom))
 
@@ -257,15 +257,16 @@ function onMouseLeave() {
         <Activity :size="14" class="t-accent" />
         <span class="t-small t-1">{{ t('latency.title_24h') }}</span>
       </div>
-      <div class="lhc-tabs">
-        <button
-          v-for="id in targetOrder"
-          :key="id"
-          type="button"
-          class="ui-btn sm"
-          :class="activeTarget === id ? 'primary' : 'ghost'"
-          @click="activeTarget = id"
-        >{{ targetLabels[id] }}</button>
+      <div class="lhc-tools">
+        <div class="ui-seg lhc-seg">
+          <button
+            v-for="id in targetOrder"
+            :key="id"
+            type="button"
+            :class="{ active: activeTarget === id }"
+            @click="activeTarget = id"
+          >{{ targetLabels[id] }}</button>
+        </div>
         <button
           type="button"
           class="ui-btn icon sm ghost"
@@ -273,16 +274,19 @@ function onMouseLeave() {
           :title="t('latency.sample_now')"
           @click="loadHistory(true)"
         >
-          <RefreshCw :size="13" :class="{ spin: loading }" />
+          <RefreshCw :size="12" :class="{ spin: loading }" />
         </button>
       </div>
     </div>
 
     <div v-if="activeSummary" class="lhc-metrics t-caption t-num">
-      <span>{{ t('latency.uptime') }}: <strong class="t-1">{{ activeSummary.uptimePct.toFixed(1) }}%</strong></span>
-      <span>{{ t('latency.avg') }}: <strong class="t-1">{{ activeSummary.avgMs >= 0 ? `${activeSummary.avgMs} ms` : '—' }}</strong></span>
-      <span>P95: <strong class="t-1">{{ activeSummary.p95Ms >= 0 ? `${activeSummary.p95Ms} ms` : '—' }}</strong></span>
-      <span>{{ t('latency.peak_avg') }}: <strong class="t-warn">{{ activeSummary.peakAvgMs >= 0 ? `${activeSummary.peakAvgMs} ms` : '—' }}</strong></span>
+      <span>{{ t('latency.uptime') }} <strong class="t-1">{{ activeSummary.uptimePct.toFixed(1) }}%</strong></span>
+      <span class="lhc-sep">·</span>
+      <span>{{ t('latency.avg') }} <strong class="t-1">{{ activeSummary.avgMs >= 0 ? `${activeSummary.avgMs} ms` : '—' }}</strong></span>
+      <span class="lhc-sep">·</span>
+      <span>P95 <strong class="t-1">{{ activeSummary.p95Ms >= 0 ? `${activeSummary.p95Ms} ms` : '—' }}</strong></span>
+      <span class="lhc-sep">·</span>
+      <span>{{ t('latency.peak_avg') }} <strong class="t-warn">{{ activeSummary.peakAvgMs >= 0 ? `${activeSummary.peakAvgMs} ms` : '—' }}</strong></span>
     </div>
 
     <div
@@ -388,8 +392,7 @@ function onMouseLeave() {
 
 <style scoped>
 .lhc-wrap {
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
+  padding: var(--sp-3);
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -406,28 +409,31 @@ function onMouseLeave() {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
-.lhc-tabs {
+.lhc-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+.lhc-seg {
   flex-wrap: wrap;
 }
 .lhc-metrics {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: 4px var(--sp-2);
   color: var(--text-3);
+}
+.lhc-sep {
+  color: var(--border-strong);
 }
 .lhc-svg-box {
   position: relative;
   width: 100%;
   min-height: 136px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
   user-select: none;
 }
 .lhc-svg {
@@ -469,12 +475,15 @@ function onMouseLeave() {
   fill: var(--err);
 }
 .lhc-empty {
-  height: 136px;
+  height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0 var(--sp-3);
   text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
 }
 .lhc-tooltip {
   position: absolute;
