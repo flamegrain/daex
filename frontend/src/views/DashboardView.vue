@@ -123,14 +123,18 @@ function openDomainDiagnostics(target?: string) {
 }
 
 interface LanDeviceSummary {
+  key?: string
   ip: string
   mac?: string
   iface?: string
   alias?: string
   icon?: string
+  online?: boolean
   boundAction?: string
   boundBy?: string
   connCount: number
+  activeConns?: number
+  totalBytes?: number
   outbounds: Record<string, number>
   recentDomains: string[]
   lastSeen: string
@@ -229,8 +233,69 @@ function deviceIconGlyph(icon?: string): string {
 }
 
 const lanActivityTab = ref<'devices' | 'domains'>('devices')
-const lanDevices = ref<LanDeviceSummary[]>(getCachedJson<any>('/api/connections/devices', 30_000)?.devices || [])
+const logLanDevices = ref<LanDeviceSummary[]>(getCachedJson<any>('/api/connections/devices', 30_000)?.devices || [])
+const policyLanDevices = ref<any[]>(getCachedJson<any>('/api/devices/policies', 30_000)?.devices || [])
 const topDomains = ref<{ domain: string; count: number; outbound: string }[]>([])
+
+const lanDevices = computed<LanDeviceSummary[]>(() => {
+  const logByKey = new Map<string, LanDeviceSummary>()
+  for (const d of logLanDevices.value) {
+    if (d.mac) logByKey.set(d.mac.toLowerCase(), d)
+    if (d.ip) logByKey.set(d.ip.toLowerCase(), d)
+  }
+
+  const seen = new Set<string>()
+  const merged: LanDeviceSummary[] = []
+
+  for (const pd of policyLanDevices.value) {
+    const key = String(pd.key || pd.mac || pd.ip || '').toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const logMatch = (pd.mac && logByKey.get(String(pd.mac).toLowerCase())) || (pd.ip && logByKey.get(String(pd.ip).toLowerCase()))
+    merged.push({
+      key: pd.key || pd.mac || pd.ip,
+      ip: pd.ip || logMatch?.ip || pd.key || '',
+      mac: pd.mac || logMatch?.mac || '',
+      iface: pd.iface || logMatch?.iface || '',
+      alias: pd.alias || logMatch?.alias || '',
+      icon: pd.icon || logMatch?.icon || '',
+      online: Boolean(pd.online),
+      boundAction: pd.policy || logMatch?.boundAction || 'default',
+      connCount: Math.max(Number(pd.conns || 0), Number(logMatch?.connCount || 0)),
+      activeConns: Number(pd.activeConns || 0),
+      totalBytes: Number(pd.totalBytes || 0),
+      outbounds: logMatch?.outbounds || {},
+      recentDomains: pd.topDomains || logMatch?.recentDomains || [],
+      lastSeen: logMatch?.lastSeen || ''
+    })
+  }
+
+  for (const ld of logLanDevices.value) {
+    const kMac = (ld.mac || '').toLowerCase()
+    const kIP = (ld.ip || '').toLowerCase()
+    if ((kMac && seen.has(kMac)) || (kIP && seen.has(kIP))) continue
+    if (kMac) seen.add(kMac)
+    if (kIP) seen.add(kIP)
+    merged.push({ ...ld, online: true })
+  }
+
+  merged.sort((a, b) => {
+    const aAct = (a.totalBytes || 0) > 0 || (a.activeConns || 0) > 0 || a.connCount > 0 ? 1 : 0
+    const bAct = (b.totalBytes || 0) > 0 || (b.activeConns || 0) > 0 || b.connCount > 0 ? 1 : 0
+    if (aAct !== bAct) return bAct - aAct
+    if ((a.totalBytes || 0) !== (b.totalBytes || 0)) return (b.totalBytes || 0) - (a.totalBytes || 0)
+    const aConns = (a.activeConns || 0) + a.connCount
+    const bConns = (b.activeConns || 0) + b.connCount
+    if (aConns !== bConns) return bConns - aConns
+    const aPol = a.boundAction && a.boundAction !== 'default' ? 1 : 0
+    const bPol = b.boundAction && b.boundAction !== 'default' ? 1 : 0
+    if (aPol !== bPol) return bPol - aPol
+    if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1
+    return (a.ip || '').localeCompare(b.ip || '')
+  })
+
+  return merged.slice(0, 8)
+})
 
 async function fetchLanActivity() {
   try {
@@ -239,11 +304,14 @@ async function fetchLanActivity() {
       fetchJsonCached<any>('/api/connections/recent?limit=200', { ttlMs: 10_000 })
     ])
     if (devData?.devices) {
-      lanDevices.value = devData.devices.slice(0, 6)
+      logLanDevices.value = devData.devices
     }
-    if (Array.isArray(connData?.events)) {
+    const connEvents = Array.isArray(connData?.connections)
+      ? connData.connections
+      : (Array.isArray(connData?.events) ? connData.events : [])
+    if (connEvents.length > 0) {
       const counts = new Map<string, { count: number; outbound: string }>()
-      for (const ev of connData.events) {
+      for (const ev of connEvents) {
         const dom = (ev.domain || ev.destination || '').trim()
         if (!dom) continue
         const prev = counts.get(dom)
@@ -547,6 +615,7 @@ async function fetchQuickDevicePolicies() {
     const data = await res.json()
     if (res.ok && data.ok) {
       quickPolicyGroups.value = data.groups || []
+      policyLanDevices.value = data.devices || []
       const map: Record<string, { policy: string; remainingSec?: number }> = {}
       for (const d of (data.devices || [])) {
         if (d.key) map[String(d.key).toLowerCase()] = { policy: d.policy || 'default', remainingSec: d.remainingSec }
@@ -951,15 +1020,16 @@ onUnmounted(() => {
         </div>
         <div v-if="lanActivityTab === 'devices'" class="lan-activity-list">
           <div v-if="lanDevices.length === 0" class="lan-empty t-muted">{{ t('dashboard.lan_no_activity') }}</div>
-          <div v-for="dev in lanDevices" :key="dev.ip" class="ui-list-row lan-row">
+          <div v-for="dev in lanDevices" :key="dev.key || dev.mac || dev.ip" class="ui-list-row lan-row">
             <span class="lan-dev-ident">
+              <span class="lan-dot" :class="dev.online ? 'on' : 'off'"></span>
               <strong v-if="dev.alias" class="t-1">
                 <span v-if="dev.icon" class="lan-ico">{{ deviceIconGlyph(dev.icon) }}</span>
                 {{ dev.alias }}
               </strong>
-              <span class="mono" :class="dev.alias ? 't-caption' : 't-1'">{{ dev.ip }}</span>
+              <span class="mono" :class="dev.alias ? 't-caption' : 't-1'">{{ dev.ip || dev.mac }}</span>
             </span>
-            <span v-if="dev.mac" class="mono t-caption lan-mac">{{ dev.mac }}</span>
+            <span v-if="dev.mac && dev.ip" class="mono t-caption lan-mac">{{ dev.mac }}</span>
             <div class="lan-outbounds">
               <span
                 v-for="(cnt, out) in dev.outbounds"
@@ -967,6 +1037,8 @@ onUnmounted(() => {
                 class="ui-badge"
                 :class="String(out).includes('direct') ? 'direct' : (String(out) === 'block' ? 'block' : 'proxy')"
               >{{ out }}: {{ cnt }}</span>
+              <span v-if="(dev.totalBytes || 0) > 0" class="ui-badge info mono">{{ formatBytes(dev.totalBytes || 0) }}</span>
+              <span v-else-if="Object.keys(dev.outbounds || {}).length === 0 && dev.iface" class="ui-badge">{{ dev.iface }}</span>
             </div>
             <select
               class="ui-select lan-quick-policy"
@@ -979,7 +1051,7 @@ onUnmounted(() => {
                 {{ opt.label }}
               </option>
             </select>
-            <span class="t-caption t-num lan-count">{{ t('dashboard.lan_conns_count', { count: dev.connCount }) }}</span>
+            <span class="t-caption t-num lan-count">{{ t('dashboard.lan_conns_count', { count: dev.activeConns || dev.connCount || 0 }) }}</span>
           </div>
         </div>
         <div v-else class="lan-activity-list">
@@ -1403,6 +1475,22 @@ onUnmounted(() => {
 }
 .lan-row {
   flex-wrap: wrap;
+}
+.lan-dev-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lan-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-3);
+}
+.lan-dot.on {
+  background: var(--ok);
 }
 .lan-mac {
   flex-shrink: 0;
