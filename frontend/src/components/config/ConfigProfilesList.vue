@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import {
   Files,
   Plus,
@@ -32,7 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:selectedNames', val: string[]): void
   (e: 'create'): void
-  (e: 'import-file', event: Event): void
+  (e: 'open-import'): void
   (e: 'toggle-select-all'): void
   (e: 'batch-delete'): void
   (e: 'open-backup'): void
@@ -44,12 +43,6 @@ const emit = defineEmits<{
   (e: 'delete', name: string): void
   (e: 'open-error', profile: ConfigProfile): void
 }>()
-
-const profileFileInput = ref<HTMLInputElement | null>(null)
-
-function triggerImport() {
-  profileFileInput.value?.click()
-}
 
 function toggleItem(name: string, checked: boolean) {
   const next = new Set(props.selectedNames)
@@ -78,12 +71,12 @@ function toggleItem(name: string, checked: boolean) {
         </button>
         <button
           class="btn btn-secondary"
-          @click="triggerImport"
+          @click="$emit('open-import')"
           :disabled="importingProfile"
-          :title="t('config.btn_import_profile')"
+          :title="t('config.btn_import_convert_tip')"
         >
           <Upload :size="15" />
-          <span>{{ importingProfile ? t('config.importing') : t('config.btn_import_profile') }}</span>
+          <span>{{ t('config.btn_import_convert') }}</span>
         </button>
         <button
           class="btn btn-secondary"
@@ -107,13 +100,6 @@ function toggleItem(name: string, checked: boolean) {
           <span>{{ t('config.backup_btn') }}</span>
         </button>
       </div>
-      <input
-        ref="profileFileInput"
-        type="file"
-        accept=".dae,.conf,.txt"
-        class="hidden"
-        @change="$emit('import-file', $event)"
-      />
     </header>
 
     <div class="profiles-table-container ui-desktop-table">

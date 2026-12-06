@@ -476,7 +476,22 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 			content = []byte(req.Content)
 		}
 
-		filename = filepath.Base(strings.TrimSpace(filename))
+		origName := filepath.Base(strings.TrimSpace(filename))
+		detectedFmt := DetectProxyConfigFormat(string(content), origName)
+		convertedFrom := ""
+		if detectedFmt != "dae" && detectedFmt != "unknown" {
+			if conv, convErr := ConvertProxyConfig(r.Context(), string(content), origName, detectedFmt, o.DaeConfig, o.DaeBin); convErr == nil && conv.OK {
+				content = []byte(conv.Content)
+				convertedFrom = conv.FormatLabel
+				if origName == "" || origName == "." {
+					origName = conv.SuggestedName
+				} else {
+					origName = strings.TrimSuffix(origName, filepath.Ext(origName)) + ".dae"
+				}
+			}
+		}
+
+		filename = origName
 		if filename == "" || filename == "." {
 			filename = fmt.Sprintf("import-%s.dae", time.Now().Format("20060102-150405"))
 		}
@@ -485,7 +500,7 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 		}
 
 		targetPath := resolveProfilePath(o.DaeConfig, filename)
-		if err := os.WriteFile(targetPath, content, 0600); err != nil {
+		if err := atomicWriteFile(targetPath, content, 0600); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to save imported file: " + err.Error()})
 			return
 		}
@@ -496,11 +511,12 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 		freshProfiles, _ := listConfigProfiles(o.DaeConfig)
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":       true,
-			"name":     filename,
-			"valid":    valid,
-			"errorMsg": msg,
-			"configs":  freshProfiles,
+			"ok":            true,
+			"name":          filename,
+			"valid":         valid,
+			"errorMsg":      msg,
+			"convertedFrom": convertedFrom,
+			"configs":       freshProfiles,
 			"message": func() string {
 				if valid {
 					return fmt.Sprintf("配置文件 [%s] 导入成功并通过语法校验", filename)
@@ -509,6 +525,10 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 			}(),
 		})
 	})
+
+	// 5.2 Universal Proxy Config Auto-Converter (Preview & Save)
+	mux.HandleFunc("POST /api/configs/import/convert", handleConvertProxyConfig(o))
+	mux.HandleFunc("POST /api/configs/import/save", handleSaveConvertedConfig(o))
 
 	// 6. Backups management
 	mux.HandleFunc("GET /api/backups", func(w http.ResponseWriter, r *http.Request) {

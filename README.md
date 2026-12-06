@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.10.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.11.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@
 
 ## 🌟 核心功能特性
 
+- 🔀 **v1.11.0 主流代理配置一键导入与自动转换为 dae**：
+  - **全格式自动识别转换引擎**：配置管理页「导入 / 转换配置」支持上传文件（拖拽/选择）或直接粘贴文本，自动识别并无损转换 **Clash / Mihomo (YAML)**、**sing-box (JSON)**、**V2Ray / Xray / v2rayN (JSON)**、**Surge / Shadowrocket / Loon (INI)**、**Quantumult X (CONF)**、**节点 URI 列表 / Base64 订阅** 与 **原生 `.dae`**。
+  - **网关网卡自动继承 + 引用完整性校验**：自动继承当前生效配置的 `lan_interface`/`wan_interface`，自动将含中文/Emoji 的策略组名规范化为合法 `dae` 标识符并同步重映射所有分流规则，强制内置局域网与本机回环防失联规则。
+  - **实时转换预览与 `dae validate` 预检**：保存前直观展示识别格式、转换节点/订阅/策略组/规则统计、`dae validate` 真实校验状态、跳过项提示与可微调 `.dae` 源码预览，支持「保存为新方案」或「保存并打开编辑」。
 - ⚡ **v1.10.0 技术架构深度优化与安全加固**：
   - **后端热路径提速与缓存体系**：引入统一 `AppCache` 状态容器——`daeStatus` 4 秒 TTL + 按 `MainPID`/二进制 `mtime` 缓存版本号（消除首页每 3 秒轮询的 3 次子进程 fork）；`config.dae` 按 `mtime+size` 缓存解析；节点探测改为 **Stale-While-Revalidate 后台异步刷新 + 16 并发上限信号量 + 防并发击穿**；首页高频轮询改用 `?include24h=0` 并按需拉取 `/api/dashboard/history24h`。
   - **GeoSite 内存索引缓存**：[geosite_lookup.go](backend/geosite_lookup.go) 按 `mtime+size` 一次性建立 `siteCode -> protobuf 切片` O(1) 索引，避免每次未命中域名重复整文件读取数 MB `geosite.dat`。
@@ -193,7 +197,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.10.0 .
+docker build -t daex:v1.11.0 .
 
 docker run -d \
   --name daex \
@@ -206,7 +210,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.10.0
+  daex:v1.11.0
 ```
 
 > **挂载说明**：

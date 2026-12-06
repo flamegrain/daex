@@ -16,6 +16,7 @@ import ConfigGroupsSection from '../components/config/ConfigGroupsSection.vue'
 import ConfigRoutingSection from '../components/config/ConfigRoutingSection.vue'
 import ConfigCodeEditor from '../components/config/ConfigCodeEditor.vue'
 import ConfigEditModals from '../components/config/ConfigEditModals.vue'
+import ConfigImportModal from '../components/config/ConfigImportModal.vue'
 import { useConfigModals } from '../components/config/useConfigModals'
 import {
   findErrorLineInContent,
@@ -763,49 +764,17 @@ async function copyCurrentProfile() {
   }
 }
 
-async function handleProfileFileImport(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
-  if (!file) return
-  importingProfile.value = true
-  try {
-    const formData = new FormData()
-    formData.append('file', file)
-    const res = await apiFetch('/api/configs/import', { method: 'POST', body: formData })
-    const data = await res.json()
-    if (res.ok && data.ok) {
-      if (data.configs) configProfiles.value = data.configs
-      else await fetchConfigProfiles(true)
-      if (data.valid) {
-        toast.success(t('config.import_success_valid', { name: data.name }))
-      } else {
-        const found = configProfiles.value.find(p => p.name === data.name)
-        if (found) openErrorModal(found)
-        else {
-          currentErrorProfile.value = {
-            name: data.name,
-            path: '',
-            isActive: false,
-            isValid: false,
-            errorMsg: data.errorMsg,
-            note: '',
-            rulesCount: 0,
-            nodesCount: 0,
-            size: file.size,
-            modTime: ''
-          }
-          showSyntaxErrorModal.value = true
-        }
-        toast.warn(t('config.import_warn_invalid', { name: data.name }))
-      }
-    } else {
-      toast.error(data.error || t('config.import_failed'))
-    }
-  } catch (err: any) {
-    toast.error(t('common.request_failed', { error: err.message }))
-  } finally {
-    importingProfile.value = false
-    if (target) target.value = ''
+const showImportModal = ref(false)
+
+async function handleImportConvertedSaved(payload: { name: string; openAfter: boolean; configs?: unknown[] }) {
+  invalidateApiCache('/api/configs')
+  if (Array.isArray(payload.configs)) {
+    configProfiles.value = payload.configs as ConfigProfile[]
+  } else {
+    await fetchConfigProfiles(true)
+  }
+  if (payload.openAfter && payload.name) {
+    await openEditProfile(payload.name)
   }
 }
 
@@ -942,7 +911,8 @@ function handleConfigKeydown(e: KeyboardEvent) {
     e.preventDefault()
     if (!saving.value) void saveConfig()
   } else if (e.key === 'Escape') {
-    if (showDiffModal.value) showDiffModal.value = false
+    if (showImportModal.value) showImportModal.value = false
+    else if (showDiffModal.value) showDiffModal.value = false
     else if (showBackupModal.value) showBackupModal.value = false
     else if (showSubNodesModal.value) showSubNodesModal.value = false
     else if (showNewProfileModal.value) showNewProfileModal.value = false
@@ -983,7 +953,7 @@ onBeforeUnmount(() => {
       :batch-deleting="batchDeleting"
       :activating-config="activatingConfig"
       @create="openCreateProfileModal"
-      @import-file="handleProfileFileImport"
+      @open-import="showImportModal = true"
       @toggle-select-all="toggleSelectAllProfiles"
       @batch-delete="batchDeleteProfiles"
       @open-backup="openBackupManager"
@@ -1392,6 +1362,13 @@ onBeforeUnmount(() => {
       :validate-message="validationStatus.message || ''"
       @close="showDiffModal = false"
       @confirm-save="saveConfig"
+    />
+
+    <!-- Universal Proxy Config Import & Auto-Convert Modal -->
+    <ConfigImportModal
+      :visible="showImportModal"
+      @close="showImportModal = false"
+      @saved="handleImportConvertedSaved"
     />
   </div>
 </template>

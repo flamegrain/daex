@@ -1486,7 +1486,40 @@ const enUS: Record<string, string> = {
     'nodes.unlock_status_unlocked': 'Available',
     'nodes.unlock_status_blocked': 'Blocked / Geo-Restricted',
     'nodes.unlock_status_error': 'Network Error',
-    'nodes.unlock_honest_note': 'Note: Under dae eBPF transparent gateway mode, probes issue real HTTPS requests from the gateway host and reflect actual end-to-end routing and exit unlock behavior.'
+    'nodes.unlock_honest_note': 'Note: Under dae eBPF transparent gateway mode, probes issue real HTTPS requests from the gateway host and reflect actual end-to-end routing and exit unlock behavior.',
+
+    // v1.11.0 Universal Proxy Config Import & Auto-Convert
+    'config.btn_import_convert': 'Import / Convert',
+    'config.btn_import_convert_tip': 'Import Clash / Mihomo / sing-box / V2Ray / Surge / Quantumult X / URI lists or native .dae configs and auto-convert to dae',
+    'config.import_modal_title': 'Import & Auto-Convert Proxy Config to dae',
+    'config.import_supported_label': 'Auto-detects:',
+    'config.import_tab_file': 'Upload File',
+    'config.import_tab_paste': 'Paste Text / URIs',
+    'config.import_source_format': 'Source Format',
+    'config.import_fmt_auto': 'Auto Detect (Recommended)',
+    'config.import_fmt_uri': 'Node URI List / Base64 Subscription',
+    'config.import_fmt_dae': 'Native dae Config (.dae)',
+    'config.import_drop_title': 'Click or drop a proxy config file here',
+    'config.import_drop_sub': 'Supports .yaml/.yml (Clash/Mihomo), .json (sing-box/V2Ray/Xray), .conf (Surge/Shadowrocket/Quantumult X), .txt (node URIs), and .dae',
+    'config.import_converting': 'Parsing & converting to dae...',
+    'config.import_paste_ph': 'Paste Clash YAML, sing-box / V2Ray JSON, Surge / Quantumult X config, or node URIs / Base64 subscription text here...',
+    'config.import_paste_empty': 'Please paste configuration text or node URIs first',
+    'config.import_btn_convert': 'Detect & Preview dae Config',
+    'config.import_convert_failed': 'Failed to parse or convert config',
+    'config.import_converted_badge': 'Auto-converted to dae',
+    'config.import_valid_ok': 'dae validate passed',
+    'config.import_valid_warn': 'Validation warnings',
+    'config.import_reselect': 'Pick Another',
+    'config.import_stat_nodes': 'Nodes',
+    'config.import_stat_subs': 'Subscriptions',
+    'config.import_stat_groups': 'Policy Groups',
+    'config.import_stat_rules': 'Routing Rules',
+    'config.import_target_name': 'Target Filename (.dae)',
+    'config.import_target_note': 'Profile Note',
+    'config.import_dae_preview': 'Generated dae Config Preview (editable before saving)',
+    'config.import_name_content_req': 'Filename and config content are required',
+    'config.import_btn_save': 'Save as New Profile',
+    'config.import_btn_save_edit': 'Save & Open Editor'
   }
 
 export default enUS

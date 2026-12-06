@@ -1486,7 +1486,40 @@ const zhCN: Record<string, string> = {
     'nodes.unlock_status_unlocked': '可用',
     'nodes.unlock_status_blocked': '受限 / 不可用',
     'nodes.unlock_status_error': '连接异常',
-    'nodes.unlock_honest_note': '说明：在 dae eBPF 透明网关模式下，本检测从网关本机直接发起真实 HTTPS 探测，结果客观反映当前分流规则与出口节点的端到端解锁表现。'
+    'nodes.unlock_honest_note': '说明：在 dae eBPF 透明网关模式下，本检测从网关本机直接发起真实 HTTPS 探测，结果客观反映当前分流规则与出口节点的端到端解锁表现。',
+
+    // v1.11.0 Universal Proxy Config Import & Auto-Convert
+    'config.btn_import_convert': '导入 / 转换配置',
+    'config.btn_import_convert_tip': '导入 Clash / Mihomo / sing-box / V2Ray / Surge / Quantumult X / URI 节点列表或原生 .dae 配置，自动转换为 dae 配置',
+    'config.import_modal_title': '导入配置并自动转换为 dae',
+    'config.import_supported_label': '支持自动识别：',
+    'config.import_tab_file': '上传文件',
+    'config.import_tab_paste': '粘贴文本 / 链接',
+    'config.import_source_format': '源配置格式',
+    'config.import_fmt_auto': '自动识别（推荐）',
+    'config.import_fmt_uri': '节点 URI 列表 / Base64 订阅',
+    'config.import_fmt_dae': '原生 dae 配置 (.dae)',
+    'config.import_drop_title': '点击选择或拖拽代理配置文件到此处',
+    'config.import_drop_sub': '支持 .yaml / .yml (Clash/Mihomo)、.json (sing-box/V2Ray/Xray)、.conf (Surge/Shadowrocket/Quantumult X)、.txt (节点链接) 与 .dae',
+    'config.import_converting': '正在解析并转换为 dae 配置...',
+    'config.import_paste_ph': '在此粘贴 Clash YAML、sing-box / V2Ray JSON、Surge / Quantumult X 配置，或每行一条节点链接 / Base64 订阅内容...',
+    'config.import_paste_empty': '请先粘贴要转换的配置内容或节点链接',
+    'config.import_btn_convert': '识别并生成 dae 预览',
+    'config.import_convert_failed': '配置解析或转换失败',
+    'config.import_converted_badge': '已自动转换为 dae',
+    'config.import_valid_ok': 'dae validate 校验通过',
+    'config.import_valid_warn': '需检查校验警告',
+    'config.import_reselect': '重新导入',
+    'config.import_stat_nodes': '转换节点',
+    'config.import_stat_subs': '订阅源',
+    'config.import_stat_groups': '策略分组',
+    'config.import_stat_rules': '分流规则',
+    'config.import_target_name': '保存文件名 (.dae)',
+    'config.import_target_note': '方案备注说明',
+    'config.import_dae_preview': '生成的 dae 配置预览（保存前可微调）',
+    'config.import_name_content_req': '请填写文件名并确保配置内容非空',
+    'config.import_btn_save': '保存为新方案',
+    'config.import_btn_save_edit': '保存并打开编辑'
   }
 
 export default zhCN

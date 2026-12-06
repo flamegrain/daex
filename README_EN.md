@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.10.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.11.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🔀 **v1.11.0 Universal Proxy Config Import & Auto-Conversion to dae**:
+  - **Multi-Format Auto-Detection Engine**: Upload (drag-and-drop) or paste configs from **Clash / Mihomo (YAML)**, **sing-box (JSON)**, **V2Ray / Xray / v2rayN (JSON)**, **Surge / Shadowrocket / Loon (INI)**, **Quantumult X (CONF)**, **Node URI / Base64 Lists**, or **native `.dae`** to convert directly into `dae` syntax.
+  - **Gateway-Aware & Referentially Valid Output**: Automatically inherits active `lan_interface` / `wan_interface`, sanitizes CJK/emoji group names into valid `dae` identifiers while remapping all routing targets, and injects essential LAN/gateway bypass rules.
+  - **Live Conversion Preview & `dae validate` Pre-Check**: Inspect detected source format, node/subscription/group/rule counts, live `dae validate` status, skipped-item warnings, and editable generated `.dae` source before saving as a new profile.
 - ⚡ **v1.10.0 Architecture Optimization & Security Hardening**:
   - **Backend Hot-Path Caching & Bounded Async Probing**: Added a unified `AppCache` coordinator—4s TTL + `MainPID`/binary-`mtime` cached `daeStatus` (eliminating 3 subprocess forks per 3s Dashboard poll), `mtime+size` cached `config.dae` parsing, non-blocking Stale-While-Revalidate node probing with a 16-slot concurrency semaphore and in-flight deduplication, and lightweight `?include24h=0` polling with on-demand `/api/dashboard/history24h`.
   - **O(1) GeoSite In-Memory Index**: `geosite_lookup.go` builds a single `mtime+size`-keyed `siteCode -> protobuf slice` index per file version, eliminating repeated multi-MB `geosite.dat` disk reads on uncached domain lookups.
@@ -186,7 +190,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.10.0 .
+docker build -t daex:v1.11.0 .
 
 docker run -d \
   --name daex \
@@ -199,7 +203,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.10.0
+  daex:v1.11.0
 ```
 
 > **Volume Notes**:
