@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { apiFetch } from './utils/apiClient'
 import {
   Home,
   FileText,
@@ -216,7 +217,7 @@ const isMock = computed(() => {
 
 async function checkAuth() {
   try {
-    const res = await fetch('/api/auth/me')
+    const res = await apiFetch('/api/auth/me')
     if (res.ok) {
       const data = await res.json()
       authenticated.value = Boolean(data.authenticated)
@@ -242,7 +243,7 @@ async function handleLogin() {
   }
   loggingIn.value = true
   try {
-    const res = await fetch('/api/auth/login', {
+    const res = await apiFetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -270,7 +271,7 @@ async function handleLogin() {
 
 async function handleLogout() {
   try {
-    await fetch('/api/auth/logout', { method: 'POST' })
+    await apiFetch('/api/auth/logout', { method: 'POST' })
   } catch (_) {
     // ignore
   }
@@ -281,7 +282,7 @@ async function handleLogout() {
 async function pollRollbackStatus() {
   if (!authenticated.value) return
   try {
-    const res = await fetch('/api/config/rollback-status')
+    const res = await apiFetch('/api/config/rollback-status')
     if (res.ok) {
       const data = await res.json()
       rollbackStatus.value = {
@@ -299,7 +300,7 @@ async function pollRollbackStatus() {
 async function confirmSafeApply() {
   rollbackActionBusy.value = true
   try {
-    const res = await fetch('/api/config/confirm-apply', { method: 'POST' })
+    const res = await apiFetch('/api/config/confirm-apply', { method: 'POST' })
     if (res.ok) {
       rollbackStatus.value = { active: false }
     }
@@ -311,7 +312,7 @@ async function confirmSafeApply() {
 async function cancelSafeApply() {
   rollbackActionBusy.value = true
   try {
-    const res = await fetch('/api/config/cancel-apply', { method: 'POST' })
+    const res = await apiFetch('/api/config/cancel-apply', { method: 'POST' })
     if (res.ok) {
       rollbackStatus.value = { active: false }
       refreshDaeStatus()
@@ -326,9 +327,9 @@ async function refreshDaeStatus(signal?: AbortSignal) {
   loadingStatus.value = true
   try {
     const [statusRes, healthRes, modeRes] = await Promise.all([
-      fetch('/api/dae/status', { signal }),
-      fetch('/api/health', { signal }),
-      fetch('/api/routing/mode', { signal })
+      apiFetch('/api/dae/status', { signal }),
+      apiFetch('/api/health', { signal }),
+      apiFetch('/api/routing/mode', { signal })
     ])
     if (statusRes.status === 401) {
       authenticated.value = false

@@ -282,7 +282,7 @@ async function handleClearAuditLogs() {
 
 async function fetchAutomationConfig() {
   try {
-    const res = await fetch('/api/settings/automation')
+    const res = await apiFetch('/api/settings/automation')
     if (res.ok) {
       automationCfg.value = { ...automationCfg.value, ...(await res.json()) }
     }
@@ -295,7 +295,7 @@ async function handleSaveAutomation() {
   savingAutomation.value = true
   automationMsg.value = null
   try {
-    const res = await fetch('/api/settings/automation', {
+    const res = await apiFetch('/api/settings/automation', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(automationCfg.value)
@@ -317,7 +317,7 @@ async function handleSaveAutomation() {
 async function fetchUserInfo() {
   loadingUser.value = true
   try {
-    const res = await fetch('/api/settings/user')
+    const res = await apiFetch('/api/settings/user')
     if (res.ok) {
       const data = await res.json()
       userInfo.value = data
@@ -351,7 +351,7 @@ async function handleSaveUser() {
 
   savingUser.value = true
   try {
-    const res = await fetch('/api/settings/user', {
+    const res = await apiFetch('/api/settings/user', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -381,7 +381,7 @@ async function handleToggleLanOnly() {
   savingSecurity.value = true
   securityMessage.value = null
   try {
-    const res = await fetch('/api/settings/security', {
+    const res = await apiFetch('/api/settings/security', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lanOnly: lanOnly.value })
@@ -405,7 +405,7 @@ async function handleToggleLanOnly() {
 async function fetchBackupSettings() {
   loadingBackupSettings.value = true
   try {
-    const res = await fetch('/api/settings/backup')
+    const res = await apiFetch('/api/settings/backup')
     if (res.ok) {
       autoBackup.value = await res.json()
     }
@@ -420,7 +420,7 @@ async function handleSaveBackupSettings() {
   savingBackupSettings.value = true
   backupSettingsMsg.value = null
   try {
-    const res = await fetch('/api/settings/backup', {
+    const res = await apiFetch('/api/settings/backup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(autoBackup.value)
@@ -442,7 +442,7 @@ async function handleSaveBackupSettings() {
 async function fetchSystemBackups() {
   loadingBackups.value = true
   try {
-    const res = await fetch('/api/backups')
+    const res = await apiFetch('/api/backups')
     if (res.ok) {
       const data = await res.json()
       systemBackups.value = data.backups || []
@@ -458,7 +458,7 @@ async function handleCreateSystemBackup() {
   creatingBackup.value = true
   backupActionMsg.value = null
   try {
-    const res = await fetch('/api/backups', {
+    const res = await apiFetch('/api/backups', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label: newBackupLabel.value.trim() || 'manual' })
@@ -485,7 +485,7 @@ const backupDiffTarget = ref('')
 
 async function handlePreviewBackupDiff(name: string) {
   try {
-    const res = await fetch(`/api/backups/${encodeURIComponent(name)}/content`)
+    const res = await apiFetch(`/api/backups/${encodeURIComponent(name)}/content`)
     const data = await res.json()
     if (res.ok && data.ok) {
       backupDiffName.value = name
@@ -505,7 +505,7 @@ async function handleRestoreBackup(name: string) {
     return
   }
   try {
-    const res = await fetch('/api/backups/restore', {
+    const res = await apiFetch('/api/backups/restore', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name })
@@ -525,7 +525,7 @@ async function handleRestoreBackup(name: string) {
 async function handleDeleteBackup(name: string) {
   if (!(await askConfirm(t('settings.confirm_delete_backup', { name }), t('settings.confirm_delete_title')))) return
   try {
-    const res = await fetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    const res = await apiFetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
       toast.success(t('settings.backup_deleted'))
       await fetchSystemBackups()

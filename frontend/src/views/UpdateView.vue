@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watchEffect, nextTick } from 'vue'
+import { apiFetch } from '../utils/apiClient'
 import {
   ArrowUpCircle,
   RefreshCw,
@@ -153,7 +154,7 @@ const executionLogs = ref<string[]>([])
 
 async function fetchLocalVersions() {
   try {
-    const res = await fetch('/api/dae/status')
+    const res = await apiFetch('/api/dae/status')
     if (!res.ok) return
     const st = await res.json()
     const daeVer = st.installedVersion || st.runningVersion || (st.version ? String(st.version).replace(/^dae version\s+/i, '').trim() : '')
@@ -172,7 +173,7 @@ async function fetchUpdateCheck(force = false) {
   loading.value = true
   try {
     const url = force ? '/api/update/check?force=1' : '/api/update/check'
-    const res = await fetch(url)
+    const res = await apiFetch(url)
     if (res.ok) {
       overview.value = await res.json()
     }
@@ -200,7 +201,7 @@ function stopDaePolling() {
 
 async function pollDaeUpdateProgress() {
   try {
-    const res = await fetch('/api/update/dae/progress')
+    const res = await apiFetch('/api/update/dae/progress')
     if (!res.ok) return
     const job = await res.json()
     if (Array.isArray(job.logs) && job.logs.length > 0) {
@@ -238,7 +239,7 @@ async function triggerDaeUpdate() {
   scrollLogsToBottom()
 
   try {
-    const res = await fetch('/api/update/dae', {
+    const res = await apiFetch('/api/update/dae', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -283,7 +284,7 @@ async function triggerDaexUpdate() {
     t('update.daex.log_prepare', { time: new Date().toLocaleTimeString(), version: overview.value.daex?.latestVersion || 'latest' })
   ]
   try {
-    const res = await fetch('/api/update/daex', {
+    const res = await apiFetch('/api/update/daex', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -328,7 +329,7 @@ async function handleDaeFileUpload(event: Event) {
   try {
     const formData = new FormData()
     formData.append('file', file)
-    const res = await fetch('/api/update/dae/upload', {
+    const res = await apiFetch('/api/update/dae/upload', {
       method: 'POST',
       body: formData
     })
@@ -361,7 +362,7 @@ async function triggerRulesUpdate(types: string[] = []) {
   ]
 
   try {
-    const res = await fetch('/api/update/rules', {
+    const res = await apiFetch('/api/update/rules', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ types })
@@ -395,7 +396,7 @@ function updateSingle(name: string) {
 
 async function fetchTemplateInfo() {
   try {
-    const res = await fetch('/api/routing/templates')
+    const res = await apiFetch('/api/routing/templates')
     if (res.ok) {
       const data = await res.json()
       templateMeta.value = {
@@ -413,7 +414,7 @@ async function triggerTemplatesUpdate() {
   updatingTemplates.value = true
   executionLogs.value = [t('update.log_prepare_tmpl', { time: new Date().toLocaleTimeString() })]
   try {
-    const res = await fetch('/api/routing/templates/update', { method: 'POST' })
+    const res = await apiFetch('/api/routing/templates/update', { method: 'POST' })
     const data = await res.json()
     if (data.logs) {
       executionLogs.value = data.logs
@@ -431,7 +432,7 @@ async function triggerTemplatesUpdate() {
 async function fetchRuleLists() {
   loadingRuleLists.value = true
   try {
-    const res = await fetch('/api/update/rule-lists')
+    const res = await apiFetch('/api/update/rule-lists')
     if (res.ok) {
       const data = await res.json()
       ruleLists.value = data.lists || []
@@ -456,7 +457,7 @@ async function triggerRuleListUpdate(listId?: string) {
   ]
 
   try {
-    const res = await fetch('/api/update/rule-lists', {
+    const res = await apiFetch('/api/update/rule-lists', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ listId: listId || '' })
@@ -511,7 +512,7 @@ onMounted(async () => {
   fetchRuleLists()
   // Resume live progress display if a dae update job is already running on backend
   try {
-    const res = await fetch('/api/update/dae/progress')
+    const res = await apiFetch('/api/update/dae/progress')
     if (res.ok) {
       const job = await res.json()
       if (job.running) {

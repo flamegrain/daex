@@ -28,6 +28,9 @@ func getWebUIUserPath(cfgDir string) string {
 
 func loadWebUIUser(cfgDir string) WebUIUserConfig {
 	userPath := getWebUIUserPath(cfgDir)
+	if cached, ok := appState.getCachedUser(userPath); ok {
+		return cached
+	}
 	b, err := os.ReadFile(userPath)
 	if err == nil {
 		var u WebUIUserConfig
@@ -36,6 +39,8 @@ func loadWebUIUser(cfgDir string) WebUIUserConfig {
 				u.PasswordHash = hashPassword(u.Password)
 				u.Password = ""
 				_ = saveWebUIUser(cfgDir, u)
+			} else {
+				appState.putCachedUser(userPath, u)
 			}
 			return u
 		}
@@ -61,7 +66,12 @@ func saveWebUIUser(cfgDir string, u WebUIUserConfig) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(userPath, b, 0600)
+	if err := atomicWriteFile(userPath, b, 0600); err != nil {
+		return err
+	}
+	appState.invalidateUser(userPath)
+	appState.putCachedUser(userPath, u)
+	return nil
 }
 
 type AutoBackupConfig struct {

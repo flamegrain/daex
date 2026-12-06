@@ -65,6 +65,7 @@ interface EgressCheckData {
 }
 
 const dashboardData = ref<any>(getCachedJson<any>('/api/dashboard', 30_000))
+const history24hData = ref<any[]>(dashboardData.value?.history24h || [])
 const loading = ref(!dashboardData.value)
 const connectivityList = ref<ConnectivityItem[]>([])
 const speedWindowSec = ref<60 | 300 | 900 | 86400>(300)
@@ -72,11 +73,32 @@ const selectedTrafficNic = ref('auto')
 
 const activeChartHistory = computed(() => {
   if (speedWindowSec.value === 86400) {
-    const h24 = dashboardData.value?.history24h
+    const h24 = history24hData.value.length > 0 ? history24hData.value : dashboardData.value?.history24h
     if (Array.isArray(h24) && h24.length > 0) return h24
   }
   return dashboardData.value?.history || []
 })
+
+async function fetchHistory24h() {
+  try {
+    const res = await apiFetch('/api/dashboard/history24h')
+    if (res.ok) {
+      const data = await res.json()
+      if (Array.isArray(data.history24h)) {
+        history24hData.value = data.history24h
+      }
+    }
+  } catch (_) {
+    // non-critical
+  }
+}
+
+function selectSpeedWindow(sec: 60 | 300 | 900 | 86400) {
+  speedWindowSec.value = sec
+  if (sec === 86400) {
+    void fetchHistory24h()
+  }
+}
 
 async function handleTrafficNicChange() {
   try {
@@ -272,7 +294,7 @@ async function triggerEmergencyDirect() {
   emergencyDirectBusy.value = true
   emergencyDirectMsg.value = ''
   try {
-    const res = await fetch('/api/config/emergency-direct', { method: 'POST' })
+    const res = await apiFetch('/api/config/emergency-direct', { method: 'POST' })
     const data = await res.json()
     if (res.ok && data.ok) {
       emergencyDirectMsg.value = data.message || t('dashboard.emergency_done')
@@ -317,7 +339,7 @@ function formatBytes(bytes: number) {
 
 async function fetchDashboard(signal?: AbortSignal) {
   try {
-    const res = await apiFetch('/api/dashboard', { signal })
+    const res = await apiFetch('/api/dashboard?include24h=0', { signal })
     if (res.ok) {
       const data = await res.json()
       dashboardData.value = data
@@ -336,7 +358,7 @@ async function fetchDashboard(signal?: AbortSignal) {
 
 async function fetchConnectivity() {
   try {
-    const res = await fetch('/api/diagnostics/connectivity')
+    const res = await apiFetch('/api/diagnostics/connectivity')
     if (res.ok) {
       const data = await res.json()
       if (data.targets && data.targets.length > 0) {
@@ -351,7 +373,7 @@ async function fetchConnectivity() {
 async function testTarget(targetId: string) {
   testingTargets.value[targetId] = true
   try {
-    const res = await fetch('/api/diagnostics/connectivity', {
+    const res = await apiFetch('/api/diagnostics/connectivity', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: targetId })
@@ -379,7 +401,7 @@ async function testAllTargets() {
     testingTargets.value[x.id] = true
   })
   try {
-    const res = await fetch('/api/diagnostics/connectivity', {
+    const res = await apiFetch('/api/diagnostics/connectivity', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: 'all' })
@@ -431,7 +453,7 @@ const checkingEgress = ref(false)
 async function checkEgressIP() {
   checkingEgress.value = true
   try {
-    const res = await fetch('/api/diagnostics/egress')
+    const res = await apiFetch('/api/diagnostics/egress')
     if (res.ok) {
       egressData.value = await res.json()
     }
@@ -446,7 +468,7 @@ async function addCustomTarget() {
   if (!newTargetName.value.trim() || !newTargetUrl.value.trim()) return
   addingTarget.value = true
   try {
-    const res = await fetch('/api/diagnostics/connectivity/targets', {
+    const res = await apiFetch('/api/diagnostics/connectivity/targets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -473,7 +495,7 @@ async function addCustomTarget() {
 
 async function deleteCustomTarget(id: string) {
   try {
-    const res = await fetch(`/api/diagnostics/connectivity/targets/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/diagnostics/connectivity/targets/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     })
     if (res.ok) {
@@ -494,6 +516,7 @@ useVisibilityPolling(
 
 onMounted(() => {
   fetchRoutingMode()
+  fetchHistory24h()
   fetchConnectivity()
   checkEgressIP()
   fetchLanActivity()
@@ -645,10 +668,10 @@ onMounted(() => {
                 <option v-for="nic in dashboardData.physicalInterfaces" :key="nic" :value="nic">{{ nic }}</option>
               </select>
               <div class="ui-seg">
-                <button :class="{ active: speedWindowSec === 60 }" @click="speedWindowSec = 60">{{ t('dashboard.window_1m') }}</button>
-                <button :class="{ active: speedWindowSec === 300 }" @click="speedWindowSec = 300">{{ t('dashboard.window_5m') }}</button>
-                <button :class="{ active: speedWindowSec === 900 }" @click="speedWindowSec = 900">{{ t('dashboard.window_15m') }}</button>
-                <button :class="{ active: speedWindowSec === 86400 }" @click="speedWindowSec = 86400">{{ t('dashboard.window_24h') }}</button>
+                <button :class="{ active: speedWindowSec === 60 }" @click="selectSpeedWindow(60)">{{ t('dashboard.window_1m') }}</button>
+                <button :class="{ active: speedWindowSec === 300 }" @click="selectSpeedWindow(300)">{{ t('dashboard.window_5m') }}</button>
+                <button :class="{ active: speedWindowSec === 900 }" @click="selectSpeedWindow(900)">{{ t('dashboard.window_15m') }}</button>
+                <button :class="{ active: speedWindowSec === 86400 }" @click="selectSpeedWindow(86400)">{{ t('dashboard.window_24h') }}</button>
               </div>
               <span class="ui-badge ok">{{ t('dashboard.speed_live') }}</span>
             </div>

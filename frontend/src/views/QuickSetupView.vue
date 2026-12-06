@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { apiFetch } from '../utils/apiClient'
 import {
   Wand2,
   Network,
@@ -65,7 +66,7 @@ const logLevel = ref('info')
 async function fetchInterfaces() {
   loadingIfaces.value = true
   try {
-    const res = await fetch('/api/system/interfaces')
+    const res = await apiFetch('/api/system/interfaces')
     if (res.ok) {
       interfaces.value = await res.json()
       const def = interfaces.value.find(i => i.isDefault && !i.isLoop && i.isUp)
@@ -112,7 +113,7 @@ const singleNodeLink = ref('')
 async function fetchCurrentGlobals() {
   loadingNodes.value = true
   try {
-    const res = await fetch('/api/config/model')
+    const res = await apiFetch('/api/config/model')
     if (res.ok) {
       const data = await res.json()
       // Store current system nodes for optional reuse, but keep existingNodes initially empty for fresh setup
@@ -145,7 +146,7 @@ async function handleFetchSub() {
   fetchingSub.value = true
   subMessage.value = ''
   try {
-    const res = await fetch('/api/subscription/nodes', {
+    const res = await apiFetch('/api/subscription/nodes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tag: 'quick_sub', url: subUrl.value.trim() })
@@ -277,7 +278,7 @@ const savingNewMode = ref(false)
 async function fetchModes() {
   loadingModes.value = true
   try {
-    const res = await fetch('/api/config/modes')
+    const res = await apiFetch('/api/config/modes')
     if (res.ok) {
       const data = await res.json()
       modesList.value = data.modes || []
@@ -347,7 +348,7 @@ async function saveCustomMode() {
 
   savingNewMode.value = true
   try {
-    const res = await fetch('/api/config/modes/create', {
+    const res = await apiFetch('/api/config/modes/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -378,7 +379,7 @@ async function saveCustomMode() {
 async function deleteCustomMode(mode: RoutingModeItem) {
   if (!(await askConfirm(t('quick.msg_confirm_delete_mode', { name: mode.name })))) return
   try {
-    const res = await fetch(`/api/config/modes/${mode.id}`, { method: 'DELETE' })
+    const res = await apiFetch(`/api/config/modes/${mode.id}`, { method: 'DELETE' })
     if (res.ok) {
       await fetchModes()
       if (selectedModeId.value === mode.id) {
@@ -446,7 +447,7 @@ const testResults = ref<FastTestItem[]>([
 async function runStep4Diagnostics() {
   testingMode.value = true
   try {
-    const res = await fetch('/api/config/modes/test', {
+    const res = await apiFetch('/api/config/modes/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ modeId: selectedModeId.value })
@@ -569,7 +570,7 @@ async function applyAndActivate() {
   applySuccess.value = false
   try {
     // 1. Apply selected routing mode (links DNS & Routing)
-    const modeRes = await fetch('/api/config/modes/apply', {
+    const modeRes = await apiFetch('/api/config/modes/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ modeId: selectedModeId.value })
@@ -580,7 +581,7 @@ async function applyAndActivate() {
     }
 
     // 2. Fetch fresh model, sync globals & nodes
-    const modelRes = await fetch('/api/config/model')
+    const modelRes = await apiFetch('/api/config/model')
     if (modelRes.ok) {
       const model = await modelRes.json()
       model.globals = {
@@ -601,7 +602,7 @@ async function applyAndActivate() {
       }))
 
       // Serialize and save
-      const serRes = await fetch('/api/config/serialize', {
+      const serRes = await apiFetch('/api/config/serialize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(model)
@@ -616,7 +617,7 @@ async function applyAndActivate() {
         const contentWithNote = `# note: 快速设置向导生成配置\n` + serData.raw
 
         // 2a. Save named profile in configs/
-        const saveRes = await fetch('/api/config', {
+        const saveRes = await apiFetch('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -632,7 +633,7 @@ async function applyAndActivate() {
         }
 
         // 2b. Activate this profile so it is live in dae and prominent in Config Management
-        await fetch('/api/configs/activate', {
+        await apiFetch('/api/configs/activate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: profileName })

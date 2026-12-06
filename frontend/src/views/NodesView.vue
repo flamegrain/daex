@@ -20,114 +20,28 @@ import {
   Compass,
   X,
   Play,
-  Sparkles,
-  ShieldCheck,
-  Settings2
+  Sparkles
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
 import { toast } from '../composables/useToast'
-import { fetchJsonCached, getCachedJson, invalidateApiCache } from '../utils/apiClient'
+import { fetchJsonCached, getCachedJson, invalidateApiCache, apiFetch } from '../utils/apiClient'
+import SubscriptionsTab from '../components/nodes/SubscriptionsTab.vue'
+import UnlockCheckModal from '../components/nodes/UnlockCheckModal.vue'
+import type {
+  NodeOverviewItem as NodeItem,
+  GroupOverviewItem,
+  SubscriptionMetaItem,
+  NodesOverviewResponse,
+  RouteTraceResult,
+  DomainDiagResult,
+  SubFetchSettings,
+  UnlockCheckResponse
+} from '../types/api'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
 }>()
-
-interface NodeItem {
-  key: string
-  protocol: string
-  name: string
-  address: string
-  port: string
-  country: string
-  flag: string
-  active: boolean
-  latency: number
-  isChain?: boolean
-  hopsCount?: number
-  e2eStatus?: 'ok' | 'degraded' | 'error'
-  e2eGroup?: string
-  e2eDiagnosis?: string
-  url?: string
-}
-
-interface GroupE2EHealth {
-  status: 'ok' | 'degraded' | 'error'
-  okCount: number
-  totalCount: number
-  avgLatency?: number
-  sampleDiag?: string
-  lastTested?: string
-}
-
-interface GroupOverviewItem {
-  name: string
-  policy: string
-  filters: string[]
-  nodeKeys: string[] | null
-  nodeCount: number
-  selectedNode?: NodeItem
-  e2eHealth?: GroupE2EHealth
-}
-
-interface SubscriptionOverviewItem {
-  tag: string
-  url: string
-  nodeCount: number
-}
-
-interface SubscriptionMetaItem {
-  tag: string
-  url: string
-  uploadBytes: number
-  downloadBytes: number
-  totalBytes: number
-  expireUnix: number
-  nodeCount: number
-  lastUpdated: string
-  error?: string
-}
-
-interface NodesOverviewResponse {
-  activeProfile: string
-  nodes: NodeItem[]
-  groups: GroupOverviewItem[]
-  subscriptions: SubscriptionOverviewItem[]
-  totalNodes: number
-  activeNodes: number
-  lastTestedAt?: number
-}
-
-interface RouteTraceResult {
-  matched: boolean
-  matchedRule: string
-  target: string
-  targetType: string
-  selectedNode?: NodeItem
-  traceSteps: string[]
-}
-
-interface DomainDiagResult {
-  input: string
-  host: string
-  port: string
-  checkedAt: string
-  route: RouteTraceResult
-  dns: {
-    host: string
-    latencyMs: number
-    ips: { ip: string; version: string; country: string; flag: string }[]
-    error?: string
-  }
-  http: {
-    url: string
-    status: string
-    httpCode: number
-    latencyMs: number
-    diagnosis?: string
-    message: string
-  }
-}
 
 const activeTab = ref<'nodes' | 'groups' | 'subscriptions'>('nodes')
 const loading = ref(true)
@@ -144,17 +58,6 @@ const refreshingSub = ref<string | null>(null)
 const refreshingAllSubs = ref(false)
 
 // Track 5: Subscription Fetch Policy & Safe Auto-Refresh Settings
-interface SubFetchSettings {
-  fetchMode: 'auto' | 'direct' | 'proxy'
-  proxyUrl: string
-  userAgent: string
-  timeoutSeconds: number
-  autoRefreshEnabled: boolean
-  refreshIntervalHours: number
-  lastAutoRefreshAt?: string
-  lastAutoRefreshStatus?: string
-  lastAutoRefreshError?: string
-}
 const subFetchSettings = ref<SubFetchSettings>({
   fetchMode: 'auto',
   proxyUrl: '',
@@ -168,7 +71,7 @@ const safeRefreshingSubs = ref(false)
 
 async function fetchSubFetchSettings() {
   try {
-    const res = await fetch('/api/settings/subscriptions')
+    const res = await apiFetch('/api/settings/subscriptions')
     if (res.ok) {
       const data = await res.json()
       if (data?.settings) {
@@ -183,7 +86,7 @@ async function fetchSubFetchSettings() {
 async function saveSubFetchSettings() {
   savingSubSettings.value = true
   try {
-    const res = await fetch('/api/settings/subscriptions', {
+    const res = await apiFetch('/api/settings/subscriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(subFetchSettings.value)
@@ -206,7 +109,7 @@ async function runSafeSubAutoRefreshNow() {
   if (safeRefreshingSubs.value) return
   safeRefreshingSubs.value = true
   try {
-    const res = await fetch('/api/subscriptions/auto-refresh-now', { method: 'POST' })
+    const res = await apiFetch('/api/subscriptions/auto-refresh-now', { method: 'POST' })
     const data = await res.json()
     if (data?.settings) subFetchSettings.value = { ...subFetchSettings.value, ...data.settings }
     if (data?.metas) subMetas.value = { ...subMetas.value, ...data.metas }
@@ -225,22 +128,6 @@ async function runSafeSubAutoRefreshNow() {
 }
 
 // Track 6: AI / Streaming Exit Unlock Check
-interface UnlockProbeItem {
-  service: string
-  name: string
-  status: 'unlocked' | 'full' | 'originals' | 'blocked' | 'error'
-  region?: string
-  latencyMs: number
-  detail?: string
-}
-interface UnlockCheckResponse {
-  ok: boolean
-  checkedAt: string
-  egressIp?: string
-  country?: string
-  isp?: string
-  items: UnlockProbeItem[]
-}
 const showUnlockModal = ref(false)
 const unlockLoading = ref(false)
 const unlockResult = ref<UnlockCheckResponse | null>(null)
@@ -250,7 +137,7 @@ async function runUnlockCheck() {
   if (unlockLoading.value) return
   unlockLoading.value = true
   try {
-    const res = await fetch('/api/diagnostics/unlock-check', { method: 'POST' })
+    const res = await apiFetch('/api/diagnostics/unlock-check', { method: 'POST' })
     if (res.ok) {
       unlockResult.value = await res.json()
     } else {
@@ -263,25 +150,9 @@ async function runUnlockCheck() {
   }
 }
 
-function unlockStatusLabel(status: UnlockProbeItem['status']): string {
-  switch (status) {
-    case 'full': return t('nodes.unlock_status_full')
-    case 'originals': return t('nodes.unlock_status_originals')
-    case 'unlocked': return t('nodes.unlock_status_unlocked')
-    case 'blocked': return t('nodes.unlock_status_blocked')
-    default: return t('nodes.unlock_status_error')
-  }
-}
-
-function unlockStatusClass(status: UnlockProbeItem['status']): string {
-  if (status === 'full' || status === 'unlocked') return 'ok'
-  if (status === 'originals') return 'warn'
-  return 'err'
-}
-
 async function fetchSubscriptionMetas() {
   try {
-    const res = await fetch('/api/subscriptions/meta')
+    const res = await apiFetch('/api/subscriptions/meta')
     if (res.ok) {
       const data = await res.json()
       if (data.metas && typeof data.metas === 'object') {
@@ -306,7 +177,7 @@ async function refreshSubscriptions(tag = '') {
     refreshingAllSubs.value = true
   }
   try {
-    const res = await fetch('/api/subscriptions/refresh', {
+    const res = await apiFetch('/api/subscriptions/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tag })
@@ -331,25 +202,6 @@ async function refreshSubscriptions(tag = '') {
     refreshingSub.value = null
     refreshingAllSubs.value = false
   }
-}
-
-function formatTrafficGB(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 GB'
-  const gb = bytes / (1024 * 1024 * 1024)
-  if (gb >= 1024) return (gb / 1024).toFixed(2) + ' TB'
-  return gb.toFixed(2) + ' GB'
-}
-
-function formatExpireDate(unixSec: number): string {
-  if (!unixSec || unixSec <= 0) return t('nodes.subs_expire_unknown')
-  const d = new Date(unixSec * 1000)
-  return d.toLocaleDateString('zh-CN')
-}
-
-function getSubUsagePercent(meta?: SubscriptionMetaItem): number {
-  if (!meta || !meta.totalBytes || meta.totalBytes <= 0) return 0
-  const used = (meta.uploadBytes || 0) + (meta.downloadBytes || 0)
-  return Math.min(100, Math.round((used / meta.totalBytes) * 100))
 }
 
 const overview = ref<NodesOverviewResponse>({
@@ -461,7 +313,7 @@ async function pingAllNodes() {
   if (pingingAll.value) return
   pingingAll.value = true
   try {
-    const res = await fetch('/api/nodes/ping', {
+    const res = await apiFetch('/api/nodes/ping', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ keys: [] })
@@ -481,7 +333,7 @@ async function pingSingleNode(key: string) {
   if (pingingKeys.value.has(key)) return
   pingingKeys.value.add(key)
   try {
-    const res = await fetch('/api/nodes/ping', {
+    const res = await apiFetch('/api/nodes/ping', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ keys: [key] })
@@ -501,7 +353,7 @@ async function runRoutingSimulator() {
   simLoading.value = true
   simResult.value = null
   try {
-    const res = await fetch('/api/routing/trace', {
+    const res = await apiFetch('/api/routing/trace', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -538,7 +390,7 @@ async function selectGroupPolicy(groupName: string, policy: string) {
   if (!policy || switchingGroup.value) return
   switchingGroup.value = groupName
   try {
-    const res = await fetch('/api/nodes/group/select', {
+    const res = await apiFetch('/api/nodes/group/select', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ group: groupName, policy })
@@ -563,7 +415,7 @@ async function runDomainDiagnostics() {
   diagLoading.value = true
   diagResult.value = null
   try {
-    const res = await fetch('/api/diagnostics/domain-check', {
+    const res = await apiFetch('/api/diagnostics/domain-check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target: diagTarget.value.trim() })
@@ -586,7 +438,7 @@ async function addDiagQuickRule(action: 'direct' | 'proxy' | 'block') {
   if (!host || diagQuickBusy.value) return
   diagQuickBusy.value = true
   try {
-    const res = await fetch('/api/connections/quick-rule', {
+    const res = await apiFetch('/api/connections/quick-rule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ domain: host, target: action })
@@ -1133,229 +985,29 @@ onUnmounted(() => {
       </section>
 
       <!-- ================= Tab 3: Subscriptions ================= -->
-      <section v-else-if="activeTab === 'subscriptions'" class="subs-container">
-        <div class="groups-action-banner" style="margin-bottom: 16px;">
-          <div class="banner-text">
-            <h4 class="m-0 text-main">{{ t('nodes.subs_header', { count: overview.subscriptions.length }) }}</h4>
-            <span class="subtext">{{ t('nodes.subs_subtext') }}</span>
-          </div>
-          <button
-            class="action-btn primary"
-            :disabled="refreshingAllSubs || overview.subscriptions.length === 0"
-            @click="refreshSubscriptions('')"
-          >
-            <RefreshCw :size="13" :class="{ spin: refreshingAllSubs }" />
-            <span>{{ refreshingAllSubs ? t('nodes.subs_refreshing_all') : t('nodes.subs_refresh_all') }}</span>
-          </button>
-        </div>
-
-        <!-- Track 5: Subscription Fetch Policy & Safe Auto-Refresh Card -->
-        <div class="sub-policy-card">
-          <div class="sub-policy-head">
-            <div class="sub-policy-title">
-              <Settings2 :size="15" />
-              <h4>{{ t('nodes.sub_policy_title') }}</h4>
-            </div>
-            <div class="sub-policy-actions">
-              <button
-                class="ui-btn sm"
-                :disabled="safeRefreshingSubs || overview.subscriptions.length === 0"
-                @click="runSafeSubAutoRefreshNow"
-              >
-                <ShieldCheck :size="13" :class="{ spin: safeRefreshingSubs }" />
-                <span>{{ safeRefreshingSubs ? t('nodes.sub_safe_refreshing') : t('nodes.sub_safe_refresh_btn') }}</span>
-              </button>
-              <button
-                class="ui-btn primary sm"
-                :disabled="savingSubSettings"
-                @click="saveSubFetchSettings"
-              >
-                <span>{{ savingSubSettings ? t('common.saving') : t('common.save') }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="sub-policy-grid">
-            <div class="ui-field">
-              <label>{{ t('nodes.sub_fetch_mode') }}</label>
-              <select v-model="subFetchSettings.fetchMode" class="ui-select">
-                <option value="auto">{{ t('nodes.sub_fetch_auto') }}</option>
-                <option value="direct">{{ t('nodes.sub_fetch_direct') }}</option>
-                <option value="proxy">{{ t('nodes.sub_fetch_proxy') }}</option>
-              </select>
-            </div>
-
-            <div class="ui-field" v-if="subFetchSettings.fetchMode === 'proxy'">
-              <label>{{ t('nodes.sub_proxy_url') }}</label>
-              <input
-                v-model="subFetchSettings.proxyUrl"
-                class="ui-input mono"
-                placeholder="http://127.0.0.1:7890"
-              />
-            </div>
-
-            <div class="ui-field">
-              <label>{{ t('nodes.sub_ua_label') }}</label>
-              <div class="ua-input-row">
-                <input v-model="subFetchSettings.userAgent" class="ui-input mono" />
-                <button type="button" class="ua-chip" @click="subFetchSettings.userAgent = 'clash.meta'">Clash</button>
-                <button type="button" class="ua-chip" @click="subFetchSettings.userAgent = 'v2rayN/6.40'">v2rayN</button>
-              </div>
-            </div>
-
-            <div class="ui-field">
-              <label>{{ t('nodes.sub_auto_refresh') }}</label>
-              <div class="auto-refresh-row">
-                <label class="toggle-inline">
-                  <input type="checkbox" v-model="subFetchSettings.autoRefreshEnabled" />
-                  <span>{{ subFetchSettings.autoRefreshEnabled ? t('common.enabled') : t('common.disabled') }}</span>
-                </label>
-                <select
-                  v-model.number="subFetchSettings.refreshIntervalHours"
-                  class="ui-select interval-sel"
-                  :disabled="!subFetchSettings.autoRefreshEnabled"
-                >
-                  <option :value="6">{{ t('nodes.sub_every_hours', { h: 6 }) }}</option>
-                  <option :value="12">{{ t('nodes.sub_every_hours', { h: 12 }) }}</option>
-                  <option :value="24">{{ t('nodes.sub_every_hours', { h: 24 }) }}</option>
-                  <option :value="48">{{ t('nodes.sub_every_hours', { h: 48 }) }}</option>
-                  <option :value="168">{{ t('nodes.sub_every_hours', { h: 168 }) }}</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="subFetchSettings.lastAutoRefreshAt || subFetchSettings.lastAutoRefreshError" class="sub-policy-status">
-            <span class="t-caption">
-              {{ t('nodes.sub_last_auto_run') }}:
-              <strong class="mono">{{ subFetchSettings.lastAutoRefreshAt || '-' }}</strong>
-              · {{ subFetchSettings.lastAutoRefreshStatus || '-' }}
-            </span>
-            <span v-if="subFetchSettings.lastAutoRefreshError" class="t-err t-small">
-              {{ subFetchSettings.lastAutoRefreshError }}
-            </span>
-          </div>
-        </div>
-
-        <div class="subs-grid">
-          <div
-            v-for="sub in overview.subscriptions"
-            :key="sub.tag"
-            class="sub-card"
-          >
-            <div class="sub-header">
-              <div class="sub-tag-box">
-                <Rss :size="18" class="sub-icon" />
-                <h3 class="sub-tag">{{ sub.tag }}</h3>
-              </div>
-              <span class="sub-status-pill">
-                {{ t('nodes.sub.imported') }} {{ subMetas[sub.tag]?.nodeCount || sub.nodeCount }}
-              </span>
-            </div>
-
-            <div class="sub-url-box mono" :title="sub.url">
-              {{ sub.url }}
-            </div>
-
-            <!-- Subscription-Userinfo Traffic & Expiry -->
-            <div v-if="subMetas[sub.tag]" class="sub-meta-box">
-              <div v-if="subMetas[sub.tag].error" class="sub-meta-err">
-                ⚠️ {{ subMetas[sub.tag].error }}
-              </div>
-              <template v-else>
-                <div v-if="subMetas[sub.tag].totalBytes > 0" class="sub-usage-wrap">
-                  <div class="sub-usage-row">
-                    <span>{{ t('nodes.subs_used', { used: formatTrafficGB((subMetas[sub.tag].uploadBytes || 0) + (subMetas[sub.tag].downloadBytes || 0)), total: formatTrafficGB(subMetas[sub.tag].totalBytes) }) }}</span>
-                    <strong>{{ getSubUsagePercent(subMetas[sub.tag]) }}%</strong>
-                  </div>
-                  <div class="sub-progress-bg">
-                    <div
-                      class="sub-progress-fill"
-                      :style="{ width: getSubUsagePercent(subMetas[sub.tag]) + '%' }"
-                      :class="{ warn: getSubUsagePercent(subMetas[sub.tag]) >= 85 }"
-                    ></div>
-                  </div>
-                </div>
-                <div class="sub-meta-footer">
-                  <span>{{ t('nodes.subs_expire', { date: formatExpireDate(subMetas[sub.tag].expireUnix) }) }}</span>
-                  <span>{{ t('nodes.subs_updated', { time: subMetas[sub.tag].lastUpdated || '-' }) }}</span>
-                </div>
-              </template>
-            </div>
-
-            <div class="sub-actions" style="display: flex; justify-content: space-between; align-items: center;">
-              <span class="sub-hint">{{ t('nodes.sub.ready_hint') }}</span>
-              <button
-                class="ui-btn sm"
-                :disabled="refreshingSub === sub.tag"
-                @click="refreshSubscriptions(sub.tag)"
-              >
-                <RefreshCw :size="12" :class="{ spin: refreshingSub === sub.tag }" />
-                <span>{{ refreshingSub === sub.tag ? t('nodes.subs_refreshing') : t('nodes.subs_refresh_single') }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+      <SubscriptionsTab
+        v-else-if="activeTab === 'subscriptions'"
+        :subscriptions="overview.subscriptions"
+        :sub-metas="subMetas"
+        :refreshing-sub="refreshingSub"
+        :refreshing-all-subs="refreshingAllSubs"
+        :sub-fetch-settings="subFetchSettings"
+        :saving-sub-settings="savingSubSettings"
+        :safe-refreshing-subs="safeRefreshingSubs"
+        @refresh-sub="refreshSubscriptions"
+        @save-settings="saveSubFetchSettings"
+        @safe-refresh="runSafeSubAutoRefreshNow"
+      />
     </main>
 
     <!-- ================= AI / Streaming Unlock Check Modal ================= -->
-    <div v-if="showUnlockModal" class="modal-backdrop" @click.self="showUnlockModal = false">
-      <div class="simulator-modal unlock-modal">
-        <div class="modal-header">
-          <div class="modal-title">
-            <Sparkles :size="18" class="sim-icon" />
-            <h3>{{ t('nodes.unlock_modal_title') }}</h3>
-          </div>
-          <div class="unlock-head-actions">
-            <button class="ui-btn sm primary" :disabled="unlockLoading" @click="runUnlockCheck">
-              <RefreshCw :size="12" :class="{ spin: unlockLoading }" />
-              <span>{{ unlockLoading ? t('nodes.unlock_probing') : t('nodes.unlock_recheck') }}</span>
-            </button>
-            <button class="close-btn" @click="showUnlockModal = false">
-              <X :size="18" />
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-body">
-          <div v-if="unlockLoading && !unlockResult" class="unlock-loading">
-            <RefreshCw :size="20" class="spin" />
-            <span>{{ t('nodes.unlock_probing') }}</span>
-          </div>
-
-          <template v-else-if="unlockResult">
-            <div class="unlock-egress-bar">
-              <div>
-                <span class="t-muted">{{ t('nodes.unlock_egress_ip') }}: </span>
-                <strong class="mono">{{ unlockResult.egressIp || '—' }}</strong>
-                <span v-if="unlockResult.country" class="t-muted"> · {{ unlockResult.country }}</span>
-                <span v-if="unlockResult.isp" class="t-muted"> ({{ unlockResult.isp }})</span>
-              </div>
-              <span class="t-caption mono">{{ unlockResult.checkedAt }}</span>
-            </div>
-
-            <div class="unlock-grid">
-              <div v-for="item in unlockResult.items" :key="item.service" class="unlock-item-card">
-                <div class="unlock-item-top">
-                  <strong class="unlock-svc-name">{{ item.name }}</strong>
-                  <span class="ui-badge" :class="unlockStatusClass(item.status)">
-                    {{ unlockStatusLabel(item.status) }}
-                  </span>
-                </div>
-                <div class="unlock-item-meta mono">
-                  <span v-if="item.region" class="unlock-region-pill">{{ item.region }}</span>
-                  <span class="t-caption">{{ item.latencyMs > 0 ? `${item.latencyMs} ms` : '-' }}</span>
-                  <span v-if="item.detail" class="t-caption truncate" :title="item.detail">{{ item.detail }}</span>
-                </div>
-              </div>
-            </div>
-
-            <p class="unlock-note t-caption t-muted">{{ t('nodes.unlock_honest_note') }}</p>
-          </template>
-        </div>
-      </div>
-    </div>
+    <UnlockCheckModal
+      :visible="showUnlockModal"
+      :loading="unlockLoading"
+      :result="unlockResult"
+      @close="showUnlockModal = false"
+      @recheck="runUnlockCheck"
+    />
 
     <!-- ================= Routing Simulator Modal ================= -->
     <div v-if="showSimulator" class="modal-backdrop" @click.self="showSimulator = false">
@@ -1790,159 +1442,6 @@ onUnmounted(() => {
 .dq-btn.direct { background: var(--ok-soft); color: var(--ok); }
 .dq-btn.proxy { background: var(--accent-soft); color: var(--accent); }
 .dq-btn.block { background: var(--err-soft); color: var(--err); }
-
-/* Track 5: Subscription Fetch Policy Card */
-.sub-policy-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.sub-policy-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.sub-policy-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-1);
-}
-.sub-policy-title h4 {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-}
-.sub-policy-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.sub-policy-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-}
-.ua-input-row, .auto-refresh-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ua-chip {
-  height: var(--ctrl-h-sm);
-  padding: 0 8px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-inset);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ua-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.toggle-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  color: var(--text-1);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.interval-sel {
-  flex: 1;
-  min-width: 110px;
-}
-.sub-policy-status {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-/* Track 6: Unlock Probe Modal */
-.unlock-modal {
-  max-width: 640px;
-}
-.unlock-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.unlock-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 36px 16px;
-  color: var(--text-2);
-}
-.unlock-egress-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  margin-bottom: 12px;
-  font-size: var(--fs-sm);
-}
-.unlock-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
-}
-.unlock-item-card {
-  padding: 12px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.unlock-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.unlock-svc-name {
-  font-size: var(--fs-md);
-  color: var(--text-1);
-}
-.unlock-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.unlock-region-pill {
-  padding: 1px 6px;
-  border-radius: var(--r-xs);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-}
-.unlock-note {
-  margin: 12px 0 0 0;
-  line-height: 1.5;
-}
 
 @media (max-width: 768px) {
   .nodes-view { padding: var(--sp-3); }

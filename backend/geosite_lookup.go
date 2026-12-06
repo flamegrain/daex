@@ -15,9 +15,12 @@ type geositeCacheEntry struct {
 }
 
 var (
-	geositeCacheMu sync.RWMutex
-	geositeCache   = make(map[string]geositeCacheEntry)
-	geositeModTime time.Time
+	geositeCacheMu   sync.RWMutex
+	geositeCache     = make(map[string]geositeCacheEntry)
+	geositeModTime   time.Time
+	geositeIndexPath string
+	geositeIndexSize int64
+	geositeSiteIndex map[string][]byte // UPPERCASE country_code -> raw GeoSite entry payload
 )
 
 var geositeSearchPaths = []string{
@@ -259,14 +262,98 @@ func parseGeoSiteAttrKey(buf []byte) string {
 	return ""
 }
 
-// matchGeositeLocal queries local geosite.dat with caching; returns (available, matched).
+// buildGeositeIndex scans top-level GeoSite entries once and maps UPPERCASE site code -> raw entry bytes.
+func buildGeositeIndex(data []byte) map[string][]byte {
+	idx := make(map[string][]byte, 256)
+	pos := 0
+	for pos < len(data) {
+		tag, n := binary.Uvarint(data[pos:])
+		if n <= 0 {
+			break
+		}
+		pos += n
+		fieldNum := tag >> 3
+		wireType := tag & 0x7
+		switch wireType {
+		case 2:
+			l, m := binary.Uvarint(data[pos:])
+			if m <= 0 || pos+m+int(l) > len(data) {
+				return idx
+			}
+			pos += m
+			payload := data[pos : pos+int(l)]
+			pos += int(l)
+			if fieldNum == 1 {
+				if code := extractGeoSiteCode(payload); code != "" {
+					idx[code] = payload
+				}
+			}
+		case 0:
+			_, m := binary.Uvarint(data[pos:])
+			if m <= 0 {
+				return idx
+			}
+			pos += m
+		case 1:
+			pos += 8
+		case 5:
+			pos += 4
+		default:
+			return idx
+		}
+	}
+	return idx
+}
+
+func extractGeoSiteCode(buf []byte) string {
+	pos := 0
+	for pos < len(buf) {
+		tag, n := binary.Uvarint(buf[pos:])
+		if n <= 0 {
+			return ""
+		}
+		pos += n
+		fieldNum := tag >> 3
+		wireType := tag & 0x7
+		switch wireType {
+		case 2:
+			l, m := binary.Uvarint(buf[pos:])
+			if m <= 0 || pos+m+int(l) > len(buf) {
+				return ""
+			}
+			pos += m
+			if fieldNum == 1 {
+				return strings.ToUpper(strings.TrimSpace(string(buf[pos : pos+int(l)])))
+			}
+			pos += int(l)
+		case 0:
+			_, m := binary.Uvarint(buf[pos:])
+			if m <= 0 {
+				return ""
+			}
+			pos += m
+		case 1:
+			pos += 8
+		case 5:
+			pos += 4
+		default:
+			return ""
+		}
+	}
+	return ""
+}
+
+// matchGeositeLocal queries local geosite.dat with an mtime-keyed site index + domain result cache.
+// Returns (available, matched).
 func matchGeositeLocal(site, domain string) (bool, bool) {
 	var datPath string
 	var modTime time.Time
+	var fileSize int64
 	for _, p := range geositeSearchPaths {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
 			datPath = p
 			modTime = fi.ModTime()
+			fileSize = fi.Size()
 			break
 		}
 	}
@@ -274,15 +361,37 @@ func matchGeositeLocal(site, domain string) (bool, bool) {
 		return false, false
 	}
 
-	cacheKey := strings.ToLower(strings.TrimSpace(site)) + "|" + strings.ToLower(strings.TrimSpace(domain))
+	siteCode, wantAttr, hasAttr := strings.Cut(strings.ToLower(strings.TrimSpace(site)), "@")
+	wantCode := strings.ToUpper(strings.TrimSpace(siteCode))
+	wantAttr = strings.ToLower(strings.TrimSpace(wantAttr))
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	if wantCode == "" || d == "" {
+		return false, false
+	}
+
+	cacheKey := strings.ToLower(strings.TrimSpace(site)) + "|" + d
 	now := time.Now()
 
 	geositeCacheMu.RLock()
-	if modTime.Equal(geositeModTime) {
+	indexFresh := geositeSiteIndex != nil && geositeIndexPath == datPath && geositeIndexSize == fileSize && modTime.Equal(geositeModTime)
+	if indexFresh {
 		if entry, ok := geositeCache[cacheKey]; ok && now.Before(entry.expiresAt) {
 			geositeCacheMu.RUnlock()
 			return true, entry.matched
 		}
+		if payload, ok := geositeSiteIndex[wantCode]; ok {
+			geositeCacheMu.RUnlock()
+			_, matched := scanGeoSiteEntry(payload, wantCode, wantAttr, hasAttr, d)
+			geositeCacheMu.Lock()
+			if len(geositeCache) > 2048 {
+				geositeCache = make(map[string]geositeCacheEntry)
+			}
+			geositeCache[cacheKey] = geositeCacheEntry{matched: matched, expiresAt: now.Add(10 * time.Minute)}
+			geositeCacheMu.Unlock()
+			return true, matched
+		}
+		geositeCacheMu.RUnlock()
+		return false, false
 	}
 	geositeCacheMu.RUnlock()
 
@@ -290,20 +399,22 @@ func matchGeositeLocal(site, domain string) (bool, bool) {
 	if err != nil || len(data) == 0 {
 		return false, false
 	}
-	found, matched := matchGeositeInBytes(data, site, domain)
-	if !found {
-		return false, false
+	idx := buildGeositeIndex(data)
+	payload, found := idx[wantCode]
+	var matched bool
+	if found {
+		_, matched = scanGeoSiteEntry(payload, wantCode, wantAttr, hasAttr, d)
 	}
 
 	geositeCacheMu.Lock()
-	if !modTime.Equal(geositeModTime) {
-		geositeCache = make(map[string]geositeCacheEntry)
-		geositeModTime = modTime
+	geositeCache = make(map[string]geositeCacheEntry)
+	geositeModTime = modTime
+	geositeIndexPath = datPath
+	geositeIndexSize = fileSize
+	geositeSiteIndex = idx
+	if found {
+		geositeCache[cacheKey] = geositeCacheEntry{matched: matched, expiresAt: now.Add(10 * time.Minute)}
 	}
-	if len(geositeCache) > 2048 {
-		geositeCache = make(map[string]geositeCacheEntry)
-	}
-	geositeCache[cacheKey] = geositeCacheEntry{matched: matched, expiresAt: now.Add(10 * time.Minute)}
 	geositeCacheMu.Unlock()
-	return true, matched
+	return found, matched
 }

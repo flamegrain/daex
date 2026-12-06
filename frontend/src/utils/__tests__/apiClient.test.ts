@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { apiFetch, fetchJsonCached, getCachedJson, invalidateApiCache } from '../apiClient'
+import { apiFetch, apiJson, apiPostJson, fetchJsonCached, getCachedJson, invalidateApiCache } from '../apiClient'
 
 describe('apiClient', () => {
   const dispatchEventMock = vi.fn()
@@ -95,5 +95,23 @@ describe('apiClient', () => {
     const res = await fetchJsonCached('/api/broken')
     expect(res).toBeNull()
     expect(getCachedJson('/api/broken', 30000)).toBeNull()
+  })
+
+  it('apiJson and apiPostJson parse typed JSON and surface backend error messages', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, mode: 'global' }), { status: 200 })
+    )
+    const okRes = await apiPostJson<{ ok: boolean; mode: string }>('/api/routing/mode', { mode: 'global' })
+    expect(okRes.ok).toBe(true)
+    expect(okRes.data?.mode).toBe('global')
+    expect(okRes.error).toBeUndefined()
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'csrf blocked' }), { status: 403 })
+    )
+    const errRes = await apiJson('/api/routing/mode', { method: 'POST' })
+    expect(errRes.ok).toBe(false)
+    expect(errRes.status).toBe(403)
+    expect(errRes.error).toBe('csrf blocked')
   })
 })

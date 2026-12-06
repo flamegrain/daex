@@ -21,7 +21,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v1.9.0"
+var version = "v1.10.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -149,10 +149,13 @@ func main() {
 	}
 	_ = os.MkdirAll(o.BackupDir, 0700)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	initTrafficStore(filepath.Dir(o.DaeConfig))
-	startTrafficCollector()
-	startBackgroundSchedulers(o)
-	startHealthMonitor(o)
+	startTrafficCollector(ctx)
+	startBackgroundSchedulers(ctx, o)
+	startHealthMonitor(ctx, o)
 
 	mux := http.NewServeMux()
 
@@ -170,8 +173,9 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              o.Listen,
-		Handler:           logRequests(securityHeadersMiddleware(gzipMiddleware(bodyLimitMiddleware(4<<20, authMiddleware(o, mux))))),
+		Handler:           logRequests(securityHeadersMiddleware(gzipMiddleware(csrfProtectionMiddleware(bodyLimitMiddleware(4<<20, authMiddleware(o, mux)))))),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       120 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	useTLS := strings.TrimSpace(o.TLSCert) != "" && strings.TrimSpace(o.TLSKey) != ""
@@ -197,8 +201,6 @@ func main() {
 		}
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	<-ctx.Done()
 	flushTrafficStoreOnShutdown()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

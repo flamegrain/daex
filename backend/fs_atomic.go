@@ -56,6 +56,7 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 
 // reloadOrRestartDae attempts systemctl reload first and falls back to restart if reload fails.
 func reloadOrRestartDae(ctx context.Context, serviceName string) error {
+	defer appState.invalidateStatusCache()
 	svc := strings.TrimSpace(serviceName)
 	if svc == "" {
 		svc = "dae"

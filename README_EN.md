@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.9.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.10.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- ⚡ **v1.10.0 Architecture Optimization & Security Hardening**:
+  - **Backend Hot-Path Caching & Bounded Async Probing**: Added a unified `AppCache` coordinator—4s TTL + `MainPID`/binary-`mtime` cached `daeStatus` (eliminating 3 subprocess forks per 3s Dashboard poll), `mtime+size` cached `config.dae` parsing, non-blocking Stale-While-Revalidate node probing with a 16-slot concurrency semaphore and in-flight deduplication, and lightweight `?include24h=0` polling with on-demand `/api/dashboard/history24h`.
+  - **O(1) GeoSite In-Memory Index**: `geosite_lookup.go` builds a single `mtime+size`-keyed `siteCode -> protobuf slice` index per file version, eliminating repeated multi-MB `geosite.dat` disk reads on uncached domain lookups.
+  - **CSRF Guard, Graceful Shutdown & `systemd` Sandboxing**: Added `Sec-Fetch-Site` + `Origin/Host` CSRF protection middleware on mutating `/api/*` endpoints, `mtime`-cached atomic `webui_user.json` access, root `signal.NotifyContext` propagation into all background workers, and hardened `daex.service` (`PrivateTmp`, `ProtectHome`, `ProtectKernelTunables`, `MemoryMax=128M`, `LimitNOFILE=4096`).
+  - **Unified Frontend API Client & View Modularization**: Migrated all **106 raw `fetch()` calls** to `apiFetch` (ensuring global 401 session-expiry handling), added typed `apiJson<T>` / `apiPostJson<T>` helpers and shared `types/api.ts` contracts, and extracted 4 focused subcomponents from `LogsView` and `NodesView` (~480 lines trimmed from each).
 - 🚀 **v1.9.0 Core dae Power-User Upgrade (Lossless Round-Trip, 3-State Mode, LAN MAC Routing, Chain Proxy & Unlock Probe)**:
   - **Lossless Config Round-Trip & DNS Anti-Pollution (`routing.response`)**: Preserves `include {}`, chain proxy nodes, group-level extra settings (`tcp_check_url`, `check_interval`), `dns.bind`, `dns.routing.response`, unknown top-level blocks, and inline comments across visual form saves; adds `dns.bind` and full visual `routing.response` anti-pollution editor with one-click preset.
   - **3-State Runtime Routing Mode Switcher (`Rule` / `Global` / `Direct`)**: One-click Dashboard header segmented switcher with automatic original-rule snapshot for instant lossless restoration, plus persistent sidebar badge whenever operating outside Rule mode.
@@ -181,7 +186,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.9.0 .
+docker build -t daex:v1.10.0 .
 
 docker run -d \
   --name daex \
@@ -194,7 +199,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.9.0
+  daex:v1.10.0
 ```
 
 > **Volume Notes**:

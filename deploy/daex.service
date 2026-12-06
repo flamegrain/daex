@@ -8,6 +8,11 @@ User=root
 ExecStart=/usr/local/bin/daex -listen 0.0.0.0:9091 -allow-system-config -backup-dir /var/log/daex/backups
 Restart=on-failure
 RestartSec=3
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+MemoryMax=128M
+LimitNOFILE=4096
 
 [Install]
 WantedBy=multi-user.target

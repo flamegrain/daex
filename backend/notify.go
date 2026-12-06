@@ -231,7 +231,7 @@ func emitAlert(cfgDir, eventType, dedupKey, title, body string) {
 }
 
 // startHealthMonitor runs periodic gateway health & subscription expiry checks to fire alerts.
-func startHealthMonitor(o Options) {
+func startHealthMonitor(ctx context.Context, o Options) {
 	go func() {
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
@@ -240,7 +240,12 @@ func startHealthMonitor(o Options) {
 		if svc == "" {
 			svc = "dae"
 		}
-		for range ticker.C {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 			cfg := loadNotifyConfig(cfgDir)
 			if !cfg.Enabled {
 				continue

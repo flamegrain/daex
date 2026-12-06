@@ -113,11 +113,14 @@ func probeNodeTCP(address, port string, timeout time.Duration) (int, string, str
 func ensureNodesProbed(nodes []NodeItem) int64 {
 	now := time.Now().Unix()
 	latencyMu.RLock()
-	needProbe := (now - globalLastTest) > 15
+	lastTest := globalLastTest
+	needProbe := (now - lastTest) > 15
+	hasMissing := false
 	if !needProbe {
 		for _, n := range nodes {
 			if _, ok := nodeLatencies[n.Key]; !ok {
 				needProbe = true
+				hasMissing = true
 				break
 			}
 		}
@@ -125,33 +128,44 @@ func ensureNodesProbed(nodes []NodeItem) int64 {
 	latencyMu.RUnlock()
 
 	if !needProbe {
-		latencyMu.RLock()
-		defer latencyMu.RUnlock()
-		return globalLastTest
+		return lastTest
 	}
 
-	results := make(map[string]int, len(nodes))
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	for _, n := range nodes {
-		wg.Add(1)
-		go func(item NodeItem) {
-			defer wg.Done()
-			ms, _, _ := probeNodeTCP(item.Address, item.Port, 1200*time.Millisecond)
-			mu.Lock()
-			results[item.Key] = ms
-			mu.Unlock()
-		}(n)
+	// Deduplicate concurrent refresh attempts (singleflight-style)
+	appState.probeMu.Lock()
+	if appState.probeInFlight {
+		appState.probeMu.Unlock()
+		return lastTest
 	}
-	wg.Wait()
+	appState.probeInFlight = true
+	appState.probeMu.Unlock()
 
-	latencyMu.Lock()
-	for k, v := range results {
-		nodeLatencies[k] = v
+	runProbe := func(targetNodes []NodeItem) int64 {
+		defer func() {
+			appState.probeMu.Lock()
+			appState.probeInFlight = false
+			appState.probeMu.Unlock()
+		}()
+		results := probeNodesBounded(targetNodes, 1200*time.Millisecond)
+		ts := time.Now().Unix()
+		latencyMu.Lock()
+		for k, v := range results {
+			nodeLatencies[k] = v
+		}
+		globalLastTest = ts
+		latencyMu.Unlock()
+		return ts
 	}
-	globalLastTest = now
-	latencyMu.Unlock()
-	return now
+
+	// Cold start (first load or brand new node keys): run bounded probe synchronously so UI has real data.
+	// Warm cache (>15s stale): Stale-While-Revalidate asynchronously so HTTP polling stays <5ms!
+	if lastTest == 0 || hasMissing {
+		return runProbe(nodes)
+	}
+	nodesCopy := make([]NodeItem, len(nodes))
+	copy(nodesCopy, nodes)
+	go runProbe(nodesCopy)
+	return lastTest
 }
 
 // buildGroupE2EHealthMap aggregates cached connectivity probe results by MatchedGroup
@@ -226,17 +240,9 @@ func buildGroupE2EHealthMap() map[string]*GroupE2EHealth {
 
 // getNodesOverview reads and parses the active config into high-level models with real TCP reachability.
 func getNodesOverview(activeConfigFile string) (NodesOverviewResponse, error) {
-	b, err := os.ReadFile(activeConfigFile)
+	model, nodes, err := appState.getParsedConfigCached(activeConfigFile)
 	if err != nil {
 		return NodesOverviewResponse{}, err
-	}
-	content := string(b)
-	model := parseDaeConfigToModel(content)
-
-	// Parse nodes
-	nodes := parseNodesFromConfig(content)
-	if nodes == nil {
-		nodes = []NodeItem{}
 	}
 	lastTested := ensureNodesProbed(nodes)
 
@@ -461,11 +467,14 @@ func pingNodes(keys []string, activeConfigFile string) ([]NodePingResult, int64,
 
 	now := time.Now().Unix()
 	results := make([]NodePingResult, len(toTest))
+	sem := make(chan struct{}, maxProbeConcurrent)
 	var wg sync.WaitGroup
 	for i, n := range toTest {
 		wg.Add(1)
+		sem <- struct{}{}
 		go func(idx int, item NodeItem) {
 			defer wg.Done()
+			defer func() { <-sem }()
 			ms, status, msg := probeNodeTCP(item.Address, item.Port, 1800*time.Millisecond)
 			results[idx] = NodePingResult{
 				Key:      item.Key,
@@ -491,13 +500,10 @@ func pingNodes(keys []string, activeConfigFile string) ([]NodePingResult, int64,
 
 // traceRouting simulates dae's routing evaluation pipeline.
 func traceRouting(req RouteTraceRequest, activeConfigFile string) (RouteTraceResult, error) {
-	b, err := os.ReadFile(activeConfigFile)
+	model, nodes, err := appState.getParsedConfigCached(activeConfigFile)
 	if err != nil {
 		return RouteTraceResult{}, err
 	}
-	content := string(b)
-	model := parseDaeConfigToModel(content)
-	nodes := parseNodesFromConfig(content)
 
 	nodeMap := make(map[string]NodeItem)
 	for _, n := range nodes {

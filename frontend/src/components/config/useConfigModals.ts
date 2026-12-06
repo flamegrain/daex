@@ -1,4 +1,5 @@
 import { ref, computed, type Ref } from 'vue'
+import { apiFetch } from '../../utils/apiClient'
 import { t } from '../../composables/useSettings'
 import { toast, askConfirm } from '../../composables/useToast'
 import type { RoutingPreset } from '../../utils/routingPresets'
@@ -90,7 +91,7 @@ export function useConfigModals(params: {
   async function fetchNodesOverview() {
     loadingOverview.value = true
     try {
-      const res = await fetch('/api/nodes/overview')
+      const res = await apiFetch('/api/nodes/overview')
       if (res.ok) {
         const data = await res.json()
         overviewNodes.value = data.nodes || []

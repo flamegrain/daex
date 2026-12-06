@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.9.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.10.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@
 
 ## 🌟 核心功能特性
 
+- ⚡ **v1.10.0 技术架构深度优化与安全加固**：
+  - **后端热路径提速与缓存体系**：引入统一 `AppCache` 状态容器——`daeStatus` 4 秒 TTL + 按 `MainPID`/二进制 `mtime` 缓存版本号（消除首页每 3 秒轮询的 3 次子进程 fork）；`config.dae` 按 `mtime+size` 缓存解析；节点探测改为 **Stale-While-Revalidate 后台异步刷新 + 16 并发上限信号量 + 防并发击穿**；首页高频轮询改用 `?include24h=0` 并按需拉取 `/api/dashboard/history24h`。
+  - **GeoSite 内存索引缓存**：[geosite_lookup.go](backend/geosite_lookup.go) 按 `mtime+size` 一次性建立 `siteCode -> protobuf 切片` O(1) 索引，避免每次未命中域名重复整文件读取数 MB `geosite.dat`。
+  - **CSRF 防护、优雅退出与 `systemd` 沙箱加固**：新增基于 `Sec-Fetch-Site` + `Origin/Host` 校验的跨站保护中间件；`loadWebUIUser` 接入 `mtime` 缓存与原子写入；后台流量采集、定时任务与健康巡检全量接入 `signal.NotifyContext` 优雅退出；`daex.service` 增加 `PrivateTmp` / `ProtectHome` / `ProtectKernelTunables` / `MemoryMax=128M` / `LimitNOFILE=4096`。
+  - **前端统一请求层与大视图拆解**：全站 **106 处裸 `fetch()` 全部收口至 `apiFetch`**（全局统一 401 会话过期跳转），新增 `apiJson<T>` / `apiPostJson<T>` 与集中接口类型契约 `types/api.ts`；将 `LogsView` 与 `NodesView` 的局域网设备、连接审计、订阅策略、AI/流媒体解锁弹窗拆分为 4 个高内聚子组件，单文件各缩减 ~480 行。
 - 🚀 **v1.9.0 dae 核心能力深度补全（全链路无损配置 + 三态模式 + 设备管控 + 链式代理 + 真实解锁）**：
   - **无损配置往返与 DNS 防污染响应分流**：可视化表单全面保留 `include {}`、链式代理节点、组级高级字段（`tcp_check_url`/`check_interval`）、`dns.bind`、`dns.routing.response` 与行内注释；DNS 面板新增 `dns.bind` 及 `routing.response` 可视化防污染分流配置与一键预设。
   - **一键三态运行模式切换（规则分流 / 全局代理 / 全部直连）**：首页顶栏一键切换运行模式，切离规则模式前自动持久化原规则快照，支持随时无损一键还原；侧边栏在非规则模式下常驻醒目徽章提示。
@@ -188,7 +193,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.9.0 .
+docker build -t daex:v1.10.0 .
 
 docker run -d \
   --name daex \
@@ -201,7 +206,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.9.0
+  daex:v1.10.0
 ```
 
 > **挂载说明**：

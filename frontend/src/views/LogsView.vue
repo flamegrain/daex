@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
+import { apiFetch } from '../utils/apiClient'
 import {
   Terminal,
   RefreshCw,
@@ -23,53 +24,20 @@ import {
   ChevronDown,
   X,
   Plus,
-  Laptop,
-  Pencil
+  Laptop
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import VirtualList from '../components/VirtualList.vue'
+import LanDevicesTab from '../components/logs/LanDevicesTab.vue'
+import ConnectionsAuditTab from '../components/logs/ConnectionsAuditTab.vue'
 import { highlightLogText } from '../utils/logHighlight'
-
-interface LogEntry {
-  timestamp: string
-  level: 'INFO' | 'WARN' | 'ERROR' | 'DEBUG' | string
-  tag: string
-  message: string
-  raw: string
-}
-
-interface LogBackupItem {
-  name: string
-  size: number
-  modTime: string
-}
-
-interface ConnectionAuditEvent {
-  timestamp: string
-  srcIp?: string
-  destination?: string
-  domain?: string
-  network?: string
-  outbound: string
-  dialer?: string
-  status?: string
-  raw: string
-}
-
-interface LANDeviceItem {
-  ip: string
-  mac?: string
-  iface?: string
-  alias?: string
-  icon?: string
-  boundAction?: string
-  boundBy?: string
-  connCount: number
-  outbounds: Record<string, number>
-  recentDomains: string[]
-  lastSeen: string
-}
+import type {
+  LogEntry,
+  LogBackupItem,
+  ConnectionAuditEvent,
+  LanDeviceItem as LANDeviceItem
+} from '../types/api'
 
 const activeViewTab = ref<'logs' | 'connections' | 'devices'>('logs')
 const connEvents = ref<ConnectionAuditEvent[]>([])
@@ -80,63 +48,6 @@ const deviceAvailableGroups = ref<string[]>(['proxy'])
 const devicesLoading = ref(false)
 const quickRuleMsg = ref('')
 const quickRuleBusy = ref('')
-
-// Inline device alias editor modal state
-const aliasEditOpen = ref(false)
-const aliasEditKey = ref('')
-const aliasEditIP = ref('')
-const aliasEditValue = ref('')
-const aliasEditIcon = ref('laptop')
-const aliasSaving = ref(false)
-
-const deviceIconOptions = [
-  { id: 'laptop', glyph: '💻' },
-  { id: 'phone', glyph: '📱' },
-  { id: 'tv', glyph: '📺' },
-  { id: 'server', glyph: '🖥️' },
-  { id: 'gamepad', glyph: '🎮' },
-  { id: 'iot', glyph: '📡' }
-]
-
-function getDeviceGlyph(icon?: string): string {
-  return deviceIconOptions.find(o => o.id === icon)?.glyph || '💻'
-}
-
-function openAliasEditor(dev: LANDeviceItem) {
-  aliasEditKey.value = (dev.mac || dev.ip || '').trim()
-  aliasEditIP.value = dev.ip
-  aliasEditValue.value = dev.alias || ''
-  aliasEditIcon.value = dev.icon || 'laptop'
-  aliasEditOpen.value = true
-}
-
-async function saveDeviceAlias() {
-  if (!aliasEditKey.value) return
-  aliasSaving.value = true
-  try {
-    const res = await fetch('/api/devices/aliases', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        key: aliasEditKey.value,
-        alias: aliasEditValue.value.trim(),
-        icon: aliasEditIcon.value
-      })
-    })
-    const data = await res.json()
-    if (res.ok && data.ok) {
-      toast.success(t('logs.devices_alias_saved'))
-      aliasEditOpen.value = false
-      await fetchLANDevices()
-    } else {
-      toast.error(data.error || t('common.save_failed'))
-    }
-  } catch (e: any) {
-    toast.error(t('common.request_failed', { error: e?.message || e }))
-  } finally {
-    aliasSaving.value = false
-  }
-}
 
 const filteredConnections = computed(() => {
   const q = connSearch.value.trim().toLowerCase()
@@ -153,7 +64,7 @@ const filteredConnections = computed(() => {
 async function fetchConnectionsAudit() {
   connLoading.value = true
   try {
-    const res = await fetch('/api/connections/recent?limit=150')
+    const res = await apiFetch('/api/connections/recent?limit=150')
     if (res.ok) {
       const data = await res.json()
       connEvents.value = data.connections || data.events || []
@@ -168,7 +79,7 @@ async function fetchConnectionsAudit() {
 async function fetchLANDevices() {
   devicesLoading.value = true
   try {
-    const res = await fetch('/api/connections/devices')
+    const res = await apiFetch('/api/connections/devices')
     if (res.ok) {
       const data = await res.json()
       lanDevices.value = data.devices || []
@@ -189,7 +100,7 @@ async function setDevicePolicy(dev: LANDeviceItem, action: string) {
   if (!ident) return
   quickRuleBusy.value = `dev-${dev.ip}`
   try {
-    const res = await fetch('/api/connections/quick-rule', {
+    const res = await apiFetch('/api/connections/quick-rule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -222,7 +133,7 @@ async function addQuickRule(target: string, action: 'direct' | 'proxy' | 'block'
   quickRuleBusy.value = `${host}-${action}`
   quickRuleMsg.value = ''
   try {
-    const res = await fetch('/api/connections/quick-rule', {
+    const res = await apiFetch('/api/connections/quick-rule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ domain: host, target: action })
@@ -301,7 +212,7 @@ const filteredLogs = computed(() => {
 async function fetchLogs(showSpinner = false) {
   if (showSpinner) loading.value = true
   try {
-    const res = await fetch('/api/logs')
+    const res = await apiFetch('/api/logs')
     if (res.ok) {
       const data = await res.json()
       logs.value = data.entries || []
@@ -336,7 +247,7 @@ function downloadCurrentLogs() {
 async function fetchBackups(showSpinner = false) {
   if (showSpinner) loadingBackups.value = true
   try {
-    const res = await fetch('/api/logs/backups')
+    const res = await apiFetch('/api/logs/backups')
     if (res.ok) {
       const data = await res.json()
       backupsList.value = data.backups || []
@@ -364,7 +275,7 @@ function handleDocumentClick(e: MouseEvent) {
 async function createLogBackup() {
   creatingBackup.value = true
   try {
-    const res = await fetch('/api/logs/backup', {
+    const res = await apiFetch('/api/logs/backup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label: backupLabel.value.trim() || 'snapshot' })
@@ -391,7 +302,7 @@ function downloadBackupItem(name: string) {
 async function deleteBackupItem(name: string) {
   if (!(await askConfirm(t('logs.confirm_delete_backup', { name }), t('logs.confirm_delete_title')))) return
   try {
-    const res = await fetch(`/api/logs/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    const res = await apiFetch(`/api/logs/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) {
       toast.success(t('logs.deleted_backup'))
       await fetchBackups()
@@ -827,214 +738,27 @@ onUnmounted(() => {
     </div>
 
     <!-- LAN Devices Overview Tab -->
-    <section v-if="activeViewTab === 'devices'" class="connections-audit-panel">
-      <div class="audit-toolbar">
-        <div style="flex: 1;"></div>
-        <button class="btn btn-secondary btn-sm" :disabled="devicesLoading" @click="fetchLANDevices">
-          <RefreshCw :size="13" :class="{ spin: devicesLoading }" />
-          <span>{{ t('logs.devices_refresh') }}</span>
-        </button>
-      </div>
-
-      <div v-if="lanDevices.length === 0" class="audit-empty-state">
-        {{ devicesLoading ? t('common.loading') : t('logs.devices_empty') }}
-      </div>
-      <div v-else class="audit-table-wrap">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th style="width: 190px;">{{ t('logs.devices_col_ip') }}</th>
-              <th style="width: 90px;">{{ t('logs.devices_col_conns') }}</th>
-              <th style="width: 190px;">{{ t('logs.devices_col_outbounds') }}</th>
-              <th>{{ t('logs.devices_col_domains') }}</th>
-              <th style="width: 190px; text-align: right;">{{ t('logs.devices_col_quick') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="dev in lanDevices" :key="dev.ip">
-              <td>
-                <div class="dev-name-line">
-                  <span v-if="dev.alias" class="dev-alias-text">
-                    <span>{{ getDeviceGlyph(dev.icon) }}</span>
-                    <strong>{{ dev.alias }}</strong>
-                  </span>
-                  <strong v-else class="mono">{{ dev.ip }}</strong>
-                  <button
-                    class="dev-edit-btn"
-                    :title="t('logs.devices_edit_alias')"
-                    @click="openAliasEditor(dev)"
-                  >
-                    <Pencil :size="11" />
-                  </button>
-                </div>
-                <div class="t-caption mono">
-                  <span v-if="dev.alias">{{ dev.ip }} · </span>
-                  <span v-if="dev.mac">{{ dev.mac }}</span>
-                  <span v-if="dev.iface"> ({{ dev.iface }})</span>
-                </div>
-              </td>
-              <td class="mono">{{ dev.connCount }}</td>
-              <td>
-                <div style="display: flex; flex-wrap: wrap; gap: 4px;">
-                  <span
-                    v-for="(cnt, out) in dev.outbounds"
-                    :key="out"
-                    class="audit-out-badge"
-                    :class="String(out)"
-                  >
-                    {{ out }}: {{ cnt }}
-                  </span>
-                </div>
-              </td>
-              <td class="mono t-muted">
-                {{ (dev.recentDomains || []).slice(0, 5).join(', ') || '-' }}
-              </td>
-              <td style="text-align: right;">
-                <div class="dev-policy-cell">
-                  <span v-if="dev.boundAction" class="dev-bound-tag mono" :title="t('logs.devices_bound_hint')">
-                    {{ (dev.boundBy || 'mac').toUpperCase() }}
-                  </span>
-                  <select
-                    class="ui-select dev-policy-select mono"
-                    :value="dev.boundAction || '__remove__'"
-                    :disabled="quickRuleBusy === `dev-${dev.ip}`"
-                    @change="(e) => setDevicePolicy(dev, (e.target as HTMLSelectElement).value)"
-                  >
-                    <option value="__remove__">{{ t('logs.devices_policy_default') }}</option>
-                    <option value="direct">{{ t('logs.devices_sip_direct') }} (direct)</option>
-                    <option value="block">{{ t('logs.quick_block') }} (block)</option>
-                    <option
-                      v-for="g in deviceAvailableGroups"
-                      :key="g"
-                      :value="g"
-                    >
-                      {{ g }}
-                    </option>
-                  </select>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <!-- Device Alias Edit Modal -->
-      <div v-if="aliasEditOpen" class="ui-modal-mask" @click.self="aliasEditOpen = false">
-        <div class="ui-modal sm">
-          <div class="ui-modal-head">
-            <h3>{{ t('logs.devices_edit_alias') }}</h3>
-            <button class="ui-btn icon sm ghost" @click="aliasEditOpen = false"><X :size="14" /></button>
-          </div>
-          <div class="ui-modal-body">
-            <div class="ui-field">
-              <label>{{ t('logs.devices_alias_key') }}</label>
-              <input :value="aliasEditKey" class="ui-input mono" disabled />
-            </div>
-            <div class="ui-field">
-              <label>{{ t('logs.devices_alias_name') }}</label>
-              <input
-                v-model="aliasEditValue"
-                class="ui-input"
-                :placeholder="t('logs.devices_alias_ph')"
-                @keydown.enter="saveDeviceAlias"
-              />
-            </div>
-            <div class="ui-field">
-              <label>{{ t('logs.devices_alias_icon') }}</label>
-              <div class="dev-icon-picker">
-                <button
-                  v-for="opt in deviceIconOptions"
-                  :key="opt.id"
-                  type="button"
-                  class="dev-icon-opt"
-                  :class="{ active: aliasEditIcon === opt.id }"
-                  @click="aliasEditIcon = opt.id"
-                >
-                  {{ opt.glyph }}
-                </button>
-              </div>
-            </div>
-          </div>
-          <div class="ui-modal-foot">
-            <button class="ui-btn" @click="aliasEditOpen = false">{{ t('common.cancel') }}</button>
-            <button class="ui-btn primary" :disabled="aliasSaving" @click="saveDeviceAlias">
-              {{ aliasSaving ? t('common.saving') : t('common.save') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
+    <LanDevicesTab
+      v-if="activeViewTab === 'devices'"
+      :devices="lanDevices"
+      :available-groups="deviceAvailableGroups"
+      :loading="devicesLoading"
+      :quick-rule-busy="quickRuleBusy"
+      @refresh="fetchLANDevices"
+      @set-policy="setDevicePolicy"
+    />
 
     <!-- Connections Audit Tab -->
-    <section v-if="activeViewTab === 'connections'" class="connections-audit-panel">
-      <div class="audit-toolbar">
-        <div class="search-box" style="flex: 1; max-width: 420px;">
-          <Search :size="14" class="search-icon text-muted" />
-          <input
-            v-model="connSearch"
-            type="text"
-            :placeholder="t('logs.conn_search_ph')"
-            class="search-input"
-          />
-        </div>
-        <button class="btn btn-secondary btn-sm" :disabled="connLoading" @click="fetchConnectionsAudit">
-          <RefreshCw :size="13" :class="{ spin: connLoading }" />
-          <span>{{ t('logs.conn_refresh') }}</span>
-        </button>
-      </div>
-
-      <div v-if="quickRuleMsg" class="audit-toast">
-        <CheckCircle2 :size="15" />
-        <span>{{ quickRuleMsg }}</span>
-      </div>
-
-      <div v-if="filteredConnections.length === 0" class="audit-empty-state">
-        {{ connLoading ? t('logs.conn_loading') : t('logs.conn_empty') }}
-      </div>
-      <div v-else class="audit-table-wrap">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th style="width: 110px;">{{ t('logs.conn_col_time') }}</th>
-              <th style="width: 130px;">{{ t('logs.conn_col_src') }}</th>
-              <th>{{ t('logs.conn_col_dst') }}</th>
-              <th style="width: 80px;">{{ t('logs.conn_col_proto') }}</th>
-              <th style="width: 110px;">{{ t('logs.conn_col_outbound') }}</th>
-              <th style="width: 210px; text-align: right;">{{ t('logs.conn_col_quick') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(ev, idx) in filteredConnections" :key="idx">
-              <td class="mono text-muted">{{ ev.timestamp || '-' }}</td>
-              <td class="mono">{{ ev.srcIp || '-' }}</td>
-              <td class="mono audit-target" :title="ev.raw">{{ ev.domain || ev.destination || '-' }}</td>
-              <td class="mono">{{ ev.network || ev.status || '-' }}</td>
-              <td>
-                <span class="audit-out-badge" :class="ev.outbound || ev.status">{{ ev.outbound || ev.dialer || ev.status || 'unknown' }}</span>
-              </td>
-              <td style="text-align: right;">
-                <div class="quick-rule-btns">
-                  <button
-                    class="qr-btn direct"
-                    :disabled="!!quickRuleBusy"
-                    @click="addQuickRule(ev.domain || ev.destination || '', 'direct')"
-                  >{{ t('logs.quick_direct') }}</button>
-                  <button
-                    class="qr-btn proxy"
-                    :disabled="!!quickRuleBusy"
-                    @click="addQuickRule(ev.domain || ev.destination || '', 'proxy')"
-                  >{{ t('logs.quick_proxy') }}</button>
-                  <button
-                    class="qr-btn block"
-                    :disabled="!!quickRuleBusy"
-                    @click="addQuickRule(ev.domain || ev.destination || '', 'block')"
-                  >{{ t('logs.quick_block') }}</button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <ConnectionsAuditTab
+      v-if="activeViewTab === 'connections'"
+      :events="filteredConnections"
+      :loading="connLoading"
+      v-model:search="connSearch"
+      :quick-rule-msg="quickRuleMsg"
+      :quick-rule-busy="quickRuleBusy"
+      @refresh="fetchConnectionsAudit"
+      @quick-rule="addQuickRule"
+    />
 
     <!-- Filter Control Bar -->
     <div v-if="activeViewTab === 'logs'" class="logs-filter-bar">
@@ -1193,70 +917,6 @@ onUnmounted(() => {
   background: var(--bg-main);
   color: var(--text-main);
   overflow: hidden;
-}
-.dev-name-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dev-alias-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-1);
-}
-.dev-edit-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-}
-.dev-edit-btn:hover {
-  color: var(--text-1);
-  background: var(--bg-hover);
-  border-color: var(--border);
-}
-.dev-policy-cell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.dev-bound-tag {
-  font-size: var(--fs-xs);
-  padding: 1px 5px;
-  border-radius: var(--r-xs);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.dev-policy-select {
-  height: var(--ctrl-h-sm);
-  font-size: var(--fs-xs);
-  min-width: 128px;
-}
-.dev-icon-picker {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.dev-icon-opt {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--border);
-  background: var(--bg-inset);
-  cursor: pointer;
-  font-size: var(--fs-lg);
-}
-.dev-icon-opt.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
 }
 
 /* Toolbar Header */
@@ -2002,143 +1662,6 @@ onUnmounted(() => {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.connections-audit-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  overflow: hidden;
-  gap: 12px;
-}
-
-.audit-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.audit-toast {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: var(--ok-soft);
-  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
-  color: var(--ok);
-  font-size: var(--fs-md);
-}
-
-.audit-table-wrap {
-  flex: 1;
-  overflow: auto;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--bg-card);
-}
-
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-}
-
-.audit-table th,
-.audit-table td {
-  padding: 6px 12px;
-  height: var(--row-h);
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.audit-table th {
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-.audit-target {
-  color: var(--text-1);
-  font-weight: var(--fw-medium);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
-.audit-out-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  background: var(--accent-soft);
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.audit-out-badge.direct,
-.audit-out-badge.must_direct {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.audit-out-badge.block {
-  background: var(--err-soft);
-  color: var(--err);
-}
-
-.quick-rule-btns {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.qr-btn {
-  height: var(--ctrl-h-sm);
-  padding: 0 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: transparent;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.qr-btn.direct {
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
-}
-
-.qr-btn.proxy {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.qr-btn.block {
-  color: var(--err);
-  border-color: color-mix(in srgb, var(--err) 40%, transparent);
-}
-
-.audit-empty-state {
-  padding: 40px 18px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
 }
 
 @media (max-width: 768px) {

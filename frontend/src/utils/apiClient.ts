@@ -32,6 +32,49 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return res
 }
 
+export interface ApiJsonResult<T> {
+  ok: boolean
+  status: number
+  data: T | null
+  error?: string
+}
+
+export async function apiJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<ApiJsonResult<T>> {
+  const res = await apiFetch(input, init)
+  let parsed: unknown = null
+  try {
+    parsed = await res.json()
+  } catch {
+    parsed = null
+  }
+  const errMsg =
+    parsed && typeof parsed === 'object' && 'error' in parsed && typeof (parsed as Record<string, unknown>).error === 'string'
+      ? ((parsed as Record<string, unknown>).error as string)
+      : undefined
+  return {
+    ok: res.ok,
+    status: res.status,
+    data: parsed as T | null,
+    error: errMsg
+  }
+}
+
+export async function apiPostJson<T>(
+  url: string,
+  body: unknown,
+  init?: Omit<RequestInit, 'method' | 'body'>
+): Promise<ApiJsonResult<T>> {
+  return apiJson<T>(url, {
+    ...init,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {})
+    },
+    body: JSON.stringify(body)
+  })
+}
+
 export function getCachedJson<T>(url: string, maxAgeMs = 30_000): T | null {
   const entry = responseCache.get(url)
   if (!entry) return null

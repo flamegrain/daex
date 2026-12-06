@@ -270,7 +270,7 @@ function ensurePrivateBypassOnTop() {
 // Load Config Profiles and Active Model
 async function fetchConfigProfiles() {
   try {
-    const res = await fetch('/api/configs')
+    const res = await apiFetch('/api/configs')
     if (res.ok) {
       const data = await res.json()
       configProfiles.value = data.configs || data.profiles || []
@@ -290,7 +290,7 @@ async function loadConfig(profileName?: string) {
     currentSelectedConfig.value = profileName
   }
   try {
-    const res = await fetch(`/api/config/model?name=${encodeURIComponent(currentSelectedConfig.value)}`)
+    const res = await apiFetch(`/api/config/model?name=${encodeURIComponent(currentSelectedConfig.value)}`)
     if (res.ok) {
       const m = await res.json()
       configModel.value = {
@@ -315,7 +315,7 @@ async function loadConfig(profileName?: string) {
 
 async function syncModelToBackend() {
   try {
-    const res = await fetch('/api/config/serialize', {
+    const res = await apiFetch('/api/config/serialize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(configModel.value)
@@ -324,7 +324,7 @@ async function syncModelToBackend() {
     if (res.ok) {
       isDirty.value = true
       // Also auto-save to file
-      await fetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
+      await apiFetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -347,7 +347,7 @@ async function activateCurrentConfig() {
   }
   activatingConfig.value = true
   try {
-    const res = await fetch('/api/configs/activate', {
+    const res = await apiFetch('/api/configs/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: currentSelectedConfig.value })
@@ -369,7 +369,7 @@ async function activateCurrentConfig() {
 async function loadRoutingTemplatesFromAPI() {
   templatesLoading.value = true
   try {
-    const res = await fetch('/api/routing/templates')
+    const res = await apiFetch('/api/routing/templates')
     if (res.ok) {
       const data: RoutingTemplateResponse = await res.json()
       templateVersion.value = data.version || '-'
@@ -386,7 +386,7 @@ async function loadRoutingTemplatesFromAPI() {
 async function updateRoutingTemplatesFromAPI() {
   templatesUpdating.value = true
   try {
-    const res = await fetch('/api/routing/templates/update', { method: 'POST' })
+    const res = await apiFetch('/api/routing/templates/update', { method: 'POST' })
     const data = await res.json()
     if (res.ok && data.success) {
       toast.success(t('routing.tmpl_sync_success', { message: data.message || '' }))

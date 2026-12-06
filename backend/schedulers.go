@@ -339,7 +339,7 @@ func handleSaveAutomationConfig(o Options) http.HandlerFunc {
 }
 
 // startBackgroundSchedulers runs Auto-Backup, Subscription Auto-Refresh, and GeoIP/GeoSite Auto-Update schedulers.
-func startBackgroundSchedulers(o Options) {
+func startBackgroundSchedulers(ctx context.Context, o Options) {
 	go func() {
 		ticker := time.NewTicker(1 * time.Minute)
 		defer ticker.Stop()
@@ -348,7 +348,13 @@ func startBackgroundSchedulers(o Options) {
 		var lastRulesDate string
 		var lastSubRun time.Time
 
-		for now := range ticker.C {
+		for {
+			var now time.Time
+			select {
+			case <-ctx.Done():
+				return
+			case now = <-ticker.C:
+			}
 			cfgDir := filepath.Dir(o.DaeConfig)
 			hhmm := now.Format("15:04")
 			todayKey := now.Format("2006-01-02")

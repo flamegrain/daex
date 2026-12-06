@@ -4,11 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -45,10 +43,16 @@ func init() {
 	}
 }
 
-func startTrafficCollector() {
+func startTrafficCollector(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	go func() {
-		for range ticker.C {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 			trafficMu.RLock()
 			selIface := trafficSelected
 			trafficMu.RUnlock()
@@ -121,53 +125,7 @@ func readNetBytes() (uint64, uint64, error) {
 }
 
 func daeStatus(ctx context.Context, o Options) map[string]any {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	isMock := strings.Contains(strings.ToLower(filepath.Base(o.DaeConfig)), "mock")
-	res := map[string]any{
-		"service":    o.DaeService,
-		"config":     o.DaeConfig,
-		"configPath": o.DaeConfig,
-		"isMock":     isMock,
-	}
-
-	if out, err := exec.CommandContext(ctx, o.DaeBin, "--version").Output(); err == nil {
-		installedLine := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-		res["version"] = installedLine
-		fields := strings.Fields(installedLine)
-		if len(fields) >= 3 {
-			res["installedVersion"] = fields[2]
-		}
-	} else {
-		res["versionError"] = err.Error()
-	}
-	out, _ := exec.CommandContext(ctx, "systemctl", "show", o.DaeService,
-		"--property=ActiveState,SubState,MainPID,ActiveEnterTimestamp").Output()
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			res[k] = v
-		}
-	}
-
-	// Determine the ACTUAL running dae binary version via /proc/<MainPID>/exe if service is active
-	if res["ActiveState"] == "active" {
-		if pidStr, ok := res["MainPID"].(string); ok && pidStr != "" && pidStr != "0" {
-			procExe := fmt.Sprintf("/proc/%s/exe", pidStr)
-			if runOut, rErr := exec.CommandContext(ctx, procExe, "--version").Output(); rErr == nil {
-				runLine := strings.TrimSpace(strings.SplitN(string(runOut), "\n", 2)[0])
-				fields := strings.Fields(runLine)
-				if len(fields) >= 3 {
-					res["runningVersion"] = fields[2]
-					res["version"] = runLine
-				}
-			}
-		}
-		if res["runningVersion"] == nil && res["installedVersion"] != nil {
-			res["runningVersion"] = res["installedVersion"]
-		}
-	}
-	res["daexVersion"] = version
-	return res
+	return appState.getDaeStatusCached(ctx, o)
 }
 
 func registerDashboardRoutes(mux *http.ServeMux, o Options) {
@@ -187,13 +145,29 @@ func registerDashboardRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("GET /api/system/doctor", handleGetSystemDoctor(o))
 
 	// 2. Dashboard metrics (Traffic, Nodes, Groups)
+	mux.HandleFunc("GET /api/dashboard/history24h", func(w http.ResponseWriter, r *http.Request) {
+		trafficMu.RLock()
+		hist24 := make([]TrafficStats, len(history24h))
+		copy(hist24, history24h)
+		trafficMu.RUnlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         true,
+			"history24h": hist24,
+		})
+	})
+
 	mux.HandleFunc("GET /api/dashboard", func(w http.ResponseWriter, r *http.Request) {
+		include24h := r.URL.Query().Get("include24h") != "0"
+
 		trafficMu.RLock()
 		current := recentSpeed
 		hist := make([]TrafficStats, len(historySpeed))
 		copy(hist, historySpeed)
-		hist24 := make([]TrafficStats, len(history24h))
-		copy(hist24, history24h)
+		var hist24 []TrafficStats
+		if include24h {
+			hist24 = make([]TrafficStats, len(history24h))
+			copy(hist24, history24h)
+		}
 		selIface := trafficSelected
 		trafficMu.RUnlock()
 
@@ -230,18 +204,21 @@ func registerDashboardRoutes(mux *http.ServeMux, o Options) {
 		})
 
 		isMock := strings.Contains(strings.ToLower(filepath.Base(o.DaeConfig)), "mock")
-		writeJSON(w, http.StatusOK, map[string]any{
+		resp := map[string]any{
 			"dae":                daeStatus(r.Context(), o),
 			"isMock":             isMock,
 			"current":            current,
 			"history":            hist,
-			"history24h":         hist24,
 			"trafficInterface":   selIface,
 			"physicalInterfaces": listPhysicalInterfaces(),
 			"nodes":              nodes,
 			"activeNodes":        ovw.ActiveNodes,
 			"countries":          countryList,
-		})
+		}
+		if include24h {
+			resp["history24h"] = hist24
+		}
+		writeJSON(w, http.StatusOK, resp)
 	})
 
 	// 2.1 Nodes and Policies overview based on active config

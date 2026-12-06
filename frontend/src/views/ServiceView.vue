@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import { apiFetch } from '../utils/apiClient'
 import {
   Activity,
   Play,
@@ -118,7 +119,7 @@ async function runSystemDoctor() {
   runningDoctor.value = true
   showDoctorModal.value = true
   try {
-    const res = await fetch('/api/system/doctor')
+    const res = await apiFetch('/api/system/doctor')
     if (res.ok) {
       doctorReport.value = await res.json()
     }
@@ -146,7 +147,7 @@ function copyDoctorReport() {
 async function fetchServiceStatus(showSpinner = false, signal?: AbortSignal) {
   if (showSpinner) loading.value = true
   try {
-    const res = await fetch('/api/service/status', { signal })
+    const res = await apiFetch('/api/service/status', { signal })
     if (res.ok) {
       servicesData.value = await res.json()
     }
@@ -164,7 +165,7 @@ async function fetchLogs(target: 'dae' | 'webui') {
   else loadingWebuiLogs.value = true
 
   try {
-    const res = await fetch(`/api/service/logs?target=${target}&lines=40`)
+    const res = await apiFetch(`/api/service/logs?target=${target}&lines=40`)
     if (res.ok) {
       const data = await res.json()
       if (target === 'dae') {
@@ -198,7 +199,7 @@ async function executeAction(target: 'dae' | 'webui', action: string) {
   if (target === 'webui' && action === 'restart') {
     // Special handling for restarting WebUI
     try {
-      await fetch('/api/service/action', {
+      await apiFetch('/api/service/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target, action })
@@ -212,7 +213,7 @@ async function executeAction(target: 'dae' | 'webui', action: string) {
   }
 
   try {
-    const res = await fetch('/api/service/action', {
+    const res = await apiFetch('/api/service/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target, action })
@@ -244,7 +245,7 @@ function startReconnectFlow() {
     // Probe health endpoint after 1.5s
     if (reconnectElapsed.value >= 2) {
       try {
-        const res = await fetch('/api/health')
+        const res = await apiFetch('/api/health')
         if (res.ok) {
           clearInterval(reconnectTimer)
           restartingWebui.value = false

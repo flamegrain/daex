@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -100,6 +101,49 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		if isSecureRequest(r) {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// csrfProtectionMiddleware defends state-changing /api/* endpoints against cross-site browser CSRF
+// using Fetch Metadata (Sec-Fetch-Site) and Origin/Host matching while permitting non-browser CLI tools.
+func csrfProtectionMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// 1. Modern browsers always send Sec-Fetch-Site; reject explicit cross-site mutations
+		if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs == "cross-site" {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "拒绝跨站请求 (CSRF protection: cross-site blocked)",
+			})
+			return
+		}
+
+		// 2. If Origin header is present, ensure its host matches the request Host
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+			if origin == "null" {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error": "拒绝非法来源请求 (CSRF protection: null origin)",
+				})
+				return
+			}
+			u, err := url.Parse(origin)
+			if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error": "拒绝跨源请求 (CSRF protection: origin mismatch)",
+				})
+				return
+			}
+		}
+
 		next.ServeHTTP(w, r)
 	})
 }

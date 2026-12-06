@@ -244,7 +244,7 @@ async function fetchSubNodes(sub: ConfigSubItem) {
   showSubNodesModal.value = true
   subFetchedNodes.value = []
   try {
-    const res = await fetch('/api/subscription/nodes', {
+    const res = await apiFetch('/api/subscription/nodes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tag: sub.tag, url: sub.url })
@@ -392,7 +392,7 @@ async function switchMode(mode: Mode) {
 
 async function syncModelToCode() {
   try {
-    const res = await fetch('/api/config/serialize', {
+    const res = await apiFetch('/api/config/serialize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(configModel.value)
@@ -417,7 +417,7 @@ async function openSaveDiffPreview() {
 async function validateContent(content: string, showAlert = true) {
   validating.value = true
   try {
-    const res = await fetch('/api/config/validate', {
+    const res = await apiFetch('/api/config/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content })
@@ -454,7 +454,7 @@ async function saveConfig() {
   saving.value = true
   showDiffModal.value = false
   try {
-    const res = await fetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
+    const res = await apiFetch(`/api/config?name=${encodeURIComponent(currentSelectedConfig.value)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -547,8 +547,8 @@ async function loadConfig(profileName?: string) {
   const target = currentSelectedConfig.value
   try {
     const [resRaw, resModel] = await Promise.all([
-      fetch(`/api/config?name=${encodeURIComponent(target)}`),
-      fetch(`/api/config/model?name=${encodeURIComponent(target)}`)
+      apiFetch(`/api/config?name=${encodeURIComponent(target)}`),
+      apiFetch(`/api/config/model?name=${encodeURIComponent(target)}`)
     ])
     if (resModel.ok) {
       const m = await resModel.json()
@@ -626,7 +626,7 @@ async function activateSelectedProfile(name?: string) {
   if (!(await askConfirm(t('config.confirm_activate', { name: target })))) return
   activatingConfig.value = true
   try {
-    const res = await fetch('/api/configs/activate', {
+    const res = await apiFetch('/api/configs/activate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: target })
@@ -663,7 +663,7 @@ async function createNewProfile() {
   }
   if (!name.endsWith('.dae')) name += '.dae'
   try {
-    const res = await fetch('/api/configs/create', {
+    const res = await apiFetch('/api/configs/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, note: newProfileNote.value.trim(), content: '' })
@@ -689,7 +689,7 @@ async function deleteProfile(name: string) {
   }
   if (!(await askConfirm(t('config.confirm_delete_profile', { name })))) return
   try {
-    const res = await fetch(`/api/configs/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    const res = await apiFetch(`/api/configs/${encodeURIComponent(name)}`, { method: 'DELETE' })
     const data = await res.json()
     if (res.ok) {
       toast.success(t('config.delete_success'))
@@ -715,7 +715,7 @@ async function batchDeleteProfiles() {
   let failCount = 0
   for (const name of targets) {
     try {
-      const res = await fetch(`/api/configs/${encodeURIComponent(name)}`, { method: 'DELETE' })
+      const res = await apiFetch(`/api/configs/${encodeURIComponent(name)}`, { method: 'DELETE' })
       if (res.ok) successCount++
       else failCount++
     } catch {
@@ -744,7 +744,7 @@ async function copyCurrentProfile() {
   }
   if (!name.endsWith('.dae')) name += '.dae'
   try {
-    const res = await fetch('/api/configs/create', {
+    const res = await apiFetch('/api/configs/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, content: configContent.value })
@@ -771,7 +771,7 @@ async function handleProfileFileImport(e: Event) {
   try {
     const formData = new FormData()
     formData.append('file', file)
-    const res = await fetch('/api/configs/import', { method: 'POST', body: formData })
+    const res = await apiFetch('/api/configs/import', { method: 'POST', body: formData })
     const data = await res.json()
     if (res.ok && data.ok) {
       if (data.configs) configProfiles.value = data.configs
@@ -839,7 +839,7 @@ async function handleFileSelect(e: Event) {
         codeEditorRef.value?.setEditorText(content)
         isDirty.value = true
         void validateContent(content, true)
-        const res = await fetch('/api/config/model')
+        const res = await apiFetch('/api/config/model')
         if (res.ok) configModel.value = await res.json()
       }
     }
@@ -856,7 +856,7 @@ async function openBackupManager() {
 
 async function fetchBackups() {
   try {
-    const res = await fetch('/api/backups')
+    const res = await apiFetch('/api/backups')
     const data = await res.json()
     if (res.ok) backups.value = data.backups || []
   } catch (e) {
@@ -866,7 +866,7 @@ async function fetchBackups() {
 
 async function createManualBackup() {
   try {
-    const res = await fetch('/api/backups', {
+    const res = await apiFetch('/api/backups', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ label: newBackupLabel.value })
@@ -887,7 +887,7 @@ const backupDiffTarget = ref('')
 
 async function previewBackupDiff(name: string) {
   try {
-    const res = await fetch(`/api/backups/${encodeURIComponent(name)}/content`)
+    const res = await apiFetch(`/api/backups/${encodeURIComponent(name)}/content`)
     const data = await res.json()
     if (res.ok && data.ok) {
       backupDiffName.value = name
@@ -905,7 +905,7 @@ async function previewBackupDiff(name: string) {
 async function restoreBackup(name: string) {
   if (!(await askConfirm(t('config.confirm_rollback_backup', { name })))) return
   try {
-    const res = await fetch('/api/backups/restore', {
+    const res = await apiFetch('/api/backups/restore', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name })
@@ -926,7 +926,7 @@ async function restoreBackup(name: string) {
 async function deleteBackup(name: string) {
   if (!(await askConfirm(t('config.confirm_delete_backup', { name })))) return
   try {
-    const res = await fetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    const res = await apiFetch(`/api/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
     if (res.ok) await fetchBackups()
   } catch (e) {
     toast.error(t('config.delete_fail', { error: String(e) }))
