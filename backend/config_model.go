@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -17,15 +18,19 @@ type DnsRequestRule struct {
 }
 
 type DnsConfig struct {
-	IpVersionPrefer int               `json:"ipVersionPrefer"`
-	FixedDomainTTL  int               `json:"fixedDomainTTL"`
-	OptimisticCache bool              `json:"optimisticCache"`
-	Upstreams       []DnsUpstreamItem `json:"upstreams"`
-	RequestRules    []DnsRequestRule  `json:"requestRules"`
-	Fallback        string            `json:"fallback"`
+	Bind             string            `json:"bind,omitempty"`
+	IpVersionPrefer  int               `json:"ipVersionPrefer"`
+	FixedDomainTTL   int               `json:"fixedDomainTTL"`
+	OptimisticCache  bool              `json:"optimisticCache"`
+	Upstreams        []DnsUpstreamItem `json:"upstreams"`
+	RequestRules     []DnsRequestRule  `json:"requestRules"`
+	Fallback         string            `json:"fallback"`
+	ResponseRules    []DnsRequestRule  `json:"responseRules"`
+	ResponseFallback string            `json:"responseFallback"`
+	RawExtraLines    []string          `json:"rawExtraLines,omitempty"`
 }
 
-// DaeConfigModel represents parsed sections of a dae configuration file.
+// DaeConfigModel represents parsed sections of a dae configuration file with lossless preservation.
 type DaeConfigModel struct {
 	Globals       map[string]string `json:"globals"`
 	Subscriptions []ConfigSubItem   `json:"subscriptions"`
@@ -33,6 +38,7 @@ type DaeConfigModel struct {
 	Dns           DnsConfig         `json:"dns"`
 	Groups        []ConfigGroupItem `json:"groups"`
 	RoutingRules  []ConfigRouteRule `json:"routingRules"`
+	IncludeLines  []string          `json:"includeLines,omitempty"`
 	RawDnsBlock   string            `json:"rawDnsBlock"`
 	RawOtherLines []string          `json:"rawOtherLines"`
 }
@@ -52,15 +58,33 @@ type ConfigNodeItem struct {
 }
 
 type ConfigGroupItem struct {
-	Name    string   `json:"name"`
-	Policy  string   `json:"policy"`
-	Filters []string `json:"filters"`
+	Name          string            `json:"name"`
+	Policy        string            `json:"policy"`
+	Filters       []string          `json:"filters"`
+	ExtraSettings map[string]string `json:"extraSettings,omitempty"`
 }
 
 type ConfigRouteRule struct {
 	Condition string `json:"condition"`
 	Target    string `json:"target"`
 	Disabled  bool   `json:"disabled,omitempty"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+func extractInlineComment(s string) (code string, comment string) {
+	inSingle := false
+	inDouble := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+		} else if ch == '"' && !inSingle {
+			inDouble = !inDouble
+		} else if ch == '#' && !inSingle && !inDouble {
+			return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+1:])
+		}
+	}
+	return strings.TrimSpace(s), ""
 }
 
 func parseDaeConfigToModel(text string) DaeConfigModel {
@@ -70,6 +94,7 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 		Nodes:         []ConfigNodeItem{},
 		Groups:        []ConfigGroupItem{},
 		RoutingRules:  []ConfigRouteRule{},
+		IncludeLines:  []string{},
 		RawOtherLines: []string{},
 	}
 
@@ -78,13 +103,26 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 	currentGroup := (*ConfigGroupItem)(nil)
 	var dnsLines []string
 	var routingBuf []string
+	var routingComment string
 	dnsDepth := 0
+	unknownDepth := 0
 
 	for _, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == "" {
 			continue
 		}
+
+		// Preserve unknown top-level blocks (e.g. custom blocks) verbatim
+		if unknownDepth > 0 {
+			model.RawOtherLines = append(model.RawOtherLines, rawLine)
+			unknownDepth += strings.Count(rawLine, "{") - strings.Count(rawLine, "}")
+			if unknownDepth < 0 {
+				unknownDepth = 0
+			}
+			continue
+		}
+
 		if strings.HasPrefix(trimmed, "#") {
 			// Support per-rule disable/enable persistence inside routing {}
 			if currentSection == "routing" {
@@ -94,18 +132,21 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 					if idx := strings.Index(lower, "[disabled]"); idx != -1 {
 						rest = strings.TrimSpace(trimmed[idx+len("[disabled]"):])
 					}
-					if cond, target, ok := strings.Cut(rest, "->"); ok {
+					restCode, restComment := extractInlineComment(rest)
+					if cond, target, ok := strings.Cut(restCode, "->"); ok {
 						model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
 							Condition: strings.TrimSpace(cond),
 							Target:    strings.TrimSpace(target),
 							Disabled:  true,
+							Comment:   restComment,
 						})
-					} else if strings.HasPrefix(rest, "fallback:") {
-						target := strings.TrimSpace(strings.TrimPrefix(rest, "fallback:"))
+					} else if strings.HasPrefix(restCode, "fallback:") {
+						target := strings.TrimSpace(strings.TrimPrefix(restCode, "fallback:"))
 						model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
 							Condition: "fallback",
 							Target:    target,
 							Disabled:  true,
+							Comment:   restComment,
 						})
 					}
 				}
@@ -132,7 +173,7 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 		if strings.HasSuffix(trimmed, "{") {
 			secName := strings.TrimSpace(strings.TrimSuffix(trimmed, "{"))
 			switch secName {
-			case "global", "subscription", "node", "group", "routing":
+			case "global", "subscription", "node", "group", "routing", "include":
 				currentSection = secName
 				continue
 			case "dns":
@@ -142,10 +183,14 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 				continue
 			default:
 				if currentSection == "group" {
-					// Sub-group definition: e.g. "proxy {"
 					currentGroup = &ConfigGroupItem{
 						Name: secName,
 					}
+					continue
+				}
+				if currentSection == "" {
+					model.RawOtherLines = append(model.RawOtherLines, rawLine)
+					unknownDepth = strings.Count(rawLine, "{") - strings.Count(rawLine, "}")
 					continue
 				}
 			}
@@ -159,13 +204,20 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 			} else {
 				currentSection = ""
 				routingBuf = nil
+				routingComment = ""
 				continue
 			}
 		}
 
 		switch currentSection {
+		case "include":
+			cleanLine := stripInlineComment(trimmed)
+			if cleanLine != "" {
+				model.IncludeLines = append(model.IncludeLines, cleanLine)
+			}
 		case "global":
-			if k, v, ok := strings.Cut(trimmed, ":"); ok {
+			cleanLine := stripInlineComment(trimmed)
+			if k, v, ok := strings.Cut(cleanLine, ":"); ok {
 				k = strings.TrimSpace(k)
 				v = strings.Trim(strings.TrimSpace(v), "',\"")
 				model.Globals[k] = v
@@ -190,22 +242,35 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 			}
 		case "node":
 			cleanLine := stripInlineComment(trimmed)
-			if strings.Contains(cleanLine, "://") {
-				schemeIdx := strings.Index(cleanLine, "://")
-				beforeScheme := cleanLine[:schemeIdx]
+			if strings.Contains(cleanLine, "://") || strings.Contains(cleanLine, "->") {
 				var k, v string
-				if colonIdx := strings.Index(beforeScheme, ":"); colonIdx != -1 {
-					k = strings.TrimSpace(beforeScheme[:colonIdx])
+				if strings.Contains(cleanLine, "://") {
+					schemeIdx := strings.Index(cleanLine, "://")
+					beforeScheme := cleanLine[:schemeIdx]
+					if colonIdx := strings.Index(beforeScheme, ":"); colonIdx != -1 {
+						k = strings.TrimSpace(beforeScheme[:colonIdx])
+						v = strings.Trim(strings.TrimSpace(cleanLine[colonIdx+1:]), "',\"")
+					} else {
+						v = strings.Trim(cleanLine, "',\"")
+						k = fmt.Sprintf("node_%d", len(model.Nodes)+1)
+					}
+				} else if colonIdx := strings.Index(cleanLine, ":"); colonIdx != -1 {
+					// Chain node syntax: e.g. my_chain: 'hk_01 -> us_02' or my_chain: 'chain: hk_01 -> us_02'
+					k = strings.TrimSpace(cleanLine[:colonIdx])
 					v = strings.Trim(strings.TrimSpace(cleanLine[colonIdx+1:]), "',\"")
 				} else {
 					v = strings.Trim(cleanLine, "',\"")
-					k = fmt.Sprintf("node_%d", len(model.Nodes)+1)
+					k = fmt.Sprintf("chain_%d", len(model.Nodes)+1)
 				}
 				parsed := parseNodeURL(k, v)
+				proto := parsed.Protocol
+				if parsed.IsChain && (proto == "" || proto == "UNKNOWN") {
+					proto = "CHAIN"
+				}
 				model.Nodes = append(model.Nodes, ConfigNodeItem{
 					Key:      k,
 					URL:      v,
-					Protocol: parsed.Protocol,
+					Protocol: proto,
 					Name:     parsed.Name,
 					Address:  parsed.Address,
 					Port:     parsed.Port,
@@ -214,28 +279,67 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 		case "dns":
 			dnsLines = append(dnsLines, rawLine)
 		case "group":
-			if currentGroup != nil {
-				if k, v, ok := strings.Cut(trimmed, ":"); ok {
+			if currentGroup == nil {
+				// Support single-line group blocks like: proxy { policy: min_moving_avg }
+				cleanLine := stripInlineComment(trimmed)
+				if openIdx := strings.Index(cleanLine, "{"); openIdx > 0 && strings.HasSuffix(cleanLine, "}") {
+					gName := strings.TrimSpace(cleanLine[:openIdx])
+					inner := strings.TrimSpace(cleanLine[openIdx+1 : len(cleanLine)-1])
+					g := ConfigGroupItem{Name: gName}
+					for _, stmt := range strings.Split(inner, ";") {
+						stmt = strings.TrimSpace(stmt)
+						if k, v, ok := strings.Cut(stmt, ":"); ok {
+							k = strings.TrimSpace(k)
+							v = strings.TrimSpace(v)
+							if k == "policy" {
+								g.Policy = v
+							} else if k == "filter" {
+								g.Filters = append(g.Filters, v)
+							} else if k != "" && v != "" {
+								if g.ExtraSettings == nil {
+									g.ExtraSettings = make(map[string]string)
+								}
+								g.ExtraSettings[k] = strings.Trim(v, "',\"")
+							}
+						}
+					}
+					if g.Name != "" {
+						model.Groups = append(model.Groups, g)
+					}
+				}
+			} else {
+				cleanLine := stripInlineComment(trimmed)
+				if k, v, ok := strings.Cut(cleanLine, ":"); ok {
 					k = strings.TrimSpace(k)
 					v = strings.TrimSpace(v)
 					if k == "policy" {
 						currentGroup.Policy = v
 					} else if k == "filter" {
 						currentGroup.Filters = append(currentGroup.Filters, v)
+					} else if k != "" && v != "" {
+						if currentGroup.ExtraSettings == nil {
+							currentGroup.ExtraSettings = make(map[string]string)
+						}
+						currentGroup.ExtraSettings[k] = strings.Trim(v, "',\"")
 					}
 				}
 			}
 		case "routing":
-			cleanLine := stripInlineComment(trimmed)
+			cleanLine, cmt := extractInlineComment(trimmed)
 			if cleanLine == "" {
 				continue
+			}
+			if cmt != "" && routingComment == "" {
+				routingComment = cmt
 			}
 			if len(routingBuf) == 0 && strings.HasPrefix(cleanLine, "fallback:") {
 				target := strings.TrimSpace(strings.TrimPrefix(cleanLine, "fallback:"))
 				model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
 					Condition: "fallback",
 					Target:    target,
+					Comment:   routingComment,
 				})
+				routingComment = ""
 				continue
 			}
 			routingBuf = append(routingBuf, cleanLine)
@@ -245,9 +349,15 @@ func parseDaeConfigToModel(text string) DaeConfigModel {
 					model.RoutingRules = append(model.RoutingRules, ConfigRouteRule{
 						Condition: strings.TrimSpace(cond),
 						Target:    strings.TrimSpace(target),
+						Comment:   routingComment,
 					})
 				}
 				routingBuf = nil
+				routingComment = ""
+			}
+		default:
+			if trimmed != "" {
+				model.RawOtherLines = append(model.RawOtherLines, rawLine)
 			}
 		}
 	}
@@ -275,7 +385,6 @@ func normalizeMultiLineRoutingStmt(parts []string) string {
 		sb.WriteString(p)
 	}
 	res := sb.String()
-	// Clean trailing comma before closing paren, e.g. "foo,)" -> "foo)"
 	res = strings.ReplaceAll(res, ", )", ")")
 	res = strings.ReplaceAll(res, ",)", ")")
 	return strings.TrimSpace(res)
@@ -286,40 +395,72 @@ func parseDnsBlock(lines []string) DnsConfig {
 		IpVersionPrefer: 4,
 		Upstreams:       []DnsUpstreamItem{},
 		RequestRules:    []DnsRequestRule{},
+		ResponseRules:   []DnsRequestRule{},
+		RawExtraLines:   []string{},
 	}
 	subSection := ""
-	var reqBuf []string
+	subDepth := 0
+	var stmtBuf []string
 
-	for _, raw := range lines {
+	for i, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
+		// Skip outer "dns {" and final "}"
+		if i == 0 && strings.HasPrefix(trimmed, "dns") && strings.HasSuffix(trimmed, "{") {
+			continue
+		}
+		if i == len(lines)-1 && trimmed == "}" && subSection == "" {
+			continue
+		}
+
+		if subSection == "extra" {
+			cfg.RawExtraLines = append(cfg.RawExtraLines, raw)
+			subDepth += strings.Count(raw, "{") - strings.Count(raw, "}")
+			if subDepth <= 0 {
+				subSection = ""
+				subDepth = 0
+			}
+			continue
+		}
+
 		if strings.HasSuffix(trimmed, "{") {
 			header := strings.TrimSpace(strings.TrimSuffix(trimmed, "{"))
 			switch header {
 			case "upstream":
 				subSection = "upstream"
 				continue
+			case "routing":
+				continue
 			case "request":
 				subSection = "request"
-				reqBuf = nil
+				stmtBuf = nil
+				continue
+			case "response":
+				subSection = "response"
+				stmtBuf = nil
 				continue
 			default:
+				// Preserve unknown nested blocks (e.g., fixed_domain_ttl { ... }) losslessly
+				subSection = "extra"
+				subDepth = 1
+				cfg.RawExtraLines = append(cfg.RawExtraLines, raw)
 				continue
 			}
 		}
 		if trimmed == "}" {
 			if subSection != "" {
 				subSection = ""
-				reqBuf = nil
+				stmtBuf = nil
 			}
 			continue
 		}
 
 		switch subSection {
 		case "upstream":
-			if k, v, ok := strings.Cut(trimmed, ":"); ok {
+			cleanLine := stripInlineComment(trimmed)
+			if k, v, ok := strings.Cut(cleanLine, ":"); ok {
 				tag := strings.TrimSpace(k)
 				addr := strings.Trim(strings.TrimSpace(v), "',\"")
 				cfg.Upstreams = append(cfg.Upstreams, DnsUpstreamItem{
@@ -327,40 +468,55 @@ func parseDnsBlock(lines []string) DnsConfig {
 					Address: addr,
 				})
 			}
-		case "request":
+		case "request", "response":
 			cleanLine := stripInlineComment(trimmed)
 			if cleanLine == "" {
 				continue
 			}
-			if len(reqBuf) == 0 && strings.HasPrefix(cleanLine, "fallback:") {
-				cfg.Fallback = strings.TrimSpace(strings.TrimPrefix(cleanLine, "fallback:"))
+			if len(stmtBuf) == 0 && strings.HasPrefix(cleanLine, "fallback:") {
+				val := strings.TrimSpace(strings.TrimPrefix(cleanLine, "fallback:"))
+				if subSection == "request" {
+					cfg.Fallback = val
+				} else {
+					cfg.ResponseFallback = val
+				}
 				continue
 			}
-			reqBuf = append(reqBuf, cleanLine)
-			joined := normalizeMultiLineRoutingStmt(reqBuf)
+			stmtBuf = append(stmtBuf, cleanLine)
+			joined := normalizeMultiLineRoutingStmt(stmtBuf)
 			if strings.Contains(joined, "->") && strings.Count(joined, "(") <= strings.Count(joined, ")") {
 				if cond, target, ok := strings.Cut(joined, "->"); ok {
-					cfg.RequestRules = append(cfg.RequestRules, DnsRequestRule{
+					rule := DnsRequestRule{
 						Condition: strings.TrimSpace(cond),
 						Target:    strings.TrimSpace(target),
-					})
+					}
+					if subSection == "request" {
+						cfg.RequestRules = append(cfg.RequestRules, rule)
+					} else {
+						cfg.ResponseRules = append(cfg.ResponseRules, rule)
+					}
 				}
-				reqBuf = nil
+				stmtBuf = nil
 			}
 		default:
-			if strings.HasPrefix(trimmed, "ipversion_prefer:") {
-				val := strings.TrimSpace(strings.TrimPrefix(trimmed, "ipversion_prefer:"))
+			cleanLine := stripInlineComment(trimmed)
+			if strings.HasPrefix(cleanLine, "bind:") {
+				cfg.Bind = strings.Trim(strings.TrimSpace(strings.TrimPrefix(cleanLine, "bind:")), "',\"")
+			} else if strings.HasPrefix(cleanLine, "ipversion_prefer:") {
+				val := strings.TrimSpace(strings.TrimPrefix(cleanLine, "ipversion_prefer:"))
 				if n, err := strconv.Atoi(val); err == nil {
 					cfg.IpVersionPrefer = n
 				}
-			} else if strings.HasPrefix(trimmed, "fixed_domain_ttl:") {
-				val := strings.TrimSpace(strings.TrimPrefix(trimmed, "fixed_domain_ttl:"))
+			} else if strings.HasPrefix(cleanLine, "fixed_domain_ttl:") {
+				val := strings.TrimSpace(strings.TrimPrefix(cleanLine, "fixed_domain_ttl:"))
 				if n, err := strconv.Atoi(val); err == nil {
 					cfg.FixedDomainTTL = n
 				}
-			} else if strings.HasPrefix(trimmed, "optimistic_cache:") {
-				val := strings.TrimSpace(strings.TrimPrefix(trimmed, "optimistic_cache:"))
+			} else if strings.HasPrefix(cleanLine, "optimistic_cache:") {
+				val := strings.TrimSpace(strings.TrimPrefix(cleanLine, "optimistic_cache:"))
 				cfg.OptimisticCache = strings.EqualFold(val, "true")
+			} else if cleanLine != "" {
+				cfg.RawExtraLines = append(cfg.RawExtraLines, raw)
 			}
 		}
 	}
@@ -385,6 +541,9 @@ func parseDnsBlock(lines []string) DnsConfig {
 func serializeDnsBlock(dns DnsConfig) string {
 	var sb strings.Builder
 	sb.WriteString("dns {\n")
+	if strings.TrimSpace(dns.Bind) != "" {
+		sb.WriteString(fmt.Sprintf("    bind: '%s'\n", strings.Trim(strings.TrimSpace(dns.Bind), "'\"")))
+	}
 	if dns.IpVersionPrefer > 0 {
 		sb.WriteString(fmt.Sprintf("    ipversion_prefer: %d\n", dns.IpVersionPrefer))
 	}
@@ -393,6 +552,11 @@ func serializeDnsBlock(dns DnsConfig) string {
 	}
 	if dns.OptimisticCache {
 		sb.WriteString("    optimistic_cache: true\n")
+	}
+	for _, extra := range dns.RawExtraLines {
+		if strings.TrimSpace(extra) != "" {
+			sb.WriteString(extra + "\n")
+		}
 	}
 
 	upstreams := dns.Upstreams
@@ -411,7 +575,10 @@ func serializeDnsBlock(dns DnsConfig) string {
 
 	sb.WriteString("    routing {\n        request {\n")
 	for _, r := range dns.RequestRules {
-		sb.WriteString(fmt.Sprintf("            %s -> %s\n", r.Condition, r.Target))
+		if strings.TrimSpace(r.Condition) == "" || strings.TrimSpace(r.Target) == "" {
+			continue
+		}
+		sb.WriteString(fmt.Sprintf("            %s -> %s\n", strings.TrimSpace(r.Condition), strings.TrimSpace(r.Target)))
 	}
 	fb := dns.Fallback
 	if fb == "" && len(upstreams) > 0 {
@@ -420,12 +587,48 @@ func serializeDnsBlock(dns DnsConfig) string {
 	if fb != "" {
 		sb.WriteString(fmt.Sprintf("            fallback: %s\n", fb))
 	}
-	sb.WriteString("        }\n    }\n}\n")
+	sb.WriteString("        }\n")
+
+	if len(dns.ResponseRules) > 0 || strings.TrimSpace(dns.ResponseFallback) != "" {
+		sb.WriteString("        response {\n")
+		for _, r := range dns.ResponseRules {
+			if strings.TrimSpace(r.Condition) == "" || strings.TrimSpace(r.Target) == "" {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("            %s -> %s\n", strings.TrimSpace(r.Condition), strings.TrimSpace(r.Target)))
+		}
+		respFb := strings.TrimSpace(dns.ResponseFallback)
+		if respFb == "" {
+			respFb = "accept"
+		}
+		sb.WriteString(fmt.Sprintf("            fallback: %s\n", respFb))
+		sb.WriteString("        }\n")
+	}
+
+	sb.WriteString("    }\n}\n")
 	return sb.String()
+}
+
+func formatDaeScalar(v string) string {
+	if strings.ContainsAny(v, " ,:") {
+		return fmt.Sprintf("'%s'", strings.Trim(v, "'\""))
+	}
+	return v
 }
 
 func serializeModelToDae(model DaeConfigModel) string {
 	var sb strings.Builder
+
+	// Include block (lossless preservation)
+	if len(model.IncludeLines) > 0 {
+		sb.WriteString("include {\n")
+		for _, inc := range model.IncludeLines {
+			if strings.TrimSpace(inc) != "" {
+				sb.WriteString("    " + strings.TrimSpace(inc) + "\n")
+			}
+		}
+		sb.WriteString("}\n\n")
+	}
 
 	// Global block
 	sb.WriteString("global {\n")
@@ -437,22 +640,19 @@ func serializeModelToDae(model DaeConfigModel) string {
 	writtenGlobals := make(map[string]bool)
 	for _, k := range standardGlobals {
 		if v, ok := model.Globals[k]; ok && v != "" {
-			if strings.Contains(v, " ") || strings.Contains(v, ",") || strings.Contains(v, ":") {
-				sb.WriteString(fmt.Sprintf("    %s: '%s'\n", k, v))
-			} else {
-				sb.WriteString(fmt.Sprintf("    %s: %s\n", k, v))
-			}
+			sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeScalar(v)))
 			writtenGlobals[k] = true
 		}
 	}
-	for k, v := range model.Globals {
-		if !writtenGlobals[k] && v != "" {
-			if strings.Contains(v, " ") || strings.Contains(v, ",") || strings.Contains(v, ":") {
-				sb.WriteString(fmt.Sprintf("    %s: '%s'\n", k, v))
-			} else {
-				sb.WriteString(fmt.Sprintf("    %s: %s\n", k, v))
-			}
+	var extraKeys []string
+	for k := range model.Globals {
+		if !writtenGlobals[k] && model.Globals[k] != "" {
+			extraKeys = append(extraKeys, k)
 		}
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeScalar(model.Globals[k])))
 	}
 	sb.WriteString("}\n\n")
 
@@ -465,11 +665,11 @@ func serializeModelToDae(model DaeConfigModel) string {
 		sb.WriteString("}\n\n")
 	}
 
-	// Node block
+	// Node block (supports standard URLs and chain nodes)
 	if len(model.Nodes) > 0 {
 		sb.WriteString("node {\n")
 		for _, n := range model.Nodes {
-			sb.WriteString(fmt.Sprintf("    %s: '%s'\n", n.Key, n.URL))
+			sb.WriteString(fmt.Sprintf("    %s: '%s'\n", n.Key, strings.Trim(n.URL, "'\"")))
 		}
 		sb.WriteString("}\n\n")
 	}
@@ -497,6 +697,16 @@ func serializeModelToDae(model DaeConfigModel) string {
 			if g.Policy != "" {
 				sb.WriteString(fmt.Sprintf("        policy: %s\n", g.Policy))
 			}
+			if len(g.ExtraSettings) > 0 {
+				var gKeys []string
+				for k := range g.ExtraSettings {
+					gKeys = append(gKeys, k)
+				}
+				sort.Strings(gKeys)
+				for _, k := range gKeys {
+					sb.WriteString(fmt.Sprintf("        %s: %s\n", k, formatDaeScalar(g.ExtraSettings[k])))
+				}
+			}
 			sb.WriteString("    }\n\n")
 		}
 		sb.WriteString("}\n\n")
@@ -510,13 +720,25 @@ func serializeModelToDae(model DaeConfigModel) string {
 			if r.Disabled {
 				prefix = "    # [disabled] "
 			}
+			commentSuffix := ""
+			if strings.TrimSpace(r.Comment) != "" {
+				commentSuffix = " # " + strings.TrimSpace(r.Comment)
+			}
 			if r.Condition == "fallback" {
-				sb.WriteString(fmt.Sprintf("%sfallback: %s\n", prefix, r.Target))
+				sb.WriteString(fmt.Sprintf("%sfallback: %s%s\n", prefix, r.Target, commentSuffix))
 			} else {
-				sb.WriteString(fmt.Sprintf("%s%s -> %s\n", prefix, r.Condition, r.Target))
+				sb.WriteString(fmt.Sprintf("%s%s -> %s%s\n", prefix, r.Condition, r.Target, commentSuffix))
 			}
 		}
 		sb.WriteString("}\n")
+	}
+
+	// Preserve any unknown top-level blocks losslessly
+	if len(model.RawOtherLines) > 0 {
+		sb.WriteString("\n")
+		for _, line := range model.RawOtherLines {
+			sb.WriteString(line + "\n")
+		}
 	}
 
 	return strings.TrimSpace(sb.String()) + "\n"

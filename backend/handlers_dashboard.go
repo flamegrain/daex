@@ -297,6 +297,7 @@ func registerDashboardRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("DELETE /api/diagnostics/connectivity/targets/{id}", handleDeleteConnectivityTarget(o.DaeConfig))
 	mux.HandleFunc("GET /api/diagnostics/egress", handleCheckEgressIP())
 	mux.HandleFunc("POST /api/diagnostics/domain-check", handleDomainDiagnostics(o))
+	mux.HandleFunc("POST /api/diagnostics/unlock-check", handleUnlockCheck())
 
 	// 2.3.3 System network interfaces for wizard and config
 	mux.HandleFunc("GET /api/system/interfaces", func(w http.ResponseWriter, r *http.Request) {

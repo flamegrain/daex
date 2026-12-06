@@ -2,6 +2,12 @@ import { ref, computed, type Ref } from 'vue'
 import { t } from '../../composables/useSettings'
 import { toast, askConfirm } from '../../composables/useToast'
 import type { RoutingPreset } from '../../utils/routingPresets'
+import {
+  buildCompositeFilterExpression,
+  parseCompositeFilterExpression,
+  matchNodesByFilterLines,
+  normalizeKeywordList
+} from '../../utils/groupFilterMatcher'
 import type {
   DaeConfigModel,
   ConfigNodeItem,
@@ -136,26 +142,40 @@ export function useConfigModals(params: {
     name: '',
     sourceType: 'sub',
     selectedSubTag: '',
+    includeKeywordsText: '',
+    excludeKeywordsText: '',
     selectedNodeKeys: [],
     policyMode: 'min_moving_avg',
     fixedNodeIndex: 0,
     customFilterText: ''
   })
 
-  const groupCandidateNodes = computed<OverviewNodeItem[]>(() => {
+  const generatedFilters = computed(() => {
     if (editingGroup.value.sourceType === 'sub') {
-      const sub = editingGroup.value.selectedSubTag.toLowerCase()
-      if (!sub) return []
-      const matched = availableNodes.value.filter(n => n.key.toLowerCase().includes(sub) || n.name.toLowerCase().includes(sub))
-      if (matched.length === 0 && availableSubscriptions.value.length === 1) return availableNodes.value
-      return matched
+      const expr = buildCompositeFilterExpression({
+        subTag: editingGroup.value.selectedSubTag,
+        includeKeywords: normalizeKeywordList(editingGroup.value.includeKeywordsText),
+        excludeKeywords: normalizeKeywordList(editingGroup.value.excludeKeywordsText)
+      })
+      return expr ? [expr] : []
     }
+    if (editingGroup.value.sourceType === 'nodes') {
+      return editingGroup.value.selectedNodeKeys.length > 0 ? [`name(${editingGroup.value.selectedNodeKeys.join(', ')})`] : []
+    }
+    return editingGroup.value.customFilterText
+      .split('\n')
+      .map(s => s.trim().replace(/^filter:\s*/, ''))
+      .filter(Boolean)
+  })
+
+  const groupCandidateNodes = computed<OverviewNodeItem[]>(() => {
     if (editingGroup.value.sourceType === 'nodes') {
       return editingGroup.value.selectedNodeKeys
         .map(k => availableNodes.value.find(n => n.key === k))
         .filter(Boolean) as OverviewNodeItem[]
     }
-    return availableNodes.value
+    const singleSubFallback = availableSubscriptions.value.length === 1
+    return matchNodesByFilterLines(availableNodes.value, generatedFilters.value, singleSubFallback)
   })
 
   const filteredAllNodes = computed<OverviewNodeItem[]>(() => {
@@ -173,19 +193,6 @@ export function useConfigModals(params: {
   const generatedPolicyString = computed(() =>
     editingGroup.value.policyMode === 'fixed' ? `fixed(${editingGroup.value.fixedNodeIndex})` : editingGroup.value.policyMode
   )
-
-  const generatedFilters = computed(() => {
-    if (editingGroup.value.sourceType === 'sub') {
-      return editingGroup.value.selectedSubTag ? [`subtag(${editingGroup.value.selectedSubTag})`] : []
-    }
-    if (editingGroup.value.sourceType === 'nodes') {
-      return editingGroup.value.selectedNodeKeys.length > 0 ? [`name(${editingGroup.value.selectedNodeKeys.join(', ')})`] : []
-    }
-    return editingGroup.value.customFilterText
-      .split('\n')
-      .map(s => s.trim().replace(/^filter:\s*/, ''))
-      .filter(Boolean)
-  })
 
   const groupDaePreview = computed(() => {
     const name = editingGroup.value.name.trim() || 'my_group'
@@ -221,6 +228,8 @@ export function useConfigModals(params: {
       name: '',
       sourceType: defaultSub ? 'sub' : availableNodes.value.length > 0 ? 'nodes' : 'custom',
       selectedSubTag: defaultSub,
+      includeKeywordsText: '',
+      excludeKeywordsText: '',
       selectedNodeKeys: availableNodes.value.slice(0, 3).map(n => n.key),
       policyMode: 'min_moving_avg',
       fixedNodeIndex: 0,
@@ -235,14 +244,19 @@ export function useConfigModals(params: {
     groupModalMode.value = 'edit'
     let sourceType: 'sub' | 'nodes' | 'custom' = 'custom'
     let selectedSubTag = ''
+    let includeKeywordsText = ''
+    let excludeKeywordsText = ''
     let selectedNodeKeys: string[] = []
     const customFilterText = (g.filters || []).join('\n')
 
-    if (g.filters && g.filters.length > 0) {
+    if (g.filters && g.filters.length === 1) {
       const first = g.filters[0].trim()
-      if (first.startsWith('subtag(') && first.endsWith(')')) {
+      const parsedComp = parseCompositeFilterExpression(first)
+      if (parsedComp && (parsedComp.subTag || parsedComp.includeKeywords.length > 0 || parsedComp.excludeKeywords.length > 0)) {
         sourceType = 'sub'
-        selectedSubTag = first.slice(7, -1).trim().replace(/['"]/g, '')
+        selectedSubTag = parsedComp.subTag
+        includeKeywordsText = parsedComp.includeKeywords.join(', ')
+        excludeKeywordsText = parsedComp.excludeKeywords.join(', ')
       } else if (first.startsWith('name(') && first.endsWith(')') && !first.includes('keyword:')) {
         sourceType = 'nodes'
         selectedNodeKeys = first.slice(5, -1).split(',').map(s => s.trim().replace(/['"]/g, '')).filter(Boolean)
@@ -263,6 +277,8 @@ export function useConfigModals(params: {
       name: g.name,
       sourceType,
       selectedSubTag: selectedSubTag || availableSubscriptions.value[0]?.tag || '',
+      includeKeywordsText,
+      excludeKeywordsText,
       selectedNodeKeys,
       policyMode,
       fixedNodeIndex,
@@ -499,6 +515,7 @@ export function useConfigModals(params: {
     deleteNode,
 
     fetchNodesOverview,
+    availableNodes,
     availableSubscriptions,
     groupCandidateNodes,
     filteredAllNodes,

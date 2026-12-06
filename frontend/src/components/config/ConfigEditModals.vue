@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import {
   Layers,
   Radio,
@@ -15,9 +16,16 @@ import {
   Info,
   Trash2,
   Plus,
-  Copy
+  Copy,
+  Link2,
+  ArrowRight
 } from 'lucide-vue-next'
 import { t } from '../../composables/useSettings'
+import {
+  REGION_FILTER_PRESETS,
+  INFO_NODE_EXCLUDE_KEYWORDS,
+  normalizeKeywordList
+} from '../../utils/groupFilterMatcher'
 import type { RoutingPreset, SyntaxDocSection } from '../../utils/routingPresets'
 import type {
   ConfigNodeItem,
@@ -29,11 +37,12 @@ import type {
   ConditionBuilderItem
 } from './types'
 
-defineProps<{
+const props = defineProps<{
   // Node Modal
   showNodeModal: boolean
   nodeModalMode: 'add' | 'edit'
   editingNode: ConfigNodeItem
+  availableNodes: OverviewNodeItem[]
 
   // Group Modal
   showGroupModal: boolean
@@ -87,6 +96,72 @@ defineEmits<{
   (e: 'close-sub'): void
   (e: 'save-sub'): void
 }>()
+
+// Chain Proxy visual builder state inside Node Modal
+const nodeInputKind = ref<'url' | 'chain'>('url')
+const chainHop1 = ref('')
+const chainHop2 = ref('')
+const chainHop3 = ref('')
+
+function syncChainToNodeUrl() {
+  const hops = [chainHop1.value, chainHop2.value, chainHop3.value].map(h => h.trim()).filter(Boolean)
+  if (hops.length >= 2) {
+    props.editingNode.url = hops.join(' -> ')
+    props.editingNode.protocol = 'CHAIN'
+  }
+}
+
+watch(
+  () => props.showNodeModal,
+  (open) => {
+    if (!open) return
+    const raw = (props.editingNode.url || '').trim()
+    if (raw.includes('->')) {
+      nodeInputKind.value = 'chain'
+      const parts = raw.replace(/^chain:\s*/i, '').split('->').map(s => s.trim()).filter(Boolean)
+      chainHop1.value = parts[0] || ''
+      chainHop2.value = parts[1] || ''
+      chainHop3.value = parts[2] || ''
+    } else {
+      nodeInputKind.value = 'url'
+      chainHop1.value = props.availableNodes[0]?.key || ''
+      chainHop2.value = props.availableNodes[1]?.key || ''
+      chainHop3.value = ''
+    }
+  }
+)
+
+function switchNodeInputKind(kind: 'url' | 'chain') {
+  nodeInputKind.value = kind
+  if (kind === 'chain') {
+    if (!chainHop1.value && props.availableNodes.length > 0) chainHop1.value = props.availableNodes[0].key
+    if (!chainHop2.value && props.availableNodes.length > 1) chainHop2.value = props.availableNodes[1].key
+    syncChainToNodeUrl()
+  }
+}
+
+// Group composite filter helpers
+function isRegionPresetActive(keywords: string[]): boolean {
+  const cur = new Set(normalizeKeywordList(props.editingGroup.includeKeywordsText).map(s => s.toLowerCase()))
+  return keywords.some(k => cur.has(k.toLowerCase()))
+}
+
+function toggleRegionPreset(keywords: string[]) {
+  const cur = normalizeKeywordList(props.editingGroup.includeKeywordsText)
+  const lowerSet = new Set(cur.map(s => s.toLowerCase()))
+  const active = keywords.some(k => lowerSet.has(k.toLowerCase()))
+  if (active) {
+    const removeSet = new Set(keywords.map(k => k.toLowerCase()))
+    props.editingGroup.includeKeywordsText = cur.filter(k => !removeSet.has(k.toLowerCase())).join(', ')
+  } else {
+    props.editingGroup.includeKeywordsText = normalizeKeywordList([...cur, ...keywords]).join(', ')
+  }
+}
+
+function applyExcludeInfoNodes() {
+  const cur = normalizeKeywordList(props.editingGroup.excludeKeywordsText)
+  props.editingGroup.excludeKeywordsText = normalizeKeywordList([...cur, ...INFO_NODE_EXCLUDE_KEYWORDS]).join(', ')
+}
 </script>
 
 <template>
@@ -102,10 +177,76 @@ defineEmits<{
           <label>{{ t('config.field.node_key') }}</label>
           <input v-model="editingNode.key" :disabled="nodeModalMode === 'edit'" :placeholder="t('config.field.node_key_ph')" />
         </div>
-        <div class="field">
+
+        <!-- Single URL vs Chain Proxy Toggle -->
+        <div class="source-type-switcher" style="margin-bottom: 12px;">
+          <button type="button" class="source-tab-btn" :class="{ active: nodeInputKind === 'url' }" @click="switchNodeInputKind('url')">
+            <Server class="tab-icon" :size="14" />
+            <span>{{ t('config.node_mode_single') }}</span>
+          </button>
+          <button type="button" class="source-tab-btn" :class="{ active: nodeInputKind === 'chain' }" @click="switchNodeInputKind('chain')">
+            <Link2 class="tab-icon" :size="14" />
+            <span>{{ t('config.node_mode_chain') }}</span>
+          </button>
+        </div>
+
+        <div v-if="nodeInputKind === 'url'" class="field">
           <label>{{ t('config.field.node_link') }}</label>
           <textarea v-model="editingNode.url" rows="3" :placeholder="t('config.field.node_link_ph')"></textarea>
         </div>
+
+        <div v-else class="chain-builder-box">
+          <p class="chain-hint">{{ t('config.chain_desc') }}</p>
+          <div class="chain-hops-grid">
+            <div class="field">
+              <label>{{ t('config.chain_hop1') }}</label>
+              <input
+                v-model="chainHop1"
+                list="daex-node-keys-list"
+                class="form-control mono"
+                :placeholder="t('config.chain_hop_ph')"
+                @input="syncChainToNodeUrl"
+              />
+            </div>
+            <div class="field">
+              <label>{{ t('config.chain_hop2') }}</label>
+              <input
+                v-model="chainHop2"
+                list="daex-node-keys-list"
+                class="form-control mono"
+                :placeholder="t('config.chain_hop_ph')"
+                @input="syncChainToNodeUrl"
+              />
+            </div>
+            <div class="field">
+              <label>{{ t('config.chain_hop3') }}</label>
+              <input
+                v-model="chainHop3"
+                list="daex-node-keys-list"
+                class="form-control mono"
+                :placeholder="t('config.chain_hop_opt_ph')"
+                @input="syncChainToNodeUrl"
+              />
+            </div>
+          </div>
+          <datalist id="daex-node-keys-list">
+            <option v-for="n in availableNodes" :key="n.key" :value="n.key">{{ n.flag }} {{ n.name }}</option>
+          </datalist>
+          <div class="chain-preview-strip mono">
+            <span class="chain-hop-pill">{{ chainHop1 || '?' }}</span>
+            <ArrowRight :size="13" />
+            <span class="chain-hop-pill">{{ chainHop2 || '?' }}</span>
+            <template v-if="chainHop3">
+              <ArrowRight :size="13" />
+              <span class="chain-hop-pill">{{ chainHop3 }}</span>
+            </template>
+          </div>
+          <div class="field" style="margin-top: 8px;">
+            <label>{{ t('config.chain_raw_expr') }}</label>
+            <input v-model="editingNode.url" class="form-control mono" placeholder="entry_node -> exit_node" />
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button class="btn btn-secondary" @click="$emit('close-node')">{{ t('common.cancel') }}</button>
           <button class="btn btn-primary" @click="$emit('save-node')">{{ t('common.save') }}</button>
@@ -189,13 +330,51 @@ defineEmits<{
             <div v-else class="field">
               <label>{{ t('config.group.select_sub') }}:</label>
               <select v-model="editingGroup.selectedSubTag" class="form-control">
+                <option value="">{{ t('config.group.all_subs_opt') }}</option>
                 <option v-for="s in availableSubscriptions" :key="s.tag" :value="s.tag">
                   📡 {{ s.tag }} ({{ s.nodeCount > 0 ? `共 ${s.nodeCount} 个节点` : '订阅源' }})
                 </option>
               </select>
-              <div class="sub-matched-stats">
-                <span class="stat-pill">{{ t('config.group.candidate_count', { count: groupCandidateNodes.length }) }}</span>
-                <span class="filter-code-preview mono">生成语法: subtag({{ editingGroup.selectedSubTag }})</span>
+
+              <!-- Composite Keyword Filter Builder -->
+              <div class="composite-filter-box">
+                <div class="region-chips-row">
+                  <span class="quick-names-lbl">{{ t('config.group.region_quick') }}:</span>
+                  <button
+                    v-for="rp in REGION_FILTER_PRESETS"
+                    :key="rp.id"
+                    type="button"
+                    class="quick-name-btn"
+                    :class="{ active: isRegionPresetActive(rp.keywords) }"
+                    @click="toggleRegionPreset(rp.keywords)"
+                  >
+                    {{ rp.label }}
+                  </button>
+                </div>
+
+                <div class="composite-inputs-grid">
+                  <div class="field">
+                    <label>{{ t('config.group.include_kw_label') }}</label>
+                    <input
+                      v-model="editingGroup.includeKeywordsText"
+                      class="form-control"
+                      :placeholder="t('config.group.include_kw_ph')"
+                    />
+                  </div>
+                  <div class="field">
+                    <div class="label-with-action">
+                      <label>{{ t('config.group.exclude_kw_label') }}</label>
+                      <button type="button" class="btn-text-xs" @click="applyExcludeInfoNodes">
+                        <Sparkles :size="11" /> {{ t('config.group.exclude_info_preset') }}
+                      </button>
+                    </div>
+                    <input
+                      v-model="editingGroup.excludeKeywordsText"
+                      class="form-control"
+                      :placeholder="t('config.group.exclude_kw_ph')"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -246,6 +425,27 @@ defineEmits<{
               class="form-control mono"
               :placeholder="t('config.field.group_filters_ph')"
             ></textarea>
+          </div>
+
+          <!-- Live Matched Nodes Preview (for all filter modes) -->
+          <div class="live-match-preview">
+            <div class="live-match-head">
+              <span class="stat-pill" :class="{ warn: groupCandidateNodes.length === 0 }">
+                {{ t('config.group.live_match_count', { matched: groupCandidateNodes.length, total: availableNodes.length }) }}
+              </span>
+              <span v-if="groupCandidateNodes.length === 0" class="t-warn t-small">
+                {{ t('config.group.live_match_empty') }}
+              </span>
+            </div>
+            <div v-if="groupCandidateNodes.length > 0" class="live-match-chips">
+              <span v-for="n in groupCandidateNodes.slice(0, 14)" :key="n.key" class="match-node-chip">
+                <span>{{ n.flag || '🌐' }}</span>
+                <span class="truncate">{{ n.name || n.key }}</span>
+              </span>
+              <span v-if="groupCandidateNodes.length > 14" class="match-node-chip more">
+                +{{ groupCandidateNodes.length - 14 }}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -596,3 +796,104 @@ defineEmits<{
     </div>
   </div>
 </template>
+
+<style scoped>
+.chain-builder-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.chain-hint {
+  margin: 0 0 10px 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.chain-hops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.chain-preview-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  color: var(--text-1);
+}
+.chain-hop-pill {
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.composite-filter-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.region-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.composite-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.label-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.live-match-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.live-match-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.live-match-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.match-node-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.match-node-chip.more {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+</style>

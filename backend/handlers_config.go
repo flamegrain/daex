@@ -54,6 +54,15 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 
 	mux.HandleFunc("GET /api/subscriptions/meta", handleGetSubscriptionsMeta(o))
 	mux.HandleFunc("POST /api/subscriptions/refresh", handleRefreshSubscriptions(o))
+	mux.HandleFunc("GET /api/settings/subscriptions", handleGetSubFetchSettings(o))
+	mux.HandleFunc("POST /api/settings/subscriptions", handleSaveSubFetchSettings(o))
+	mux.HandleFunc("POST /api/subscriptions/auto-refresh-now", handleSafeSubAutoRefreshNow(o))
+
+	mux.HandleFunc("GET /api/routing/mode", handleGetRoutingMode(o))
+	mux.HandleFunc("POST /api/routing/mode", handleSwitchRoutingMode(o))
+
+	mux.HandleFunc("GET /api/devices/aliases", handleGetLANDeviceAliases(o))
+	mux.HandleFunc("POST /api/devices/aliases", handleSaveLANDeviceAlias(o))
 
 	mux.HandleFunc("GET /api/config/rollback-status", handleGetRollbackStatus())
 	mux.HandleFunc("POST /api/config/confirm-apply", handleConfirmApply())

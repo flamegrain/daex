@@ -9,20 +9,21 @@ import {
   GitFork,
   BookOpen,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  ShieldCheck
 } from 'lucide-vue-next'
 import { t } from '../../composables/useSettings'
 import ConfigErrorBanner from './ConfigErrorBanner.vue'
 import type { DnsConfig, ErrorLineInfo } from './types'
 
-defineProps<{
+const props = defineProps<{
   dns: DnsConfig
   hasError: boolean
   errorLineInfo: ErrorLineInfo | null
   errorMessage?: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'dirty'): void
   (e: 'locate', line?: number): void
   (e: 'add-upstream'): void
@@ -34,6 +35,48 @@ defineEmits<{
 }>()
 
 const showDnsSyntaxDoc = ref(false)
+
+function ensureResponseRules() {
+  if (!props.dns.responseRules) props.dns.responseRules = []
+  if (!props.dns.responseFallback) props.dns.responseFallback = 'accept'
+}
+
+function addResponseRule(condition = '', target = '') {
+  ensureResponseRules()
+  const fallbackUpstream = props.dns.fallback || props.dns.upstreams[props.dns.upstreams.length - 1]?.tag || 'googledns'
+  props.dns.responseRules!.push({
+    condition: condition || '!qname(geosite:cn) && ip(geoip:private)',
+    target: target || fallbackUpstream
+  })
+  emit('dirty')
+}
+
+function removeResponseRule(idx: number) {
+  props.dns.responseRules?.splice(idx, 1)
+  emit('dirty')
+}
+
+function moveResponseRule(idx: number, dir: 'up' | 'down') {
+  const list = props.dns.responseRules
+  if (!list) return
+  const targetIdx = dir === 'up' ? idx - 1 : idx + 1
+  if (targetIdx < 0 || targetIdx >= list.length) return
+  const [item] = list.splice(idx, 1)
+  list.splice(targetIdx, 0, item)
+  emit('dirty')
+}
+
+function applyAntiPollutionPreset() {
+  ensureResponseRules()
+  const overseas = props.dns.fallback || props.dns.upstreams.find(u => /google|cf|cloudflare|quad|oversea/i.test(u.tag))?.tag || props.dns.upstreams[props.dns.upstreams.length - 1]?.tag || 'googledns'
+  props.dns.responseRules = [
+    { condition: `upstream(${overseas})`, target: 'accept' },
+    { condition: 'ip(geoip:private) && !qname(geosite:cn)', target: overseas },
+    { condition: '!qname(geosite:cn) && !ip(geoip:cn)', target: overseas }
+  ]
+  props.dns.responseFallback = 'accept'
+  emit('dirty')
+}
 </script>
 
 <template>
@@ -85,6 +128,17 @@ const showDnsSyntaxDoc = ref(false)
             :placeholder="t('dns.fixed_ttl_ph')"
             min="0"
           />
+        </div>
+
+        <div class="form-group">
+          <label>{{ t('dns.bind_addr') }}</label>
+          <input
+            v-model="dns.bind"
+            class="mono"
+            @input="$emit('dirty')"
+            :placeholder="t('dns.bind_addr_ph')"
+          />
+          <span class="field-hint">{{ t('dns.bind_addr_desc') }}</span>
         </div>
 
         <div class="form-group">
@@ -275,6 +329,76 @@ const showDnsSyntaxDoc = ref(false)
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- DNS Response Anti-Pollution Routing (routing.response) -->
+    <div class="dns-panel-box mt-4">
+      <div class="panel-header-row mb-3">
+        <div>
+          <h4 class="dns-panel-title">
+            <ShieldCheck :size="14" class="text-ok mr-1" />
+            {{ t('dns.resp_routing_title') }} ({{ dns.responseRules?.length || 0 }})
+          </h4>
+          <p class="text-xs text-muted">{{ t('dns.resp_routing_desc') }}</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button class="btn btn-secondary btn-sm" @click="applyAntiPollutionPreset">
+            <ShieldCheck :size="13" /> {{ t('dns.resp_preset_btn') }}
+          </button>
+          <button class="btn btn-primary btn-sm" @click="addResponseRule()">
+            <Plus :size="13" /> {{ t('dns.resp_add_rule') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="(dns.responseRules?.length || 0) > 0" class="table-wrap mb-3">
+        <table class="dns-table">
+          <thead>
+            <tr>
+              <th style="width: 50px">#</th>
+              <th>{{ t('dns.col_rule_cond') }}</th>
+              <th style="width: 220px">{{ t('dns.resp_col_action') }}</th>
+              <th style="width: 140px; text-align: right">{{ t('routing.col_order') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(rr, rrIdx) in dns.responseRules" :key="rrIdx">
+              <td class="idx-cell">{{ rrIdx + 1 }}</td>
+              <td>
+                <input v-model="rr.condition" class="form-control form-control-sm mono" placeholder="ip(geoip:private) && !qname(geosite:cn)" @input="$emit('dirty')" />
+              </td>
+              <td>
+                <select v-model="rr.target" class="form-control form-control-sm" @change="$emit('dirty')">
+                  <option value="accept">accept ({{ t('dns.resp_accept') }})</option>
+                  <option value="reject">reject ({{ t('dns.resp_reject') }})</option>
+                  <option v-for="u in dns.upstreams" :key="u.tag" :value="u.tag">{{ u.tag }} ({{ t('dns.resp_requery') }})</option>
+                </select>
+              </td>
+              <td style="text-align: right" class="row-action-cell">
+                <button class="btn-icon" :disabled="rrIdx === 0" @click="moveResponseRule(rrIdx, 'up')">
+                  <ArrowUp :size="12" />
+                </button>
+                <button class="btn-icon" :disabled="rrIdx === (dns.responseRules?.length || 1) - 1" @click="moveResponseRule(rrIdx, 'down')">
+                  <ArrowDown :size="12" />
+                </button>
+                <button class="btn-icon delete" @click="removeResponseRule(rrIdx)">
+                  <Trash2 :size="12" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="form-group" style="max-width: 320px;">
+        <label>{{ t('dns.resp_fallback') }}</label>
+        <select v-model="dns.responseFallback" @change="$emit('dirty')">
+          <option value="">{{ t('dns.resp_disabled') }}</option>
+          <option value="accept">accept ({{ t('dns.resp_accept') }})</option>
+          <option value="reject">reject ({{ t('dns.resp_reject') }})</option>
+          <option v-for="u in dns.upstreams" :key="u.tag" :value="u.tag">{{ u.tag }}</option>
+        </select>
       </div>
     </div>
   </div>

@@ -35,11 +35,14 @@ export interface ConfigGroupItem {
   name: string
   policy: string
   filters: string[]
+  extraSettings?: Record<string, string>
 }
 
 export interface ConfigRouteRule {
   condition: string
   target: string
+  disabled?: boolean
+  comment?: string
 }
 
 export interface DnsUpstreamItem {
@@ -53,12 +56,16 @@ export interface DnsRequestRule {
 }
 
 export interface DnsConfig {
+  bind?: string
   ipVersionPrefer: number
   fixedDomainTTL: number
   optimisticCache: boolean
   upstreams: DnsUpstreamItem[]
   requestRules: DnsRequestRule[]
   fallback: string
+  responseRules?: DnsRequestRule[]
+  responseFallback?: string
+  rawExtraLines?: string[]
 }
 
 export interface DaeConfigModel {
@@ -68,6 +75,7 @@ export interface DaeConfigModel {
   dns: DnsConfig
   groups: ConfigGroupItem[]
   routingRules: ConfigRouteRule[]
+  includeLines?: string[]
   rawDnsBlock: string
   rawOtherLines?: string[]
 }
@@ -104,6 +112,8 @@ export interface EditingGroupState {
   name: string
   sourceType: 'sub' | 'nodes' | 'custom'
   selectedSubTag: string
+  includeKeywordsText: string
+  excludeKeywordsText: string
   selectedNodeKeys: string[]
   customFilterText: string
   policyMode: 'min_moving_avg' | 'min_avg10' | 'min' | 'random' | 'fixed'

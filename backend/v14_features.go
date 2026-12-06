@@ -323,6 +323,10 @@ type LANDeviceItem struct {
 	IP            string         `json:"ip"`
 	MAC           string         `json:"mac,omitempty"`
 	Interface     string         `json:"iface,omitempty"`
+	Alias         string         `json:"alias,omitempty"`
+	Icon          string         `json:"icon,omitempty"`
+	BoundAction   string         `json:"boundAction,omitempty"`
+	BoundBy       string         `json:"boundBy,omitempty"` // "mac" | "sip"
 	ConnCount     int            `json:"connCount"`
 	Outbounds     map[string]int `json:"outbounds"`
 	RecentDomains []string       `json:"recentDomains"`
@@ -436,12 +440,14 @@ func handleGetLANDevices(o Options) http.HandlerFunc {
 		events := parseConnectionEventsFromLogs(svc, 1500)
 		arp := readARPTable("/proc/net/arp")
 		devices := aggregateLANDevices(events, arp)
+		devices, groups := enrichLANDevices(devices, o.DaeConfig)
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"total":     len(devices),
-			"devices":   devices,
-			"updatedAt": time.Now().Format("2006-01-02 15:04:05"),
+			"ok":              true,
+			"total":           len(devices),
+			"devices":         devices,
+			"availableGroups": groups,
+			"updatedAt":       time.Now().Format("2006-01-02 15:04:05"),
 		})
 	}
 }

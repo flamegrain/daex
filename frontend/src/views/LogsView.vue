@@ -23,7 +23,8 @@ import {
   ChevronDown,
   X,
   Plus,
-  Laptop
+  Laptop,
+  Pencil
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
@@ -60,6 +61,10 @@ interface LANDeviceItem {
   ip: string
   mac?: string
   iface?: string
+  alias?: string
+  icon?: string
+  boundAction?: string
+  boundBy?: string
   connCount: number
   outbounds: Record<string, number>
   recentDomains: string[]
@@ -71,9 +76,67 @@ const connEvents = ref<ConnectionAuditEvent[]>([])
 const connLoading = ref(false)
 const connSearch = ref('')
 const lanDevices = ref<LANDeviceItem[]>([])
+const deviceAvailableGroups = ref<string[]>(['proxy'])
 const devicesLoading = ref(false)
 const quickRuleMsg = ref('')
 const quickRuleBusy = ref('')
+
+// Inline device alias editor modal state
+const aliasEditOpen = ref(false)
+const aliasEditKey = ref('')
+const aliasEditIP = ref('')
+const aliasEditValue = ref('')
+const aliasEditIcon = ref('laptop')
+const aliasSaving = ref(false)
+
+const deviceIconOptions = [
+  { id: 'laptop', glyph: '💻' },
+  { id: 'phone', glyph: '📱' },
+  { id: 'tv', glyph: '📺' },
+  { id: 'server', glyph: '🖥️' },
+  { id: 'gamepad', glyph: '🎮' },
+  { id: 'iot', glyph: '📡' }
+]
+
+function getDeviceGlyph(icon?: string): string {
+  return deviceIconOptions.find(o => o.id === icon)?.glyph || '💻'
+}
+
+function openAliasEditor(dev: LANDeviceItem) {
+  aliasEditKey.value = (dev.mac || dev.ip || '').trim()
+  aliasEditIP.value = dev.ip
+  aliasEditValue.value = dev.alias || ''
+  aliasEditIcon.value = dev.icon || 'laptop'
+  aliasEditOpen.value = true
+}
+
+async function saveDeviceAlias() {
+  if (!aliasEditKey.value) return
+  aliasSaving.value = true
+  try {
+    const res = await fetch('/api/devices/aliases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: aliasEditKey.value,
+        alias: aliasEditValue.value.trim(),
+        icon: aliasEditIcon.value
+      })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      toast.success(t('logs.devices_alias_saved'))
+      aliasEditOpen.value = false
+      await fetchLANDevices()
+    } else {
+      toast.error(data.error || t('common.save_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    aliasSaving.value = false
+  }
+}
 
 const filteredConnections = computed(() => {
   const q = connSearch.value.trim().toLowerCase()
@@ -109,6 +172,9 @@ async function fetchLANDevices() {
     if (res.ok) {
       const data = await res.json()
       lanDevices.value = data.devices || []
+      if (Array.isArray(data.availableGroups) && data.availableGroups.length > 0) {
+        deviceAvailableGroups.value = data.availableGroups
+      }
     }
   } catch (e) {
     console.error('Fetch LAN devices error:', e)
@@ -117,18 +183,29 @@ async function fetchLANDevices() {
   }
 }
 
-async function addDeviceQuickRule(ip: string, action: 'direct' | 'proxy') {
-  if (!ip) return
-  quickRuleBusy.value = `sip-${ip}-${action}`
+async function setDevicePolicy(dev: LANDeviceItem, action: string) {
+  const useMac = Boolean(dev.mac && dev.mac.includes(':'))
+  const ident = useMac ? dev.mac! : dev.ip
+  if (!ident) return
+  quickRuleBusy.value = `dev-${dev.ip}`
   try {
     const res = await fetch('/api/connections/quick-rule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domain: ip, target: action, matchType: 'sip' })
+      body: JSON.stringify({
+        domain: ident,
+        target: action || '__remove__',
+        matchType: useMac ? 'mac' : 'sip'
+      })
     })
     const data = await res.json()
     if (res.ok && data.ok) {
-      toast.success(data.message || t('logs.devices_sip_added', { ip, action }))
+      toast.success(
+        action === '__remove__' || !action
+          ? t('logs.devices_policy_cleared', { target: dev.alias || dev.ip })
+          : t('logs.devices_policy_bound', { target: dev.alias || dev.ip, action })
+      )
+      await fetchLANDevices()
     } else {
       toast.error(data.error || t('logs.quick_failed'))
     }
@@ -775,9 +852,26 @@ onUnmounted(() => {
           </thead>
           <tbody>
             <tr v-for="dev in lanDevices" :key="dev.ip">
-              <td class="mono">
-                <div><strong>{{ dev.ip }}</strong></div>
-                <div v-if="dev.mac" class="t-caption mono">{{ dev.mac }} <span v-if="dev.iface">({{ dev.iface }})</span></div>
+              <td>
+                <div class="dev-name-line">
+                  <span v-if="dev.alias" class="dev-alias-text">
+                    <span>{{ getDeviceGlyph(dev.icon) }}</span>
+                    <strong>{{ dev.alias }}</strong>
+                  </span>
+                  <strong v-else class="mono">{{ dev.ip }}</strong>
+                  <button
+                    class="dev-edit-btn"
+                    :title="t('logs.devices_edit_alias')"
+                    @click="openAliasEditor(dev)"
+                  >
+                    <Pencil :size="11" />
+                  </button>
+                </div>
+                <div class="t-caption mono">
+                  <span v-if="dev.alias">{{ dev.ip }} · </span>
+                  <span v-if="dev.mac">{{ dev.mac }}</span>
+                  <span v-if="dev.iface"> ({{ dev.iface }})</span>
+                </div>
               </td>
               <td class="mono">{{ dev.connCount }}</td>
               <td>
@@ -796,22 +890,77 @@ onUnmounted(() => {
                 {{ (dev.recentDomains || []).slice(0, 5).join(', ') || '-' }}
               </td>
               <td style="text-align: right;">
-                <div class="quick-rule-btns">
-                  <button
-                    class="qr-btn direct"
-                    :disabled="!!quickRuleBusy"
-                    @click="addDeviceQuickRule(dev.ip, 'direct')"
-                  >{{ t('logs.devices_sip_direct') }}</button>
-                  <button
-                    class="qr-btn proxy"
-                    :disabled="!!quickRuleBusy"
-                    @click="addDeviceQuickRule(dev.ip, 'proxy')"
-                  >{{ t('logs.devices_sip_proxy') }}</button>
+                <div class="dev-policy-cell">
+                  <span v-if="dev.boundAction" class="dev-bound-tag mono" :title="t('logs.devices_bound_hint')">
+                    {{ (dev.boundBy || 'mac').toUpperCase() }}
+                  </span>
+                  <select
+                    class="ui-select dev-policy-select mono"
+                    :value="dev.boundAction || '__remove__'"
+                    :disabled="quickRuleBusy === `dev-${dev.ip}`"
+                    @change="(e) => setDevicePolicy(dev, (e.target as HTMLSelectElement).value)"
+                  >
+                    <option value="__remove__">{{ t('logs.devices_policy_default') }}</option>
+                    <option value="direct">{{ t('logs.devices_sip_direct') }} (direct)</option>
+                    <option value="block">{{ t('logs.quick_block') }} (block)</option>
+                    <option
+                      v-for="g in deviceAvailableGroups"
+                      :key="g"
+                      :value="g"
+                    >
+                      {{ g }}
+                    </option>
+                  </select>
                 </div>
               </td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <!-- Device Alias Edit Modal -->
+      <div v-if="aliasEditOpen" class="ui-modal-mask" @click.self="aliasEditOpen = false">
+        <div class="ui-modal sm">
+          <div class="ui-modal-head">
+            <h3>{{ t('logs.devices_edit_alias') }}</h3>
+            <button class="ui-btn icon sm ghost" @click="aliasEditOpen = false"><X :size="14" /></button>
+          </div>
+          <div class="ui-modal-body">
+            <div class="ui-field">
+              <label>{{ t('logs.devices_alias_key') }}</label>
+              <input :value="aliasEditKey" class="ui-input mono" disabled />
+            </div>
+            <div class="ui-field">
+              <label>{{ t('logs.devices_alias_name') }}</label>
+              <input
+                v-model="aliasEditValue"
+                class="ui-input"
+                :placeholder="t('logs.devices_alias_ph')"
+                @keydown.enter="saveDeviceAlias"
+              />
+            </div>
+            <div class="ui-field">
+              <label>{{ t('logs.devices_alias_icon') }}</label>
+              <div class="dev-icon-picker">
+                <button
+                  v-for="opt in deviceIconOptions"
+                  :key="opt.id"
+                  type="button"
+                  class="dev-icon-opt"
+                  :class="{ active: aliasEditIcon === opt.id }"
+                  @click="aliasEditIcon = opt.id"
+                >
+                  {{ opt.glyph }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="ui-modal-foot">
+            <button class="ui-btn" @click="aliasEditOpen = false">{{ t('common.cancel') }}</button>
+            <button class="ui-btn primary" :disabled="aliasSaving" @click="saveDeviceAlias">
+              {{ aliasSaving ? t('common.saving') : t('common.save') }}
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1044,6 +1193,70 @@ onUnmounted(() => {
   background: var(--bg-main);
   color: var(--text-main);
   overflow: hidden;
+}
+.dev-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dev-alias-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-1);
+}
+.dev-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.dev-edit-btn:hover {
+  color: var(--text-1);
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.dev-policy-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.dev-bound-tag {
+  font-size: var(--fs-xs);
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.dev-policy-select {
+  height: var(--ctrl-h-sm);
+  font-size: var(--fs-xs);
+  min-width: 128px;
+}
+.dev-icon-picker {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dev-icon-opt {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  cursor: pointer;
+  font-size: var(--fs-lg);
+}
+.dev-icon-opt.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* Toolbar Header */

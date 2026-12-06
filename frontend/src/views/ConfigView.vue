@@ -559,6 +559,7 @@ async function loadConfig(profileName?: string) {
         dns: m.dns || defaultDnsModel(),
         groups: m.groups || [],
         routingRules: m.routingRules || [],
+        includeLines: m.includeLines || [],
         rawDnsBlock: m.rawDnsBlock || '',
         rawOtherLines: m.rawOtherLines || []
       }
@@ -1280,6 +1281,7 @@ onBeforeUnmount(() => {
       :show-node-modal="modals.showNodeModal.value"
       :node-modal-mode="modals.nodeModalMode.value"
       :editing-node="modals.editingNode.value"
+      :available-nodes="modals.availableNodes.value"
       :show-group-modal="modals.showGroupModal.value"
       :group-modal-mode="modals.groupModalMode.value"
       :editing-group="modals.editingGroup.value"

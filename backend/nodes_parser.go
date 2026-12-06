@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func parseNodesFromConfig(configContent string) []NodeItem {
@@ -218,8 +217,8 @@ func fetchSubscriptionNodes(ctx context.Context, tag, subURL, activeConfigFile s
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "clash-meta/v1.18.0 daex/"+version)
-		client := &http.Client{Timeout: 8 * time.Second}
+		client, ua := buildSubHTTPClient(filepath.Dir(activeConfigFile))
+		req.Header.Set("User-Agent", ua)
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("连接订阅源失败: %v", err)

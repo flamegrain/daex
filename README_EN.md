@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.8.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.9.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🚀 **v1.9.0 Core dae Power-User Upgrade (Lossless Round-Trip, 3-State Mode, LAN MAC Routing, Chain Proxy & Unlock Probe)**:
+  - **Lossless Config Round-Trip & DNS Anti-Pollution (`routing.response`)**: Preserves `include {}`, chain proxy nodes, group-level extra settings (`tcp_check_url`, `check_interval`), `dns.bind`, `dns.routing.response`, unknown top-level blocks, and inline comments across visual form saves; adds `dns.bind` and full visual `routing.response` anti-pollution editor with one-click preset.
+  - **3-State Runtime Routing Mode Switcher (`Rule` / `Global` / `Direct`)**: One-click Dashboard header segmented switcher with automatic original-rule snapshot for instant lossless restoration, plus persistent sidebar badge whenever operating outside Rule mode.
+  - **LAN Device Aliases & Hardware MAC Policy Binding**: Assign persistent names and icons to LAN clients and bind per-device outbound policies (`direct` / `block` / any custom group / reset) via hardware `mac('...')` rules that survive DHCP IP changes.
+  - **Composite Group Filter with Live Preview & Visual Chain Proxy Builder**: Combine subscription tag, quick region chips, include/exclude keywords, and one-click info-node stripping with **live matched node previews**; build multi-hop `hop1 -> hop2` chain proxies visually inside the Node Edit modal.
+  - **Subscription Fetch Policy & Guarded Auto-Refresh**: Configure custom `User-Agent`, direct/proxy transport (`http`/`socks5`), and scheduled auto-refresh protected by dual safety gates (non-zero node count + `dae validate` pre-check before reload, aborting with alert on failure).
+  - **Real End-to-End AI & Streaming Unlock Probe**: Concurrently probes actual gateway exit unlock status, region, and latency for **Google, ChatGPT/OpenAI, Claude, YouTube, and Netflix (Full vs Originals-only)**.
 - 🧩 **v1.8.0 Deep Codebase Slimming & Frontend Unit Test Gate**:
   - **Modular ConfigView Decomposition**: Split the 8,076-line `ConfigView.vue` monolith into 12 focused subcomponents and composables (Profile List, Global, Subscriptions, Nodes, DNS, Groups, Routing, lazy CodeMirror 6 editor, and Edit Modals), shrinking the orchestrator by 82.7% while populating forms immediately before background validation finishes.
   - **CSS Primitive Convergence**: Consolidated shared button, modal, form, badge, and card primitives into `base.css` and stripped dead/redundant styles—cutting `ConfigView` built CSS by **69.1%** (`76.1 kB` → `23.5 kB`) and total source CSS lines by **48.6%** (`14,121` → `7,262`).
@@ -174,7 +181,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.8.0 .
+docker build -t daex:v1.9.0 .
 
 docker run -d \
   --name daex \
@@ -187,7 +194,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.8.0
+  daex:v1.9.0
 ```
 
 > **Volume Notes**:

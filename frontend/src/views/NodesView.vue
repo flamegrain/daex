@@ -19,7 +19,10 @@ import {
   SlidersHorizontal,
   Compass,
   X,
-  Play
+  Play,
+  Sparkles,
+  ShieldCheck,
+  Settings2
 } from 'lucide-vue-next'
 import { theme, t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
@@ -139,6 +142,142 @@ const diagQuickBusy = ref(false)
 const subMetas = ref<Record<string, SubscriptionMetaItem>>({})
 const refreshingSub = ref<string | null>(null)
 const refreshingAllSubs = ref(false)
+
+// Track 5: Subscription Fetch Policy & Safe Auto-Refresh Settings
+interface SubFetchSettings {
+  fetchMode: 'auto' | 'direct' | 'proxy'
+  proxyUrl: string
+  userAgent: string
+  timeoutSeconds: number
+  autoRefreshEnabled: boolean
+  refreshIntervalHours: number
+  lastAutoRefreshAt?: string
+  lastAutoRefreshStatus?: string
+  lastAutoRefreshError?: string
+}
+const subFetchSettings = ref<SubFetchSettings>({
+  fetchMode: 'auto',
+  proxyUrl: '',
+  userAgent: 'clash-meta/v1.18.0',
+  timeoutSeconds: 12,
+  autoRefreshEnabled: false,
+  refreshIntervalHours: 12
+})
+const savingSubSettings = ref(false)
+const safeRefreshingSubs = ref(false)
+
+async function fetchSubFetchSettings() {
+  try {
+    const res = await fetch('/api/settings/subscriptions')
+    if (res.ok) {
+      const data = await res.json()
+      if (data?.settings) {
+        subFetchSettings.value = { ...subFetchSettings.value, ...data.settings }
+      }
+    }
+  } catch (_) {
+    // ignore
+  }
+}
+
+async function saveSubFetchSettings() {
+  savingSubSettings.value = true
+  try {
+    const res = await fetch('/api/settings/subscriptions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subFetchSettings.value)
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      if (data.settings) subFetchSettings.value = { ...subFetchSettings.value, ...data.settings }
+      toast.success(t('nodes.sub_policy_saved'))
+    } else {
+      toast.error(data.error || t('common.save_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    savingSubSettings.value = false
+  }
+}
+
+async function runSafeSubAutoRefreshNow() {
+  if (safeRefreshingSubs.value) return
+  safeRefreshingSubs.value = true
+  try {
+    const res = await fetch('/api/subscriptions/auto-refresh-now', { method: 'POST' })
+    const data = await res.json()
+    if (data?.settings) subFetchSettings.value = { ...subFetchSettings.value, ...data.settings }
+    if (data?.metas) subMetas.value = { ...subMetas.value, ...data.metas }
+    if (data?.report?.ok) {
+      toast.success(t('nodes.sub_safe_refresh_ok', { nodes: data.report.totalNodes }))
+      invalidateApiCache('/api/nodes/overview')
+      await fetchOverview(true)
+    } else {
+      toast.warn(data?.report?.abortReason || data?.error || t('nodes.sub_safe_refresh_aborted'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    safeRefreshingSubs.value = false
+  }
+}
+
+// Track 6: AI / Streaming Exit Unlock Check
+interface UnlockProbeItem {
+  service: string
+  name: string
+  status: 'unlocked' | 'full' | 'originals' | 'blocked' | 'error'
+  region?: string
+  latencyMs: number
+  detail?: string
+}
+interface UnlockCheckResponse {
+  ok: boolean
+  checkedAt: string
+  egressIp?: string
+  country?: string
+  isp?: string
+  items: UnlockProbeItem[]
+}
+const showUnlockModal = ref(false)
+const unlockLoading = ref(false)
+const unlockResult = ref<UnlockCheckResponse | null>(null)
+
+async function runUnlockCheck() {
+  showUnlockModal.value = true
+  if (unlockLoading.value) return
+  unlockLoading.value = true
+  try {
+    const res = await fetch('/api/diagnostics/unlock-check', { method: 'POST' })
+    if (res.ok) {
+      unlockResult.value = await res.json()
+    } else {
+      toast.error(t('nodes.unlock_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    unlockLoading.value = false
+  }
+}
+
+function unlockStatusLabel(status: UnlockProbeItem['status']): string {
+  switch (status) {
+    case 'full': return t('nodes.unlock_status_full')
+    case 'originals': return t('nodes.unlock_status_originals')
+    case 'unlocked': return t('nodes.unlock_status_unlocked')
+    case 'blocked': return t('nodes.unlock_status_blocked')
+    default: return t('nodes.unlock_status_error')
+  }
+}
+
+function unlockStatusClass(status: UnlockProbeItem['status']): string {
+  if (status === 'full' || status === 'unlocked') return 'ok'
+  if (status === 'originals') return 'warn'
+  return 'err'
+}
 
 async function fetchSubscriptionMetas() {
   try {
@@ -467,8 +606,9 @@ async function addDiagQuickRule(action: 'direct' | 'proxy' | 'block') {
 }
 
 function handleNodesKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && showSimulator.value) {
-    showSimulator.value = false
+  if (e.key === 'Escape') {
+    if (showSimulator.value) showSimulator.value = false
+    if (showUnlockModal.value) showUnlockModal.value = false
   }
 }
 
@@ -492,6 +632,7 @@ function formatTime(ts?: number) {
 onMounted(() => {
   fetchOverview()
   fetchSubscriptionMetas()
+  fetchSubFetchSettings()
   window.addEventListener('keydown', handleNodesKeydown)
 })
 
@@ -524,6 +665,15 @@ onUnmounted(() => {
         >
           <Zap :size="14" :class="{ spin: pingingAll }" />
           <span>{{ pingingAll ? t('nodes.ping.running') : t('nodes.ping.all') }}</span>
+        </button>
+
+        <button
+          class="action-btn secondary"
+          @click="runUnlockCheck"
+          :title="t('nodes.unlock_btn_tip')"
+        >
+          <Sparkles :size="14" :class="{ spin: unlockLoading }" />
+          <span>{{ t('nodes.unlock_btn') }}</span>
         </button>
 
         <button
@@ -999,6 +1149,94 @@ onUnmounted(() => {
           </button>
         </div>
 
+        <!-- Track 5: Subscription Fetch Policy & Safe Auto-Refresh Card -->
+        <div class="sub-policy-card">
+          <div class="sub-policy-head">
+            <div class="sub-policy-title">
+              <Settings2 :size="15" />
+              <h4>{{ t('nodes.sub_policy_title') }}</h4>
+            </div>
+            <div class="sub-policy-actions">
+              <button
+                class="ui-btn sm"
+                :disabled="safeRefreshingSubs || overview.subscriptions.length === 0"
+                @click="runSafeSubAutoRefreshNow"
+              >
+                <ShieldCheck :size="13" :class="{ spin: safeRefreshingSubs }" />
+                <span>{{ safeRefreshingSubs ? t('nodes.sub_safe_refreshing') : t('nodes.sub_safe_refresh_btn') }}</span>
+              </button>
+              <button
+                class="ui-btn primary sm"
+                :disabled="savingSubSettings"
+                @click="saveSubFetchSettings"
+              >
+                <span>{{ savingSubSettings ? t('common.saving') : t('common.save') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="sub-policy-grid">
+            <div class="ui-field">
+              <label>{{ t('nodes.sub_fetch_mode') }}</label>
+              <select v-model="subFetchSettings.fetchMode" class="ui-select">
+                <option value="auto">{{ t('nodes.sub_fetch_auto') }}</option>
+                <option value="direct">{{ t('nodes.sub_fetch_direct') }}</option>
+                <option value="proxy">{{ t('nodes.sub_fetch_proxy') }}</option>
+              </select>
+            </div>
+
+            <div class="ui-field" v-if="subFetchSettings.fetchMode === 'proxy'">
+              <label>{{ t('nodes.sub_proxy_url') }}</label>
+              <input
+                v-model="subFetchSettings.proxyUrl"
+                class="ui-input mono"
+                placeholder="http://127.0.0.1:7890"
+              />
+            </div>
+
+            <div class="ui-field">
+              <label>{{ t('nodes.sub_ua_label') }}</label>
+              <div class="ua-input-row">
+                <input v-model="subFetchSettings.userAgent" class="ui-input mono" />
+                <button type="button" class="ua-chip" @click="subFetchSettings.userAgent = 'clash.meta'">Clash</button>
+                <button type="button" class="ua-chip" @click="subFetchSettings.userAgent = 'v2rayN/6.40'">v2rayN</button>
+              </div>
+            </div>
+
+            <div class="ui-field">
+              <label>{{ t('nodes.sub_auto_refresh') }}</label>
+              <div class="auto-refresh-row">
+                <label class="toggle-inline">
+                  <input type="checkbox" v-model="subFetchSettings.autoRefreshEnabled" />
+                  <span>{{ subFetchSettings.autoRefreshEnabled ? t('common.enabled') : t('common.disabled') }}</span>
+                </label>
+                <select
+                  v-model.number="subFetchSettings.refreshIntervalHours"
+                  class="ui-select interval-sel"
+                  :disabled="!subFetchSettings.autoRefreshEnabled"
+                >
+                  <option :value="6">{{ t('nodes.sub_every_hours', { h: 6 }) }}</option>
+                  <option :value="12">{{ t('nodes.sub_every_hours', { h: 12 }) }}</option>
+                  <option :value="24">{{ t('nodes.sub_every_hours', { h: 24 }) }}</option>
+                  <option :value="48">{{ t('nodes.sub_every_hours', { h: 48 }) }}</option>
+                  <option :value="168">{{ t('nodes.sub_every_hours', { h: 168 }) }}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="subFetchSettings.lastAutoRefreshAt || subFetchSettings.lastAutoRefreshError" class="sub-policy-status">
+            <span class="t-caption">
+              {{ t('nodes.sub_last_auto_run') }}:
+              <strong class="mono">{{ subFetchSettings.lastAutoRefreshAt || '-' }}</strong>
+              · {{ subFetchSettings.lastAutoRefreshStatus || '-' }}
+            </span>
+            <span v-if="subFetchSettings.lastAutoRefreshError" class="t-err t-small">
+              {{ subFetchSettings.lastAutoRefreshError }}
+            </span>
+          </div>
+        </div>
+
         <div class="subs-grid">
           <div
             v-for="sub in overview.subscriptions"
@@ -1060,6 +1298,64 @@ onUnmounted(() => {
         </div>
       </section>
     </main>
+
+    <!-- ================= AI / Streaming Unlock Check Modal ================= -->
+    <div v-if="showUnlockModal" class="modal-backdrop" @click.self="showUnlockModal = false">
+      <div class="simulator-modal unlock-modal">
+        <div class="modal-header">
+          <div class="modal-title">
+            <Sparkles :size="18" class="sim-icon" />
+            <h3>{{ t('nodes.unlock_modal_title') }}</h3>
+          </div>
+          <div class="unlock-head-actions">
+            <button class="ui-btn sm primary" :disabled="unlockLoading" @click="runUnlockCheck">
+              <RefreshCw :size="12" :class="{ spin: unlockLoading }" />
+              <span>{{ unlockLoading ? t('nodes.unlock_probing') : t('nodes.unlock_recheck') }}</span>
+            </button>
+            <button class="close-btn" @click="showUnlockModal = false">
+              <X :size="18" />
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-body">
+          <div v-if="unlockLoading && !unlockResult" class="unlock-loading">
+            <RefreshCw :size="20" class="spin" />
+            <span>{{ t('nodes.unlock_probing') }}</span>
+          </div>
+
+          <template v-else-if="unlockResult">
+            <div class="unlock-egress-bar">
+              <div>
+                <span class="t-muted">{{ t('nodes.unlock_egress_ip') }}: </span>
+                <strong class="mono">{{ unlockResult.egressIp || '—' }}</strong>
+                <span v-if="unlockResult.country" class="t-muted"> · {{ unlockResult.country }}</span>
+                <span v-if="unlockResult.isp" class="t-muted"> ({{ unlockResult.isp }})</span>
+              </div>
+              <span class="t-caption mono">{{ unlockResult.checkedAt }}</span>
+            </div>
+
+            <div class="unlock-grid">
+              <div v-for="item in unlockResult.items" :key="item.service" class="unlock-item-card">
+                <div class="unlock-item-top">
+                  <strong class="unlock-svc-name">{{ item.name }}</strong>
+                  <span class="ui-badge" :class="unlockStatusClass(item.status)">
+                    {{ unlockStatusLabel(item.status) }}
+                  </span>
+                </div>
+                <div class="unlock-item-meta mono">
+                  <span v-if="item.region" class="unlock-region-pill">{{ item.region }}</span>
+                  <span class="t-caption">{{ item.latencyMs > 0 ? `${item.latencyMs} ms` : '-' }}</span>
+                  <span v-if="item.detail" class="t-caption truncate" :title="item.detail">{{ item.detail }}</span>
+                </div>
+              </div>
+            </div>
+
+            <p class="unlock-note t-caption t-muted">{{ t('nodes.unlock_honest_note') }}</p>
+          </template>
+        </div>
+      </div>
+    </div>
 
     <!-- ================= Routing Simulator Modal ================= -->
     <div v-if="showSimulator" class="modal-backdrop" @click.self="showSimulator = false">
@@ -1494,6 +1790,159 @@ onUnmounted(() => {
 .dq-btn.direct { background: var(--ok-soft); color: var(--ok); }
 .dq-btn.proxy { background: var(--accent-soft); color: var(--accent); }
 .dq-btn.block { background: var(--err-soft); color: var(--err); }
+
+/* Track 5: Subscription Fetch Policy Card */
+.sub-policy-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sub-policy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sub-policy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+}
+.sub-policy-title h4 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+.sub-policy-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sub-policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.ua-input-row, .auto-refresh-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ua-chip {
+  height: var(--ctrl-h-sm);
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ua-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.interval-sel {
+  flex: 1;
+  min-width: 110px;
+}
+.sub-policy-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* Track 6: Unlock Probe Modal */
+.unlock-modal {
+  max-width: 640px;
+}
+.unlock-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.unlock-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 16px;
+  color: var(--text-2);
+}
+.unlock-egress-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  margin-bottom: 12px;
+  font-size: var(--fs-sm);
+}
+.unlock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.unlock-item-card {
+  padding: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.unlock-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.unlock-svc-name {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.unlock-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.unlock-region-pill {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+.unlock-note {
+  margin: 12px 0 0 0;
+  line-height: 1.5;
+}
 
 @media (max-width: 768px) {
   .nodes-view { padding: var(--sp-3); }

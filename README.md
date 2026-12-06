@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.8.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.9.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,13 @@
 
 ## 🌟 核心功能特性
 
+- 🚀 **v1.9.0 dae 核心能力深度补全（全链路无损配置 + 三态模式 + 设备管控 + 链式代理 + 真实解锁）**：
+  - **无损配置往返与 DNS 防污染响应分流**：可视化表单全面保留 `include {}`、链式代理节点、组级高级字段（`tcp_check_url`/`check_interval`）、`dns.bind`、`dns.routing.response` 与行内注释；DNS 面板新增 `dns.bind` 及 `routing.response` 可视化防污染分流配置与一键预设。
+  - **一键三态运行模式切换（规则分流 / 全局代理 / 全部直连）**：首页顶栏一键切换运行模式，切离规则模式前自动持久化原规则快照，支持随时无损一键还原；侧边栏在非规则模式下常驻醒目徽章提示。
+  - **局域网设备命名与硬件 MAC 专属分流**：支持为局域网设备保存自定义备注与设备图标，优先按硬件 `mac('...')`（不受 DHCP 换 IP 影响）一键绑定直连 / 阻断 / 任意策略组或清除绑定。
+  - **策略组复合过滤实时预览与可视化链式代理编辑器**：策略组支持「订阅 + 地区快捷标签 + 包含/排除关键词 + 一键剔除信息节点」复合过滤并**实时预览命中节点列表**；节点编辑弹窗新增可视化 **Chain Proxy (`hop1 -> hop2`)** 链式代理构建器。
+  - **订阅拉取策略与安全自动更新**：支持自定义 `User-Agent`、指定代理/直连拉取订阅及定时自动刷新；自动更新内置双安全门禁（节点数 > 0 校验 + `dae validate` 预检），异常时自动中止重载并推送告警。
+  - **AI / 流媒体真实端到端解锁检测**：节点管理页一键并行实测当前网关出口对 **Google / ChatGPT / Claude / YouTube / Netflix（完整库 vs 自制剧）** 的真实解锁状态、地区与延迟。
 - 🧩 **v1.8.0 代码工程化深度瘦身与前端自动化测试**：
   - **巨石页面模块化拆解**：将 `ConfigView.vue`（原 8,076 行）按职责拆分为 12 个独立子组件与 composable（配置列表 / 全局参数 / 订阅 / 节点 / DNS / 策略组 / 分流规则 / CodeMirror 源码编辑器 / 编辑弹窗），主视图缩减 82.7%，并优化结构化配置优先渲染避免校验阻塞。
   - **样式体系全面收敛**：将按钮、弹窗、表单与卡片原语统一收敛至 `base.css`，清理冗余与过时主题覆盖；`ConfigView` 产物 CSS 直降 **69.1%**（76.1 kB → 23.5 kB），全站源码 CSS 行数压缩 **48.6%**（14,121 → 7,262 行）。
@@ -181,7 +188,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.8.0 .
+docker build -t daex:v1.9.0 .
 
 docker run -d \
   --name daex \
@@ -194,7 +201,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.8.0
+  daex:v1.9.0
 ```
 
 > **挂载说明**：

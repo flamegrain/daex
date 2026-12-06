@@ -40,6 +40,13 @@ func validateQuickRuleInputWithType(domainOrIP, target, matchType string) (cond 
 	if !reValidQuickRuleTarget.MatchString(t) {
 		return "", fmt.Errorf("目标出口包含非法字符: %q", t)
 	}
+	if strings.EqualFold(strings.TrimSpace(matchType), "mac") {
+		hw, mErr := net.ParseMAC(d)
+		if mErr != nil {
+			return "", fmt.Errorf("设备 MAC 地址格式非法: %q", d)
+		}
+		return fmt.Sprintf("mac('%s')", strings.ToLower(hw.String())), nil
+	}
 	if strings.EqualFold(strings.TrimSpace(matchType), "sip") {
 		ip := net.ParseIP(d)
 		if ip == nil {
@@ -212,14 +219,19 @@ func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Domain    string `json:"domain"`
-			Target    string `json:"target"`    // "direct", "proxy", "block", or group name
-			MatchType string `json:"matchType"` // "" (auto domain/dip) or "sip" (LAN client source IP)
+			Target    string `json:"target"`    // "direct", "proxy", "block", "__remove__", or group name
+			MatchType string `json:"matchType"` // "" (auto domain/dip), "sip", or "mac"
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效请求参数"})
 			return
 		}
-		cond, vErr := validateQuickRuleInputWithType(req.Domain, req.Target, req.MatchType)
+		isRemove := strings.EqualFold(strings.TrimSpace(req.Target), "__remove__")
+		validateTarget := req.Target
+		if isRemove {
+			validateTarget = "direct"
+		}
+		cond, vErr := validateQuickRuleInputWithType(req.Domain, validateTarget, req.MatchType)
 		if vErr != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": vErr.Error()})
 			return
@@ -236,34 +248,59 @@ func handleQuickAddRoutingRule(o Options) http.HandlerFunc {
 		model := parseDaeConfigToModel(string(b))
 		target := resolveQuickRuleTarget(&model, req.Target)
 
-		// Avoid duplicate exact rule
-		for _, r := range model.RoutingRules {
-			if strings.TrimSpace(r.Condition) == cond && strings.TrimSpace(r.Target) == target && !r.Disabled {
-				writeJSON(w, http.StatusOK, map[string]any{
-					"ok":      true,
-					"message": fmt.Sprintf("规则 [%s -> %s] 已存在", cond, target),
-				})
-				return
+		// For per-device rules (mac/sip), remove or replace any existing rule matching the same condition
+		isDeviceRule := strings.EqualFold(req.MatchType, "mac") || strings.EqualFold(req.MatchType, "sip")
+		if isRemove {
+			filtered := make([]ConfigRouteRule, 0, len(model.RoutingRules))
+			for _, r := range model.RoutingRules {
+				if strings.EqualFold(strings.TrimSpace(r.Condition), cond) {
+					continue
+				}
+				filtered = append(filtered, r)
 			}
-		}
-
-		// Insert right after initial pname / geoip:private rules
-		insertIdx := 0
-		for i, rule := range model.RoutingRules {
-			c := strings.ToLower(rule.Condition)
-			if strings.HasPrefix(c, "pname(") || strings.Contains(c, "geoip:private") || strings.Contains(c, "224.0.0.0/3") {
-				insertIdx = i + 1
-			} else {
-				break
+			model.RoutingRules = filtered
+		} else {
+			// Avoid duplicate exact rule
+			for _, r := range model.RoutingRules {
+				if strings.EqualFold(strings.TrimSpace(r.Condition), cond) && strings.TrimSpace(r.Target) == target && !r.Disabled {
+					writeJSON(w, http.StatusOK, map[string]any{
+						"ok":      true,
+						"message": fmt.Sprintf("规则 [%s -> %s] 已存在", cond, target),
+					})
+					return
+				}
 			}
-		}
 
-		newRule := ConfigRouteRule{Condition: cond, Target: target}
-		updated := make([]ConfigRouteRule, 0, len(model.RoutingRules)+1)
-		updated = append(updated, model.RoutingRules[:insertIdx]...)
-		updated = append(updated, newRule)
-		updated = append(updated, model.RoutingRules[insertIdx:]...)
-		model.RoutingRules = updated
+			if isDeviceRule {
+				// Replace previous binding for same MAC/IP cleanly instead of stacking conflicting rules
+				deduped := make([]ConfigRouteRule, 0, len(model.RoutingRules))
+				for _, r := range model.RoutingRules {
+					if strings.EqualFold(strings.TrimSpace(r.Condition), cond) {
+						continue
+					}
+					deduped = append(deduped, r)
+				}
+				model.RoutingRules = deduped
+			}
+
+			// Insert right after initial pname / geoip:private rules
+			insertIdx := 0
+			for i, rule := range model.RoutingRules {
+				c := strings.ToLower(rule.Condition)
+				if strings.HasPrefix(c, "pname(") || strings.Contains(c, "geoip:private") || strings.Contains(c, "224.0.0.0/3") {
+					insertIdx = i + 1
+				} else {
+					break
+				}
+			}
+
+			newRule := ConfigRouteRule{Condition: cond, Target: target}
+			updated := make([]ConfigRouteRule, 0, len(model.RoutingRules)+1)
+			updated = append(updated, model.RoutingRules[:insertIdx]...)
+			updated = append(updated, newRule)
+			updated = append(updated, model.RoutingRules[insertIdx:]...)
+			model.RoutingRules = updated
+		}
 
 		newContent := serializeModelToDae(model)
 		valid, msg := validateDaeConfig(r.Context(), o.DaeBin, newContent)

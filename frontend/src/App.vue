@@ -79,6 +79,7 @@ if (typeof window !== 'undefined') {
 }
 const daeStatus = ref<Record<string, any> | null>(null)
 const backendHealth = ref<Record<string, any> | null>(null)
+const currentRoutingMode = ref<'rule' | 'global' | 'direct'>('rule')
 const loadingStatus = ref(false)
 const mobileMenuOpen = ref(false)
 
@@ -324,9 +325,10 @@ async function refreshDaeStatus(signal?: AbortSignal) {
   if (!authenticated.value) return
   loadingStatus.value = true
   try {
-    const [statusRes, healthRes] = await Promise.all([
+    const [statusRes, healthRes, modeRes] = await Promise.all([
       fetch('/api/dae/status', { signal }),
-      fetch('/api/health', { signal })
+      fetch('/api/health', { signal }),
+      fetch('/api/routing/mode', { signal })
     ])
     if (statusRes.status === 401) {
       authenticated.value = false
@@ -334,6 +336,12 @@ async function refreshDaeStatus(signal?: AbortSignal) {
     }
     if (statusRes.ok) daeStatus.value = await statusRes.json()
     if (healthRes.ok) backendHealth.value = await healthRes.json()
+    if (modeRes.ok) {
+      const mData = await modeRes.json()
+      if (mData?.state?.mode) {
+        currentRoutingMode.value = mData.state.mode
+      }
+    }
   } catch (e: any) {
     if (e?.name !== 'AbortError') {
       console.error('Failed to get status:', e)
@@ -346,6 +354,13 @@ async function refreshDaeStatus(signal?: AbortSignal) {
 function onOpenDomainDiagEvent(e: Event) {
   const detail = (e as CustomEvent)?.detail
   diagDrawerRef.value?.show(typeof detail === 'string' ? detail : undefined)
+}
+
+function onRoutingModeChangedEvent(e: Event) {
+  const detail = (e as CustomEvent)?.detail
+  if (detail?.mode) {
+    currentRoutingMode.value = detail.mode
+  }
 }
 
 function onRollbackStartedEvent() {
@@ -383,6 +398,7 @@ onMounted(() => {
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.addEventListener('daex-session-expired', onSessionExpiredEvent)
   window.addEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
+  window.addEventListener('daex-routing-mode-changed', onRoutingModeChangedEvent)
   window.addEventListener('beforeunload', onBeforeUnloadGuard)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
@@ -395,6 +411,7 @@ onUnmounted(() => {
   window.removeEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.removeEventListener('daex-session-expired', onSessionExpiredEvent)
   window.removeEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
+  window.removeEventListener('daex-routing-mode-changed', onRoutingModeChangedEvent)
   window.removeEventListener('beforeunload', onBeforeUnloadGuard)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })
@@ -498,6 +515,9 @@ onUnmounted(() => {
           >
             <component :is="item.icon" :size="16" class="rail-icon" />
             <span class="rail-label">{{ t(item.labelKey) }}</span>
+            <span v-if="item.tab === 'home' && currentRoutingMode !== 'rule'" class="rail-tag" :class="currentRoutingMode === 'direct' ? 'warn' : ''">
+              {{ currentRoutingMode === 'global' ? t('dashboard.mode_global') : t('dashboard.mode_direct') }}
+            </span>
             <span v-if="item.tab === 'quick-setup'" class="rail-tag">{{ t('nav.recommended') }}</span>
             <span v-if="item.tab === 'config' && isMock" class="rail-tag neutral">mock</span>
           </button>

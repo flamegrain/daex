@@ -101,10 +101,106 @@ interface LanDeviceSummary {
   ip: string
   mac?: string
   iface?: string
+  alias?: string
+  icon?: string
+  boundAction?: string
+  boundBy?: string
   connCount: number
   outbounds: Record<string, number>
   recentDomains: string[]
   lastSeen: string
+}
+
+// Track 2: 3-state Runtime Routing Mode Switcher (Rule / Global / Direct)
+interface RoutingModeState {
+  mode: 'rule' | 'global' | 'direct'
+  globalGroup: string
+  availableGroups: string[]
+  hasRuleSnapshot: boolean
+}
+const routingMode = ref<RoutingModeState>({
+  mode: 'rule',
+  globalGroup: 'proxy',
+  availableGroups: ['proxy'],
+  hasRuleSnapshot: false
+})
+const routingModeBusy = ref(false)
+
+async function fetchRoutingMode() {
+  try {
+    const res = await apiFetch('/api/routing/mode')
+    if (res.ok) {
+      const data = await res.json()
+      const st = data?.state || data
+      if (st && st.mode) {
+        routingMode.value = {
+          mode: st.mode || 'rule',
+          globalGroup: st.proxyGroup || st.globalGroup || 'proxy',
+          availableGroups: Array.isArray(st.availableGroups) && st.availableGroups.length > 0
+            ? st.availableGroups
+            : ['proxy'],
+          hasRuleSnapshot: Boolean(st.hasSavedRuleBackup ?? st.hasRuleSnapshot)
+        }
+      }
+    }
+  } catch (_) {
+    // non-critical
+  }
+}
+
+async function switchRoutingMode(nextMode: 'rule' | 'global' | 'direct', groupOverride?: string) {
+  if (routingModeBusy.value) return
+  const targetGroup = groupOverride || routingMode.value.globalGroup || routingMode.value.availableGroups[0] || 'proxy'
+  if (nextMode === routingMode.value.mode && (nextMode !== 'global' || targetGroup === routingMode.value.globalGroup)) {
+    return
+  }
+  routingModeBusy.value = true
+  try {
+    const res = await apiFetch('/api/routing/mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: nextMode, proxyGroup: targetGroup })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      const st = data.state || data
+      routingMode.value = {
+        mode: st.mode || nextMode,
+        globalGroup: st.proxyGroup || st.globalGroup || targetGroup,
+        availableGroups: Array.isArray(st.availableGroups) && st.availableGroups.length > 0
+          ? st.availableGroups
+          : routingMode.value.availableGroups,
+        hasRuleSnapshot: Boolean(st.hasSavedRuleBackup ?? st.hasRuleSnapshot)
+      }
+      window.dispatchEvent(new CustomEvent('daex-routing-mode-changed', { detail: routingMode.value }))
+      toast.success(
+        nextMode === 'rule'
+          ? t('dashboard.mode_switched_rule')
+          : nextMode === 'global'
+            ? t('dashboard.mode_switched_global', { group: targetGroup })
+            : t('dashboard.mode_switched_direct')
+      )
+      fetchDashboard()
+    } else {
+      toast.error(data.error || t('dashboard.mode_switch_failed'))
+    }
+  } catch (e: any) {
+    toast.error(t('common.request_failed', { error: e?.message || e }))
+  } finally {
+    routingModeBusy.value = false
+  }
+}
+
+function deviceIconGlyph(icon?: string): string {
+  switch (icon) {
+    case 'phone': return '📱'
+    case 'tv': return '📺'
+    case 'server': return '🖥️'
+    case 'gamepad': return '🎮'
+    case 'iot': return '📡'
+    case 'laptop': return '💻'
+    default: return ''
+  }
 }
 
 const lanActivityTab = ref<'devices' | 'domains'>('devices')
@@ -397,6 +493,7 @@ useVisibilityPolling(
 )
 
 onMounted(() => {
+  fetchRoutingMode()
   fetchConnectivity()
   checkEgressIP()
   fetchLanActivity()
@@ -406,14 +503,49 @@ onMounted(() => {
 <template>
   <div class="ui-page">
     <!-- Compact Top Bar (48px) -->
-    <header class="ui-header">
+    <header class="ui-header dash-header">
       <div class="ui-header-title">
         <h1>{{ t('dashboard.title') }}</h1>
         <span class="ui-header-meta">
           dae {{ daeVersion }} · {{ isMock ? t('dashboard.mock_badge') : t('dashboard.prod_badge') }} · {{ t('dashboard.subtitle') }}
         </span>
       </div>
-      <div class="ui-header-actions">
+      <div class="ui-header-actions dash-header-actions">
+        <!-- 3-State Runtime Routing Mode Switcher -->
+        <div class="mode-switcher-wrap" :title="t('dashboard.mode_switcher_tip')">
+          <div class="ui-seg mode-seg" :class="{ busy: routingModeBusy }">
+            <button
+              :class="{ active: routingMode.mode === 'rule' }"
+              :disabled="routingModeBusy"
+              @click="switchRoutingMode('rule')"
+            >
+              {{ t('dashboard.mode_rule') }}
+            </button>
+            <button
+              :class="{ active: routingMode.mode === 'global', 'mode-global': routingMode.mode === 'global' }"
+              :disabled="routingModeBusy"
+              @click="switchRoutingMode('global')"
+            >
+              {{ t('dashboard.mode_global') }}
+            </button>
+            <button
+              :class="{ active: routingMode.mode === 'direct', 'mode-direct': routingMode.mode === 'direct' }"
+              :disabled="routingModeBusy"
+              @click="switchRoutingMode('direct')"
+            >
+              {{ t('dashboard.mode_direct') }}
+            </button>
+          </div>
+          <select
+            v-if="routingMode.mode === 'global' && routingMode.availableGroups.length > 1"
+            :value="routingMode.globalGroup"
+            class="ui-select mode-group-select mono"
+            :disabled="routingModeBusy"
+            @change="(e) => switchRoutingMode('global', (e.target as HTMLSelectElement).value)"
+          >
+            <option v-for="g in routingMode.availableGroups" :key="g" :value="g">{{ g }}</option>
+          </select>
+        </div>
         <button class="ui-btn" @click="() => fetchDashboard()" :title="t('dashboard.refresh')">
           <RefreshCw :size="14" />
           <span>{{ t('dashboard.refresh') }}</span>
@@ -422,6 +554,23 @@ onMounted(() => {
     </header>
 
     <div class="ui-body">
+      <!-- Non-default Routing Mode Banner -->
+      <div v-if="routingMode.mode !== 'rule'" class="mode-active-banner ui-alert" :class="routingMode.mode === 'global' ? 'info' : 'warn'">
+        <Globe2 :size="15" />
+        <div class="mode-banner-text">
+          <strong v-if="routingMode.mode === 'global'">
+            {{ t('dashboard.mode_banner_global', { group: routingMode.globalGroup }) }}
+          </strong>
+          <strong v-else>
+            {{ t('dashboard.mode_banner_direct') }}
+          </strong>
+          <span class="t-muted t-small">{{ t('dashboard.mode_banner_restore_hint') }}</span>
+        </div>
+        <button class="ui-btn sm primary" :disabled="routingModeBusy" @click="switchRoutingMode('rule')">
+          {{ t('dashboard.mode_restore_rule') }}
+        </button>
+      </div>
+
       <!-- Cold-Start Warning Banner (only when 0 reachable nodes) -->
       <div v-if="!loading && dashboardData && readyNodesCount === 0" class="cold-bar ui-alert warn">
         <AlertTriangle :size="16" class="t-warn" />
@@ -693,8 +842,19 @@ onMounted(() => {
         <div v-if="lanActivityTab === 'devices'" class="lan-activity-list">
           <div v-if="lanDevices.length === 0" class="lan-empty t-muted">{{ t('dashboard.lan_no_activity') }}</div>
           <div v-for="dev in lanDevices" :key="dev.ip" class="ui-list-row lan-row">
-            <span class="mono t-1">{{ dev.ip }}</span>
+            <span class="lan-dev-ident">
+              <strong v-if="dev.alias" class="t-1">
+                <span v-if="dev.icon" class="lan-ico">{{ deviceIconGlyph(dev.icon) }}</span>
+                {{ dev.alias }}
+              </strong>
+              <span class="mono" :class="dev.alias ? 't-caption' : 't-1'">{{ dev.ip }}</span>
+            </span>
             <span v-if="dev.mac" class="mono t-caption lan-mac">{{ dev.mac }}</span>
+            <span
+              v-if="dev.boundAction"
+              class="ui-badge"
+              :class="dev.boundAction === 'direct' ? 'direct' : (dev.boundAction === 'block' ? 'block' : 'proxy')"
+            >{{ (dev.boundBy || 'mac').toUpperCase() }} → {{ dev.boundAction }}</span>
             <div class="lan-outbounds">
               <span
                 v-for="(cnt, out) in dev.outbounds"
@@ -792,6 +952,75 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.dash-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+@media (max-width: 768px) {
+  .dash-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--topbar-h);
+    padding-top: 8px;
+    padding-bottom: 8px;
+    gap: 8px;
+  }
+  .dash-header .ui-header-title {
+    flex: 1 1 100%;
+  }
+  .dash-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+.mode-switcher-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mode-seg.busy {
+  opacity: 0.65;
+  pointer-events: none;
+}
+.mode-seg button.active.mode-global {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mode-seg button.active.mode-direct {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.mode-group-select {
+  height: var(--ctrl-h-sm);
+  font-size: var(--fs-xs);
+  padding: 0 6px;
+  max-width: 130px;
+}
+.mode-active-banner {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.mode-banner-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.lan-dev-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lan-ico {
+  margin-right: 2px;
+}
 .cold-bar {
   align-items: center;
   justify-content: space-between;

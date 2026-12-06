@@ -132,8 +132,8 @@ func refreshSingleSubscription(ctx context.Context, cfgDir, activeConfigFile, ta
 	if err != nil {
 		meta.LastSyncErr = err.Error()
 	} else {
-		req.Header.Set("User-Agent", "clash-meta/v1.18.0 daex/"+version)
-		client := &http.Client{Timeout: 10 * time.Second}
+		client, ua := buildSubHTTPClient(cfgDir)
+		req.Header.Set("User-Agent", ua)
 		resp, doErr := client.Do(req)
 		if doErr != nil {
 			meta.LastSyncErr = "连接失败: " + doErr.Error()
@@ -403,29 +403,11 @@ func startBackgroundSchedulers(o Options) {
 				if lastSubRun.IsZero() || now.Sub(lastSubRun) >= interval {
 					lastSubRun = now
 					go func(ts time.Time) {
-						b, err := os.ReadFile(o.DaeConfig)
-						if err != nil {
-							return
-						}
-						model := parseDaeConfigToModel(string(b))
-						if len(model.Subscriptions) == 0 {
-							return
-						}
 						ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 						defer cancel()
-						okCnt := 0
-						for _, s := range model.Subscriptions {
-							m := refreshSingleSubscription(ctx, cfgDir, o.DaeConfig, s.Tag, s.URL)
-							if m.LastSyncErr == "" {
-								okCnt++
-							}
-						}
-						_ = reloadOrRestartDae(ctx, o.DaeService)
-						latest := loadAutomationConfig(cfgDir)
-						latest.SubLastRunAt = ts.Format("2006-01-02 15:04:05")
-						latest.SubLastStatus = fmt.Sprintf("完成 (%d/%d 成功)", okCnt, len(model.Subscriptions))
-						_ = saveAutomationConfig(cfgDir, latest)
-						log.Printf("[AutoSubRefresh] %s", latest.SubLastStatus)
+						report := runSafeSubscriptionAutoRefresh(ctx, o, "scheduled")
+						log.Printf("[AutoSubRefresh] ok=%v reloaded=%v aborted=%v nodes=%d reason=%s",
+							report.OK, report.Reloaded, report.Aborted, report.TotalNodes, report.AbortReason)
 					}(now)
 				}
 			}
