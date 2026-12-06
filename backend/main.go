@@ -161,6 +161,13 @@ func main() {
 	startRuleProviderScheduler(ctx, o)
 	startLatencyHistoryCollector(ctx, o)
 	startRoutingScheduleWatcher(ctx, o)
+	if isConntrackAcctEnabled() {
+		go func() {
+			ctCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			ensureConntrackHook(ctCtx)
+		}()
+	}
 
 	mux := http.NewServeMux()
 

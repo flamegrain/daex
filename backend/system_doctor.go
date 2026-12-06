@@ -101,9 +101,15 @@ func runSystemDoctor(ctx context.Context, o Options) []SysDoctorCheck {
 			Detail: "已开启单连接与按设备字节级流量统计 (nf_conntrack_acct=1)",
 		})
 	} else {
+		val := "0 (Disabled)"
+		detail := "开启 net.netfilter.nf_conntrack_acct=1 后可在「设备管理 / 活跃连接」统计每台设备的真实流量 (MB/GB)"
+		if _, err := os.Stat("/proc/sys/net/netfilter/nf_conntrack_acct"); os.IsNotExist(err) {
+			val = "Module Unloaded"
+			detail = "内核模块 nf_conntrack 尚未加载，点击修复将自动加载模块并开启字节级流量统计"
+		}
 		checks = append(checks, SysDoctorCheck{
-			ID: "conntrack_acct", Title: "Conntrack Traffic Accounting", Status: "warn", Value: "0 (Disabled)",
-			Detail: "开启 net.netfilter.nf_conntrack_acct=1 后可在「活跃连接」统计每台设备的真实流量 (MB/GB)",
+			ID: "conntrack_acct", Title: "Conntrack Traffic Accounting", Status: "warn", Value: val,
+			Detail:  detail,
 			Fixable: true, FixID: "enable_conntrack_acct",
 		})
 	}
@@ -211,6 +217,97 @@ func handleSystemDoctor(o Options) http.HandlerFunc {
 	}
 }
 
+func findSbinTool(name string) (string, bool) {
+	if p, err := exec.LookPath(name); err == nil {
+		return p, true
+	}
+	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/bin", "/bin"} {
+		cand := filepath.Join(dir, name)
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cand, true
+		}
+	}
+	return "", false
+}
+
+func writeSysctlValue(ctx context.Context, procPath, sysctlKey, val string) error {
+	// Prefer direct procfs write (fast, zero-dependency, clear error)
+	if err := os.WriteFile(procPath, []byte(val+"\n"), 0644); err == nil {
+		return nil
+	} else if sysctlBin, ok := findSbinTool("sysctl"); ok {
+		out, cmdErr := exec.CommandContext(ctx, sysctlBin, "-w", sysctlKey+"="+val).CombinedOutput()
+		if cmdErr == nil {
+			return nil
+		}
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(strings.ToLower(msg), "read-only file system") || strings.Contains(strings.ToLower(err.Error()), "read-only file system") {
+			return fmt.Errorf("内核参数目录 /proc/sys 为只读（若通过 systemd 运行，请移除 daex.service 中的 ProtectKernelTunables=true 后重启服务）")
+		}
+		return fmt.Errorf("sysctl failed: %s", msg)
+	} else {
+		if strings.Contains(strings.ToLower(err.Error()), "read-only file system") {
+			return fmt.Errorf("内核参数目录 /proc/sys 为只读（若通过 systemd 运行，请移除 daex.service 中的 ProtectKernelTunables=true 后重启服务）")
+		}
+		return err
+	}
+}
+
+func ensureConntrackHook(ctx context.Context) {
+	// Linux 5.1+ uses lazy nf_conntrack hook registration: /proc/net/nf_conntrack
+	// remains empty unless at least one netfilter rule references `ct`.
+	if nftBin, ok := findSbinTool("nft"); ok {
+		if out, err := exec.CommandContext(ctx, nftBin, "list", "ruleset").Output(); err == nil {
+			if strings.Contains(string(out), "ct ") {
+				return
+			}
+		}
+		script := "table inet daex_conntrack {\n  chain track {\n    type filter hook prerouting priority 0; policy accept;\n    ct state new accept\n  }\n}\n"
+		cmd := exec.CommandContext(ctx, nftBin, "-f", "-")
+		cmd.Stdin = strings.NewReader(script)
+		_ = cmd.Run()
+		return
+	}
+	if raw, err := os.ReadFile("/proc/net/nf_conntrack"); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+		return
+	}
+	if iptBin, ok := findSbinTool("iptables"); ok {
+		if err := exec.CommandContext(ctx, iptBin, "-C", "INPUT", "-m", "conntrack", "--ctstate", "NEW", "-j", "ACCEPT").Run(); err != nil {
+			_ = exec.CommandContext(ctx, iptBin, "-A", "INPUT", "-m", "conntrack", "--ctstate", "NEW", "-j", "ACCEPT").Run()
+		}
+	}
+}
+
+func enableConntrackAcct(ctx context.Context) error {
+	const procPath = "/proc/sys/net/netfilter/nf_conntrack_acct"
+	// Step 1: Load nf_conntrack kernel module if procfs entry doesn't exist yet
+	if _, err := os.Stat(procPath); os.IsNotExist(err) {
+		modprobeBin, ok := findSbinTool("modprobe")
+		if !ok {
+			return fmt.Errorf("内核模块 nf_conntrack 未加载，且未找到 modprobe 命令")
+		}
+		if out, modErr := exec.CommandContext(ctx, modprobeBin, "nf_conntrack").CombinedOutput(); modErr != nil {
+			return fmt.Errorf("加载 nf_conntrack 内核模块失败: %s", strings.TrimSpace(string(out)))
+		}
+	}
+	// Best-effort persist module load across reboots
+	if info, statErr := os.Stat("/etc/modules-load.d"); statErr == nil && info.IsDir() {
+		_ = os.WriteFile("/etc/modules-load.d/daex-conntrack.conf", []byte("nf_conntrack\n"), 0644)
+	}
+
+	// Step 2: Enable byte accounting
+	if err := writeSysctlValue(ctx, procPath, "net.netfilter.nf_conntrack_acct", "1"); err != nil {
+		return err
+	}
+	// Best-effort persist sysctl across reboots
+	if info, statErr := os.Stat("/etc/sysctl.d"); statErr == nil && info.IsDir() {
+		_ = os.WriteFile("/etc/sysctl.d/99-daex-conntrack.conf", []byte("net.netfilter.nf_conntrack_acct = 1\n"), 0644)
+	}
+
+	// Step 3: Ensure netfilter conntrack hook is active on Linux 5.1+
+	ensureConntrackHook(ctx)
+	return nil
+}
+
 func handleSystemDoctorFix(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -220,28 +317,34 @@ func handleSystemDoctorFix(o Options) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 
-		var sysctlKey string
+		var auditTarget string
 		switch strings.TrimSpace(req.FixID) {
 		case "enable_ip_forward":
-			sysctlKey = "net.ipv4.ip_forward=1"
+			auditTarget = "net.ipv4.ip_forward=1"
+			if err := writeSysctlValue(ctx, "/proc/sys/net/ipv4/ip_forward", "net.ipv4.ip_forward", "1"); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			if info, statErr := os.Stat("/etc/sysctl.d"); statErr == nil && info.IsDir() {
+				_ = os.WriteFile("/etc/sysctl.d/99-daex-forward.conf", []byte("net.ipv4.ip_forward = 1\n"), 0644)
+			}
 		case "enable_conntrack_acct":
-			sysctlKey = "net.netfilter.nf_conntrack_acct=1"
+			auditTarget = "net.netfilter.nf_conntrack_acct=1"
+			if err := enableConntrackAcct(ctx); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported fixId"})
 			return
 		}
 
-		out, err := exec.CommandContext(ctx, "sysctl", "-w", sysctlKey).CombinedOutput()
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("sysctl failed: %s", strings.TrimSpace(string(out)))})
-			return
-		}
 		cfgDir := filepath.Dir(o.DaeConfig)
 		actor, clientIP := auditActorFromRequest(r, cfgDir)
-		recordAudit(cfgDir, actor, clientIP, "system.doctor.fix", sysctlKey, "ok")
+		recordAudit(cfgDir, actor, clientIP, "system.doctor.fix", auditTarget, "ok")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":     true,
 			"checks": runSystemDoctor(ctx, o),

@@ -10,7 +10,8 @@ Restart=on-failure
 RestartSec=3
 PrivateTmp=true
 ProtectHome=true
-ProtectKernelTunables=true
+# Note: ProtectKernelTunables must stay disabled so daeX can apply one-click
+# sysctl tunables (net.ipv4.ip_forward, net.netfilter.nf_conntrack_acct).
 MemoryMax=128M
 LimitNOFILE=4096
 
