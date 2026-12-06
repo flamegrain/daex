@@ -1353,7 +1353,7 @@ const zhCN: Record<string, string> = {
     'app.confirm_leave_unsaved': '当前页面有尚未保存的配置改动，切换页面将丢失这些修改，是否确认离开？',
     'app.leave_unsaved_title': '放弃未保存改动',
     'app.toggle_theme_tip': '切换深色 / 浅色主题',
-    'app.toggle_lang_tip': '切换中文 / English',
+    'app.toggle_lang_tip': '切换界面语言',
     'palette.open': '搜索与命令 (⌘K)',
     'palette.placeholder': '搜索页面或命令…',
     'palette.empty': '没有匹配的页面或命令',

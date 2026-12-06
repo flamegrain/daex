@@ -318,6 +318,8 @@ a:hover {
   line-height: var(--lh-xs);
   color: var(--text-3);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ui-stat-value {
   font-size: var(--fs-xl);

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.11.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.12.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🌐 **v1.12.0 Extensible Multi-Language Pack Architecture + 6 Bundled Popular Locales**:
+  - **Registry-Driven i18n Architecture**: Introduced [registry.ts](frontend/src/locales/registry.ts) as the single source of truth with async Vite chunk lazy-loading (zero initial bundle bloat), multi-level fallback chains (`current → fallback → en-US → zh-CN`), browser `navigator.languages` / `?lang=` auto-detection, and `<html lang>` / `<html dir>` (RTL-ready) sync.
+  - **6 Bundled Mainstream Language Packs (100% 1,451-Key Coverage)**: **简体中文 (`zh-CN`)**, **繁體中文 (`zh-TW`)**, **English (`en-US`)**, **日本語 (`ja-JP`)**, **한국어 (`ko-KR`)**, and **Русский (`ru-RU`)**—accessible via the sidebar language popover, `⌘K` Command Palette, and dynamic Settings selector.
+  - **Multi-Locale CI Gate & Scaffolder CLI**: Upgraded `check-i18n.mjs` to auto-discover and strictly validate 100% key and `{placeholder}` parity across all locale files, plus `node frontend/scripts/i18n-scaffold.mjs <locale>` for 1-command addition of future languages.
 - 🔀 **v1.11.0 Universal Proxy Config Import & Auto-Conversion to dae**:
   - **Multi-Format Auto-Detection Engine**: Upload (drag-and-drop) or paste configs from **Clash / Mihomo (YAML)**, **sing-box (JSON)**, **V2Ray / Xray / v2rayN (JSON)**, **Surge / Shadowrocket / Loon (INI)**, **Quantumult X (CONF)**, **Node URI / Base64 Lists**, or **native `.dae`** to convert directly into `dae` syntax.
   - **Gateway-Aware & Referentially Valid Output**: Automatically inherits active `lan_interface` / `wan_interface`, sanitizes CJK/emoji group names into valid `dae` identifiers while remapping all routing targets, and injects essential LAN/gateway bypass rules.
@@ -190,7 +194,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.11.0 .
+docker build -t daex:v1.12.0 .
 
 docker run -d \
   --name daex \
@@ -203,7 +207,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.11.0
+  daex:v1.12.0
 ```
 
 > **Volume Notes**:

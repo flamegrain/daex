@@ -1,4 +1,4 @@
-import { lang, type LangType } from '../composables/useSettings'
+import { isChineseLocale, lang, type LangType } from '../composables/useSettings'
 
 const COUNTRY_ZH_TO_EN: Record<string, string> = {
   '中国香港': 'Hong Kong',
@@ -61,6 +61,48 @@ const NOTE_ZH_TO_EN: Record<string, string> = {
   '外部导入配置': 'Imported configuration',
 }
 
+function formatUnits(d: number, h: number, m: number, s: number, locale: LangType): string {
+  const parts: string[] = []
+  switch (locale) {
+    case 'zh-CN':
+      if (d > 0) parts.push(`${d} 天`)
+      if (h > 0 || d > 0) parts.push(`${h} 小时`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m} 分钟`)
+      if (parts.length === 0) parts.push(`${s} 秒`)
+      return parts.join(' ')
+    case 'zh-TW':
+      if (d > 0) parts.push(`${d} 天`)
+      if (h > 0 || d > 0) parts.push(`${h} 小時`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m} 分鐘`)
+      if (parts.length === 0) parts.push(`${s} 秒`)
+      return parts.join(' ')
+    case 'ja-JP':
+      if (d > 0) parts.push(`${d}日`)
+      if (h > 0 || d > 0) parts.push(`${h}時間`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m}分`)
+      if (parts.length === 0) parts.push(`${s}秒`)
+      return parts.join(' ')
+    case 'ko-KR':
+      if (d > 0) parts.push(`${d}일`)
+      if (h > 0 || d > 0) parts.push(`${h}시간`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m}분`)
+      if (parts.length === 0) parts.push(`${s}초`)
+      return parts.join(' ')
+    case 'ru-RU':
+      if (d > 0) parts.push(`${d}д`)
+      if (h > 0 || d > 0) parts.push(`${h}ч`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m}м`)
+      if (parts.length === 0) parts.push(`${s}с`)
+      return parts.join(' ')
+    default:
+      if (d > 0) parts.push(`${d}d`)
+      if (h > 0 || d > 0) parts.push(`${h}h`)
+      if (m > 0 || h > 0 || d > 0) parts.push(`${m}m`)
+      if (parts.length === 0) parts.push(`${s}s`)
+      return parts.join(' ')
+  }
+}
+
 /**
  * Formats service uptime in the active language using structured seconds,
  * with a fallback parser for Chinese duration strings from older API payloads.
@@ -76,59 +118,45 @@ export function formatUptime(
     const h = Math.floor((total % 86400) / 3600)
     const m = Math.floor((total % 3600) / 60)
     const s = total % 60
-
-    if (locale === 'en-US') {
-      const parts: string[] = []
-      if (d > 0) parts.push(`${d}d`)
-      if (h > 0 || d > 0) parts.push(`${h}h`)
-      if (m > 0 || h > 0 || d > 0) parts.push(`${m}m`)
-      if (parts.length === 0) parts.push(`${s}s`)
-      return parts.join(' ')
-    }
-
-    const parts: string[] = []
-    if (d > 0) parts.push(`${d} 天`)
-    if (h > 0 || d > 0) parts.push(`${h} 小时`)
-    if (m > 0 || h > 0 || d > 0) parts.push(`${m} 分钟`)
-    if (parts.length === 0) parts.push(`${s} 秒`)
-    return parts.join(' ')
+    return formatUnits(d, h, m, s, locale)
   }
 
   const raw = (fallback || '').trim()
   if (!raw) return '-'
-  if (locale === 'en-US') {
+  if (locale !== 'zh-CN') {
     const dm = raw.match(/(\d+)\s*天/)
     const hm = raw.match(/(\d+)\s*小时/)
     const mm = raw.match(/(\d+)\s*分钟/)
     const sm = raw.match(/(\d+)\s*秒/)
     if (dm || hm || mm || sm) {
-      const parts: string[] = []
-      if (dm) parts.push(`${dm[1]}d`)
-      if (hm) parts.push(`${hm[1]}h`)
-      if (mm) parts.push(`${mm[1]}m`)
-      if (!parts.length && sm) parts.push(`${sm[1]}s`)
-      return parts.join(' ')
+      return formatUnits(
+        dm ? Number(dm[1]) : 0,
+        hm ? Number(hm[1]) : 0,
+        mm ? Number(mm[1]) : 0,
+        sm ? Number(sm[1]) : 0,
+        locale
+      )
     }
   }
   return raw
 }
 
 /**
- * Localizes backend GeoIP / node region labels when running in English mode.
+ * Localizes backend GeoIP / node region labels for international locales.
  */
 export function localizeCountry(country?: string, locale: LangType = lang.value): string {
   const raw = (country || '').trim()
-  if (!raw) return locale === 'en-US' ? 'Unknown' : '未知'
-  if (locale !== 'en-US') return raw
+  if (!raw) return isChineseLocale(locale) ? '未知' : 'Unknown'
+  if (isChineseLocale(locale)) return raw
   return COUNTRY_ZH_TO_EN[raw] || raw
 }
 
 /**
- * Localizes well-known backend-generated profile notes in English mode.
+ * Localizes well-known backend-generated profile notes for international locales.
  */
 export function localizeProfileNote(note?: string, locale: LangType = lang.value): string {
   const raw = (note || '').trim()
-  if (!raw || locale !== 'en-US') return raw
+  if (!raw || isChineseLocale(locale)) return raw
   if (NOTE_ZH_TO_EN[raw]) return NOTE_ZH_TO_EN[raw]
   const cloneMatch = raw.match(/^从\s*(.+?)\s*(复制|克隆)$/)
   if (cloneMatch) return `Cloned from ${cloneMatch[1]}`

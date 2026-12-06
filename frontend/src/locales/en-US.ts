@@ -1353,7 +1353,7 @@ const enUS: Record<string, string> = {
     'app.confirm_leave_unsaved': 'You have unsaved changes on this page. Leaving now will discard them. Continue anyway?',
     'app.leave_unsaved_title': 'Discard Unsaved Changes',
     'app.toggle_theme_tip': 'Toggle Dark / Light Theme',
-    'app.toggle_lang_tip': 'Switch Language (EN / 中文)',
+    'app.toggle_lang_tip': 'Switch Language',
     'palette.open': 'Search & commands (⌘K)',
     'palette.placeholder': 'Search pages or commands…',
     'palette.empty': 'No matching pages or commands',

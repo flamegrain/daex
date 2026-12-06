@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 /**
- * i18n Locale Parity Guard
- * Verifies 100% key symmetry, no duplicate keys, no empty strings,
- * and matching {placeholder} interpolation tokens between zh-CN.ts and en-US.ts.
+ * Multi-Language i18n Parity Guard
+ * Automatically discovers every locale pack in frontend/src/locales/*.ts (excluding registry.ts)
+ * and verifies:
+ *  - 0 duplicate keys in any locale pack
+ *  - 100% key symmetry against canonical base zh-CN.ts (no missing or orphaned keys)
+ *  - No empty values (except explicitly allowlisted suffix keys)
+ *  - Exact {placeholder} interpolation parity across ALL locales
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,7 +17,6 @@ const localesDir = path.resolve(__dirname, '../src/locales')
 
 function parseLocaleFile(filePath) {
   const src = fs.readFileSync(filePath, 'utf8')
-  // Check for duplicate keys in raw source
   const seen = new Set()
   const duplicates = []
   const keyRe = /^\s*['"]([^'"]+)['"]\s*:/gm
@@ -31,36 +34,67 @@ function parseLocaleFile(filePath) {
   return { obj, duplicates }
 }
 
-const zh = parseLocaleFile(path.join(localesDir, 'zh-CN.ts'))
-const en = parseLocaleFile(path.join(localesDir, 'en-US.ts'))
+const files = fs
+  .readdirSync(localesDir)
+  .filter((f) => f.endsWith('.ts') && f !== 'registry.ts')
+  .sort()
 
+if (!files.includes('zh-CN.ts')) {
+  console.error('[i18n] FAILED: canonical zh-CN.ts not found')
+  process.exit(1)
+}
+
+const base = parseLocaleFile(path.join(localesDir, 'zh-CN.ts'))
+const baseKeys = Object.keys(base.obj)
 const errors = []
 
-if (zh.duplicates.length) errors.push(`Duplicate keys in zh-CN.ts: ${zh.duplicates.join(', ')}`)
-if (en.duplicates.length) errors.push(`Duplicate keys in en-US.ts: ${en.duplicates.join(', ')}`)
+if (base.duplicates.length) {
+  errors.push(`Duplicate keys in zh-CN.ts: ${base.duplicates.join(', ')}`)
+}
 
-const zhKeys = Object.keys(zh.obj)
-const enKeys = Object.keys(en.obj)
+// Keys where non-Chinese locales legitimately have an empty suffix (e.g. "日")
+const ALLOW_EMPTY_NON_ZH = new Set(['settings.day_suffix'])
 
-const missingInEn = zhKeys.filter(k => !(k in en.obj))
-const missingInZh = enKeys.filter(k => !(k in zh.obj))
-
-if (missingInEn.length) errors.push(`Missing in en-US.ts (${missingInEn.length}): ${missingInEn.slice(0, 15).join(', ')}`)
-if (missingInZh.length) errors.push(`Missing in zh-CN.ts (${missingInZh.length}): ${missingInZh.slice(0, 15).join(', ')}`)
-
-const ALLOW_EMPTY_EN = new Set(['settings.day_suffix'])
-
-for (const k of zhKeys) {
-  if (!(k in en.obj)) continue
-  const zv = String(zh.obj[k] ?? '')
-  const ev = String(en.obj[k] ?? '')
+for (const k of baseKeys) {
+  const zv = String(base.obj[k] ?? '')
   if (!zv.trim()) errors.push(`Empty zh-CN value for key: ${k}`)
-  if (!ev.trim() && !ALLOW_EMPTY_EN.has(k)) errors.push(`Empty en-US value for key: ${k}`)
-  const zp = [...zv.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map(x => x[1]).sort().join(',')
-  const ep = [...ev.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map(x => x[1]).sort().join(',')
-  if (zp !== ep) {
-    errors.push(`Placeholder mismatch on "${k}": zh={${zp}} vs en={${ep}}`)
+}
+
+const summaries = [`zh-CN(${baseKeys.length})`]
+
+for (const file of files) {
+  if (file === 'zh-CN.ts') continue
+  const code = file.replace(/\.ts$/, '')
+  const loc = parseLocaleFile(path.join(localesDir, file))
+  if (loc.duplicates.length) {
+    errors.push(`Duplicate keys in ${file}: ${loc.duplicates.slice(0, 10).join(', ')}`)
   }
+  const locKeys = Object.keys(loc.obj)
+  const missing = baseKeys.filter((k) => !(k in loc.obj))
+  const extra = locKeys.filter((k) => !(k in base.obj))
+
+  if (missing.length) {
+    errors.push(`Missing in ${file} (${missing.length}): ${missing.slice(0, 12).join(', ')}`)
+  }
+  if (extra.length) {
+    errors.push(`Orphaned/extra keys in ${file} (${extra.length}): ${extra.slice(0, 12).join(', ')}`)
+  }
+
+  for (const k of baseKeys) {
+    if (!(k in loc.obj)) continue
+    const zv = String(base.obj[k] ?? '')
+    const lv = String(loc.obj[k] ?? '')
+    if (!lv.trim() && !(ALLOW_EMPTY_NON_ZH.has(k) && code !== 'zh-TW')) {
+      errors.push(`Empty ${code} value for key: ${k}`)
+    }
+    const zp = [...zv.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((x) => x[1]).sort().join(',')
+    const lp = [...lv.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((x) => x[1]).sort().join(',')
+    if (zp !== lp) {
+      errors.push(`Placeholder mismatch on "${k}" in ${file}: zh-CN={${zp}} vs ${code}={${lp}}`)
+    }
+  }
+
+  summaries.push(`${code}(${locKeys.length})`)
 }
 
 if (errors.length) {
@@ -69,4 +103,4 @@ if (errors.length) {
   process.exit(1)
 }
 
-console.log(`[i18n] OK — ${zhKeys.length} keys verified with 100% zh-CN / en-US parity & matching placeholders`)
+console.log(`[i18n] OK — ${files.length} locales verified (${summaries.join(', ')}) with 100% key & placeholder parity`)

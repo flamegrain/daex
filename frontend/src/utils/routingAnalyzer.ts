@@ -1,4 +1,4 @@
-import { lang } from '../composables/useSettings'
+import { isChineseLocale, lang } from '../composables/useSettings'
 
 export interface ConfigRouteRule {
   condition: string
@@ -158,7 +158,7 @@ export function analyzeRoutingConflicts(
     }))
     .filter(r => !r.disabled)
 
-  const isEn = lang.value === 'en-US'
+  const isEn = !isChineseLocale(lang.value)
   const groupSet = new Set(availableGroups)
   const builtinTargets = new Set(['direct', 'must_direct', 'block'])
 

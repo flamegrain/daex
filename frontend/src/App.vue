@@ -35,7 +35,7 @@ const UpdateView = defineAsyncComponent(() => import('./views/UpdateView.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
 const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
 const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
-import { t, theme, lang, applyTheme, toggleTheme, toggleLang, isSystemUpdating, hasUnsavedChanges } from './composables/useSettings'
+import { t, theme, lang, applyTheme, toggleTheme, setLang, LOCALE_REGISTRY, isSystemUpdating, hasUnsavedChanges, type LangType } from './composables/useSettings'
 import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
 import GlobalFeedback from './components/GlobalFeedback.vue'
@@ -83,6 +83,20 @@ const backendHealth = ref<Record<string, any> | null>(null)
 const currentRoutingMode = ref<'rule' | 'global' | 'direct'>('rule')
 const loadingStatus = ref(false)
 const mobileMenuOpen = ref(false)
+const langMenuOpen = ref(false)
+const langMenuRef = ref<HTMLElement | null>(null)
+
+async function pickLocale(code: LangType) {
+  langMenuOpen.value = false
+  await setLang(code)
+}
+
+function onDocClickCloseLangMenu(e: MouseEvent) {
+  if (!langMenuOpen.value) return
+  if (langMenuRef.value && !langMenuRef.value.contains(e.target as Node)) {
+    langMenuOpen.value = false
+  }
+}
 
 // Navigation rail: collapsed icon rail (56px) by default, expandable to 200px with labels
 const RAIL_KEY = 'daex_rail_expanded'
@@ -142,7 +156,13 @@ const paletteItems = computed<PaletteItem[]>(() => [
   { id: 'act-diag', label: t('diag.drawer_title'), group: 'actions', keywords: 'domain dns route diag diagnose test', run: () => diagDrawerRef.value?.show() },
   { id: 'act-refresh', label: t('status.refresh'), group: 'actions', keywords: 'refresh status', run: () => refreshDaeStatus() },
   { id: 'act-theme', label: t('app.toggle_theme_tip'), group: 'actions', keywords: 'theme dark light', run: () => toggleTheme() },
-  { id: 'act-lang', label: t('app.toggle_lang_tip'), group: 'actions', keywords: 'language english chinese', run: () => toggleLang() },
+  ...LOCALE_REGISTRY.map((loc) => ({
+    id: `act-lang-${loc.code}`,
+    label: `${loc.flag} ${loc.nativeName} (${loc.englishName})`,
+    group: 'actions' as const,
+    keywords: `language lang ${loc.code} ${loc.nativeName} ${loc.englishName} ${loc.aliases.join(' ')}`,
+    run: () => void setLang(loc.code)
+  })),
   { id: 'act-rail', label: railExpanded.value ? t('rail.collapse') : t('rail.expand'), group: 'actions', keywords: 'sidebar', run: () => (railExpanded.value = !railExpanded.value) },
   { id: 'act-logout', label: t('auth.logout_tip', { user: authUsername.value }), group: 'actions', keywords: 'logout sign out', run: () => handleLogout() }
 ])
@@ -401,6 +421,7 @@ onMounted(() => {
   window.addEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
   window.addEventListener('daex-routing-mode-changed', onRoutingModeChangedEvent)
   window.addEventListener('beforeunload', onBeforeUnloadGuard)
+  document.addEventListener('click', onDocClickCloseLangMenu)
   rollbackTimer = setInterval(() => {
     if (rollbackStatus.value.active) {
       pollRollbackStatus()
@@ -414,6 +435,7 @@ onUnmounted(() => {
   window.removeEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
   window.removeEventListener('daex-routing-mode-changed', onRoutingModeChangedEvent)
   window.removeEventListener('beforeunload', onBeforeUnloadGuard)
+  document.removeEventListener('click', onDocClickCloseLangMenu)
   if (rollbackTimer) clearInterval(rollbackTimer)
 })
 </script>
@@ -560,9 +582,31 @@ onUnmounted(() => {
             <Sun v-if="theme === 'dark'" :size="16" />
             <Moon v-else :size="16" />
           </button>
-          <button class="rail-tool" :data-tip="t('app.toggle_lang_tip')" :aria-label="t('app.toggle_lang_tip')" @click="toggleLang">
-            <Languages :size="16" />
-          </button>
+          <div ref="langMenuRef" class="rail-lang-wrap">
+            <button
+              class="rail-tool"
+              :class="{ active: langMenuOpen }"
+              :data-tip="t('app.toggle_lang_tip')"
+              :aria-label="t('app.toggle_lang_tip')"
+              @click.stop="langMenuOpen = !langMenuOpen"
+            >
+              <Languages :size="16" />
+            </button>
+            <div v-if="langMenuOpen" class="rail-lang-popover" role="menu">
+              <button
+                v-for="loc in LOCALE_REGISTRY"
+                :key="loc.code"
+                type="button"
+                class="lang-pop-item"
+                :class="{ active: lang === loc.code }"
+                @click="pickLocale(loc.code)"
+              >
+                <span class="lang-pop-flag">{{ loc.flag }}</span>
+                <span class="lang-pop-name">{{ loc.nativeName }}</span>
+                <span class="lang-pop-code mono">{{ loc.shortLabel }}</span>
+              </button>
+            </div>
+          </div>
           <button
             class="rail-tool rail-toggle"
             :data-tip="railExpanded ? t('rail.collapse') : t('rail.expand')"
@@ -1120,5 +1164,66 @@ onUnmounted(() => {
   .default-pwd-banner {
     padding: 6px var(--sp-3);
   }
+}
+
+.rail-lang-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.rail-tool.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.rail-lang-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 176px;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 200;
+}
+.lang-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.lang-pop-item:hover {
+  background: var(--bg-hover);
+}
+.lang-pop-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+.lang-pop-flag {
+  font-size: var(--fs-md);
+  line-height: 1;
+}
+.lang-pop-name {
+  flex: 1;
+  min-width: 0;
+}
+.lang-pop-code {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.lang-pop-item.active .lang-pop-code {
+  color: var(--accent);
 }
 </style>

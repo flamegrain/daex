@@ -35,7 +35,7 @@ import {
   FileText,
   RotateCcw
 } from 'lucide-vue-next'
-import { t, lang } from '../composables/useSettings'
+import { t, lang, isChineseLocale } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 
 const emit = defineEmits<{
@@ -507,7 +507,7 @@ function getLocalizedMode(mode: RoutingModeItem | undefined) {
 }
 
 function getTestItemName(item: FastTestItem) {
-  if (lang.value === 'en-US') {
+  if (!isChineseLocale(lang.value)) {
     if (item.id === 'aliyun') return 'Domestic Direct (Aliyun)'
     if (item.id === 'google') return 'Overseas Proxy (Google)'
     if (item.id === 'github') return 'Dev Ecosystem (GitHub)'
@@ -521,7 +521,7 @@ function getTestItemName(item: FastTestItem) {
 }
 
 function getTestItemExpected(item: FastTestItem) {
-  if (lang.value === 'en-US') {
+  if (!isChineseLocale(lang.value)) {
     const exp = (item.expectedOut || '').toLowerCase()
     if (exp.includes('直连') || exp.includes('direct')) {
       if (exp.includes('局域网') || exp.includes('内网') || exp.includes('lan')) return 'LAN Direct'
@@ -535,7 +535,7 @@ function getTestItemExpected(item: FastTestItem) {
 }
 
 function getTestItemMessage(item: FastTestItem) {
-  if (lang.value === 'en-US') {
+  if (!isChineseLocale(lang.value)) {
     if (item.status === 'pending') return 'Waiting for test'
     if (item.id === 'aliyun') return 'Domestic backbone fiber direct connection'
     if (item.id === 'google') return 'Overseas target routed via proxy endpoint'

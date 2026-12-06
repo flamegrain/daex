@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.11.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v1.12.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@
 
 ## 🌟 核心功能特性
 
+- 🌐 **v1.12.0 可扩展多语言包架构 + 6 大主流语言全量内置**：
+  - **插件化多语言注册表架构**：新增 [registry.ts](frontend/src/locales/registry.ts) 单一事实来源注册表、异步按需懒加载分包（首包 `index.js` 零膨胀）、多级回退链（`当前语言 → 回退语言 → en-US → zh-CN`）、浏览器 `navigator.languages` / `?lang=` 自动识别，以及 `<html lang>` / `<html dir>`（兼容未来 RTL 语言）同步。
+  - **首批内置 6 大热门语言包（100% 全量 1,451 键精准翻译）**：**简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)**、**日本語 (`ja-JP`)**、**한국어 (`ko-KR`)**、**Русский (`ru-RU`)**；侧边栏新增浮动语言选择器、`⌘K` 命令面板支持按语言快速搜索切换、系统设置页动态渲染全语言列表。
+  - **多语言工程门禁与一键脚手架**：`check-i18n.mjs` 自动发现并严格校验全部语言包的键对称性、重复键与 `{placeholder}` 一致性；新增 `node frontend/scripts/i18n-scaffold.mjs <locale>` 一键生成/同步任意新语言包模板。
 - 🔀 **v1.11.0 主流代理配置一键导入与自动转换为 dae**：
   - **全格式自动识别转换引擎**：配置管理页「导入 / 转换配置」支持上传文件（拖拽/选择）或直接粘贴文本，自动识别并无损转换 **Clash / Mihomo (YAML)**、**sing-box (JSON)**、**V2Ray / Xray / v2rayN (JSON)**、**Surge / Shadowrocket / Loon (INI)**、**Quantumult X (CONF)**、**节点 URI 列表 / Base64 订阅** 与 **原生 `.dae`**。
   - **网关网卡自动继承 + 引用完整性校验**：自动继承当前生效配置的 `lan_interface`/`wan_interface`，自动将含中文/Emoji 的策略组名规范化为合法 `dae` 标识符并同步重映射所有分流规则，强制内置局域网与本机回环防失联规则。
@@ -197,7 +201,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.11.0 .
+docker build -t daex:v1.12.0 .
 
 docker run -d \
   --name daex \
@@ -210,7 +214,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.11.0
+  daex:v1.12.0
 ```
 
 > **挂载说明**：

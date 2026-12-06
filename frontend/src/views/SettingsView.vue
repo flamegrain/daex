@@ -27,7 +27,7 @@ import {
   Upload,
   History
 } from 'lucide-vue-next'
-import { theme, lang, applyTheme, setLang, t, type ThemeMode, type LangType } from '../composables/useSettings'
+import { theme, lang, applyTheme, setLang, t, LOCALE_REGISTRY, type ThemeMode, type LangType } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import { apiFetch } from '../utils/apiClient'
@@ -560,7 +560,7 @@ function handleLangChange(newLang: LangType) {
 
 function formatDate(iso: string) {
   if (!iso) return '-'
-  return new Date(iso).toLocaleString('zh-CN', { hour12: false })
+  return new Date(iso).toLocaleString(lang.value, { hour12: false })
 }
 
 onMounted(() => {
@@ -626,8 +626,9 @@ onMounted(() => {
                 @change="handleLangChange(($event.target as HTMLSelectElement).value as LangType)"
                 class="select-input"
               >
-                <option value="zh-CN">简体中文</option>
-                <option value="en-US">English</option>
+                <option v-for="loc in LOCALE_REGISTRY" :key="loc.code" :value="loc.code">
+                  {{ loc.flag }} {{ loc.nativeName }} ({{ loc.englishName }})
+                </option>
               </select>
             </div>
             <span class="setting-desc">{{ t('settings.lang_desc') }}</span>

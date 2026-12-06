@@ -1,4 +1,4 @@
-import { lang } from '../composables/useSettings'
+import { isChineseLocale, lang } from '../composables/useSettings'
 
 export interface RoutingPreset {
   id: string
@@ -217,7 +217,7 @@ const ROUTING_PRESETS_EN: RoutingPreset[] = [
 export const ROUTING_PRESETS: RoutingPreset[] = ROUTING_PRESETS_ZH
 
 export function getRoutingPresets(): RoutingPreset[] {
-  return lang.value === 'en-US' ? ROUTING_PRESETS_EN : ROUTING_PRESETS_ZH
+  return isChineseLocale(lang.value) ? ROUTING_PRESETS_ZH : ROUTING_PRESETS_EN
 }
 
 export interface SyntaxDocSection {
@@ -408,5 +408,5 @@ const ROUTING_SYNTAX_GUIDE_EN: SyntaxDocSection[] = [
 export const ROUTING_SYNTAX_GUIDE: SyntaxDocSection[] = ROUTING_SYNTAX_GUIDE_ZH
 
 export function getRoutingSyntaxGuide(): SyntaxDocSection[] {
-  return lang.value === 'en-US' ? ROUTING_SYNTAX_GUIDE_EN : ROUTING_SYNTAX_GUIDE_ZH
+  return isChineseLocale(lang.value) ? ROUTING_SYNTAX_GUIDE_ZH : ROUTING_SYNTAX_GUIDE_EN
 }
