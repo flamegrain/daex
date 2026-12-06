@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Activity, RefreshCw } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
-import { apiFetch } from '../utils/apiClient'
+import { apiFetch, getCachedJson, setCachedJson } from '../utils/apiClient'
 
 interface LatencyPoint {
   ts: number
@@ -20,9 +20,13 @@ interface LatencySummary {
   latestMs: number
 }
 
+const cachedHistory = getCachedJson<{ points?: LatencyPoint[]; summaries?: LatencySummary[] }>(
+  '/api/diagnostics/latency-history',
+  5 * 60_000
+)
 const loading = ref(false)
-const points = ref<LatencyPoint[]>([])
-const summaries = ref<LatencySummary[]>([])
+const points = ref<LatencyPoint[]>(cachedHistory?.points || [])
+const summaries = ref<LatencySummary[]>(cachedHistory?.summaries || [])
 const activeTarget = ref('google')
 const hoverIdx = ref<number | null>(null)
 
@@ -45,18 +49,34 @@ const activeSummary = computed(() =>
 )
 
 async function loadHistory(forceSample = false) {
-  loading.value = true
+  if (!forceSample) {
+    const fresh = getCachedJson<{ points?: LatencyPoint[]; summaries?: LatencySummary[] }>(
+      '/api/diagnostics/latency-history',
+      60_000
+    )
+    if (fresh) {
+      points.value = fresh.points || []
+      summaries.value = fresh.summaries || []
+      return
+    }
+  }
+  const showSpinner = forceSample || points.value.length === 0
+  if (showSpinner) loading.value = true
   try {
     const res = await apiFetch(`/api/diagnostics/latency-history${forceSample ? '?sample=1' : ''}`)
     const data = await res.json()
     if (res.ok && data.ok) {
       points.value = data.points || []
       summaries.value = data.summaries || []
+      setCachedJson('/api/diagnostics/latency-history', {
+        points: points.value,
+        summaries: summaries.value
+      })
     }
   } catch {
     // ignore transient poll errors
   } finally {
-    loading.value = false
+    if (showSpinner) loading.value = false
   }
 }
 

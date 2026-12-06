@@ -18,7 +18,7 @@ import { t } from '../composables/useSettings'
 import { localizeCountry } from '../utils/i18nFormat'
 import { useVisibilityPolling } from '../composables/useVisibilityPolling'
 import { toast, askConfirm } from '../composables/useToast'
-import { apiFetch, fetchJsonCached, getCachedJson } from '../utils/apiClient'
+import { apiFetch, fetchJsonCached, getCachedJson, setCachedJson, invalidateApiCache } from '../utils/apiClient'
 
 const emit = defineEmits<{
   (e: 'navigate-tab', tab: string): void
@@ -70,7 +70,9 @@ interface EgressCheckData {
 const dashboardData = ref<any>(getCachedJson<any>('/api/dashboard', 30_000))
 const history24hData = ref<any[]>(dashboardData.value?.history24h || [])
 const loading = ref(!dashboardData.value)
-const connectivityList = ref<ConnectivityItem[]>([])
+const connectivityList = ref<ConnectivityItem[]>(
+  getCachedJson<{ targets?: ConnectivityItem[] }>('/api/diagnostics/connectivity', 5 * 60_000)?.targets || []
+)
 const speedWindowSec = ref<60 | 300 | 900 | 86400>(300)
 const selectedTrafficNic = ref('auto')
 
@@ -210,6 +212,9 @@ async function switchRoutingMode(nextMode: 'rule' | 'global' | 'direct', groupOv
             : t('dashboard.mode_switched_direct')
       )
       fetchDashboard()
+      invalidateApiCache('/api/diagnostics/egress')
+      invalidateApiCache('/api/diagnostics/connectivity')
+      void checkEgressIP(true)
     } else {
       toast.error(data.error || t('dashboard.mode_switch_failed'))
     }
@@ -370,7 +375,10 @@ async function triggerEmergencyDirect() {
     if (res.ok && data.ok) {
       emergencyDirectMsg.value = data.message || t('dashboard.emergency_done')
       toast.success(emergencyDirectMsg.value)
+      invalidateApiCache('/api/diagnostics/egress')
+      invalidateApiCache('/api/diagnostics/connectivity')
       await fetchDashboard()
+      void checkEgressIP(true)
     } else {
       toast.error(data.error || t('dashboard.emergency_failed'))
     }
@@ -427,14 +435,14 @@ async function fetchDashboard(signal?: AbortSignal) {
   }
 }
 
-async function fetchConnectivity() {
+async function fetchConnectivity(force = false) {
   try {
-    const res = await apiFetch('/api/diagnostics/connectivity')
-    if (res.ok) {
-      const data = await res.json()
-      if (data.targets && data.targets.length > 0) {
-        connectivityList.value = data.targets
-      }
+    const data = await fetchJsonCached<{ targets?: ConnectivityItem[] }>('/api/diagnostics/connectivity', {
+      ttlMs: 30_000,
+      force
+    })
+    if (data?.targets && data.targets.length > 0) {
+      connectivityList.value = data.targets
     }
   } catch (e) {
     console.error('Fetch connectivity error:', e)
@@ -456,6 +464,7 @@ async function testTarget(targetId: string) {
         const idx = connectivityList.value.findIndex((x) => x.id === item.id)
         if (idx >= 0) {
           connectivityList.value[idx] = item
+          setCachedJson('/api/diagnostics/connectivity', { targets: connectivityList.value })
         }
       }
     }
@@ -481,6 +490,7 @@ async function testAllTargets() {
       const data = await res.json()
       if (data.results && data.results.length > 0) {
         connectivityList.value = data.results
+        setCachedJson('/api/diagnostics/connectivity', { targets: connectivityList.value })
       }
     }
   } catch (e) {
@@ -518,20 +528,31 @@ const showAddTargetForm = ref(false)
 const newTargetName = ref('')
 const newTargetUrl = ref('')
 const addingTarget = ref(false)
-const egressData = ref<EgressCheckData | null>(null)
+const egressData = ref<EgressCheckData | null>(getCachedJson<EgressCheckData>('/api/diagnostics/egress', 5 * 60_000))
 const checkingEgress = ref(false)
 
-async function checkEgressIP() {
-  checkingEgress.value = true
+async function checkEgressIP(force = false) {
+  // SWR: if fresh cache (<60s) exists and not forced, reuse instantly with zero spinner
+  if (!force) {
+    const fresh = getCachedJson<EgressCheckData>('/api/diagnostics/egress', 60_000)
+    if (fresh) {
+      egressData.value = fresh
+      return
+    }
+  }
+  const showSpinner = force || !egressData.value
+  if (showSpinner) checkingEgress.value = true
   try {
-    const res = await apiFetch('/api/diagnostics/egress')
+    const res = await apiFetch(`/api/diagnostics/egress${force ? '?force=1' : ''}`)
     if (res.ok) {
-      egressData.value = await res.json()
+      const data: EgressCheckData = await res.json()
+      egressData.value = data
+      setCachedJson('/api/diagnostics/egress', data)
     }
   } catch (e) {
     console.error('Check egress IP error:', e)
   } finally {
-    checkingEgress.value = false
+    if (showSpinner) checkingEgress.value = false
   }
 }
 
@@ -550,6 +571,7 @@ async function addCustomTarget() {
     const data = await res.json()
     if (res.ok && data.ok && data.target) {
       connectivityList.value.push(data.target)
+      setCachedJson('/api/diagnostics/connectivity', { targets: connectivityList.value })
       newTargetName.value = ''
       newTargetUrl.value = ''
       showAddTargetForm.value = false
@@ -571,6 +593,7 @@ async function deleteCustomTarget(id: string) {
     })
     if (res.ok) {
       connectivityList.value = connectivityList.value.filter((item) => item.id !== id)
+      setCachedJson('/api/diagnostics/connectivity', { targets: connectivityList.value })
       toast.success(t('dashboard.del_target_done'))
     }
   } catch (e) {
@@ -884,14 +907,17 @@ onUnmounted(() => {
                 <span v-else class="t-muted">—</span>
               </span>
             </div>
-            <button
-              class="ui-btn icon sm ghost"
-              :disabled="checkingEgress"
-              @click="checkEgressIP"
-              :title="t('dashboard.egress_refresh_tip')"
-            >
-              <RefreshCw :size="12" :class="{ spin: checkingEgress }" />
-            </button>
+            <div class="egress-actions">
+              <span v-if="egressData?.checkedAt" class="egress-time mono t-caption">{{ egressData.checkedAt }}</span>
+              <button
+                class="ui-btn icon sm ghost"
+                :disabled="checkingEgress"
+                @click="checkEgressIP(true)"
+                :title="t('dashboard.egress_refresh_tip')"
+              >
+                <RefreshCw :size="12" :class="{ spin: checkingEgress }" />
+              </button>
+            </div>
           </div>
 
           <!-- Inline Add Custom Target -->
@@ -1318,6 +1344,16 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--border);
   background: var(--bg-inset);
   font-size: var(--fs-sm);
+}
+.egress-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.egress-time {
+  color: var(--text-3);
+  white-space: nowrap;
 }
 .egress-info {
   display: flex;

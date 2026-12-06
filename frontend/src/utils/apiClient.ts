@@ -82,6 +82,10 @@ export function getCachedJson<T>(url: string, maxAgeMs = 30_000): T | null {
   return entry.data as T
 }
 
+export function setCachedJson<T>(url: string, data: T): void {
+  responseCache.set(url, { data, updatedAt: Date.now() })
+}
+
 export function invalidateApiCache(prefix?: string) {
   if (!prefix) {
     responseCache.clear()

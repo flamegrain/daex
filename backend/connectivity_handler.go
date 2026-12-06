@@ -505,8 +505,35 @@ func probePlainIPFromEndpoints(ctx context.Context, endpoints []string) EgressIP
 	}
 }
 
+var (
+	egressCacheMu   sync.Mutex
+	egressCacheResp *EgressCheckResponse
+	egressCacheAt   time.Time
+)
+
+const egressCacheTTL = 60 * time.Second
+
+func invalidateEgressCache() {
+	egressCacheMu.Lock()
+	egressCacheResp = nil
+	egressCacheAt = time.Time{}
+	egressCacheMu.Unlock()
+}
+
 func handleCheckEgressIP() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+		if !force {
+			egressCacheMu.Lock()
+			if egressCacheResp != nil && time.Since(egressCacheAt) < egressCacheTTL {
+				cached := *egressCacheResp
+				egressCacheMu.Unlock()
+				writeJSON(w, http.StatusOK, cached)
+				return
+			}
+			egressCacheMu.Unlock()
+		}
+
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 
@@ -530,10 +557,19 @@ func handleCheckEgressIP() http.HandlerFunc {
 		}()
 		wg.Wait()
 
-		writeJSON(w, http.StatusOK, EgressCheckResponse{
+		resp := EgressCheckResponse{
 			Proxy:     proxyInfo,
 			Direct:    directInfo,
 			CheckedAt: time.Now().Format("15:04:05"),
-		})
+		}
+		if proxyInfo.IP != "" || directInfo.IP != "" {
+			egressCacheMu.Lock()
+			respCopy := resp
+			egressCacheResp = &respCopy
+			egressCacheAt = time.Now()
+			egressCacheMu.Unlock()
+		}
+
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
