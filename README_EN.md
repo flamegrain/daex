@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.14.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.0.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🌟 **v2.0.0 Milestone Release · First-Class Device Management Center + Real-Time Dashboard Sync**:
+  - **Dedicated "Devices" Top-Level Sidebar View (`#/devices`)**: Unifies ARP neighbor discovery, live `conntrack` traffic & active session counts, recent top domains, inline alias & device-type icon editing, per-device outbound policies (`Default` / `Force Direct` / `Direct` / `Block` / any proxy group), 30m temporary direct bypass countdown, one-click session termination, and saved offline device cleanup.
+  - **Two-Way Sync with Dashboard Quick Controls**: Dashboard's "LAN Devices & Top Domains" panel now features inline per-device quick policy selectors and quick-policy drawer synchronized in real time with the full Devices page.
+  - **Complete 2.0 Platform**: 6 full locales (1,699 keys with 100% parity), bidirectional config import/export, DNS Diagnostics Hub, Rule Linter & Remote Rule Providers, Drag-and-Drop Group Board, Linux eBPF Kernel Doctor, Schedules & Global Mixin, RBAC sub-accounts, and Multi-Gateway switcher.
 - 🏆 **v1.14.0 Competitive Parity & Ultimate Console Suite**:
   - **Live Conntrack Sessions, Per-Device Traffic Ranking & One-Click Kill**: Real-time kernel TCP/UDP active connections, per-LAN-device byte traffic ranking (MB/GB) with one-click `nf_conntrack_acct` enablement, and single-flow / per-device session termination.
   - **Structured Node Parameter Editor & Drag-and-Drop Group Board**: Edit VLESS/Reality/VMess/Trojan/SS/Hysteria2/TUIC parameters in structured forms, visually drag subscriptions/nodes into policy groups, and view `dae` kernel health-check latencies.
@@ -208,7 +212,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v1.14.0 .
+docker build -t daex:v2.0.0 .
 
 docker run -d \
   --name daex \
@@ -221,7 +225,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.14.0
+  daex:v2.0.0
 ```
 
 > **Volume Notes**:

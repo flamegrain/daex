@@ -34,6 +34,7 @@
   ],
   "shortcuts": [
     { "name": "Dashboard", "url": "/#/" },
+    { "name": "Devices", "url": "/#/devices" },
     { "name": "Nodes", "url": "/#/nodes" },
     { "name": "Routing", "url": "/#/routing" }
   ]

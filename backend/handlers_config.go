@@ -65,6 +65,7 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 	mux.HandleFunc("POST /api/devices/aliases", handleSaveLANDeviceAlias(o))
 	mux.HandleFunc("GET /api/devices/policies", handleGetDevicePolicies(o))
 	mux.HandleFunc("POST /api/devices/policies", handleSaveDevicePolicy(o))
+	mux.HandleFunc("DELETE /api/devices/{key}", handleDeleteDevice(o))
 
 	mux.HandleFunc("POST /api/config/export-format", handleExportConfigFormat(o))
 	mux.HandleFunc("GET /api/sub/export", handlePublicSubExport(o))

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -28,21 +29,27 @@ type DevicePolicyRecord struct {
 	UpdatedAt  string `json:"updatedAt,omitempty"`
 }
 
-// DevicePolicyView merges live LAN device info, alias, and managed/manual routing policy.
+// DevicePolicyView merges live LAN device info, conntrack bytes, alias, and managed/manual routing policy.
 type DevicePolicyView struct {
-	Key          string `json:"key"`
-	KeyType      string `json:"keyType"` // "mac" | "ip"
-	IP           string `json:"ip"`
-	MAC          string `json:"mac,omitempty"`
-	Alias        string `json:"alias,omitempty"`
-	Icon         string `json:"icon,omitempty"`
-	Policy       string `json:"policy"` // "default" | "must_direct" | "direct" | "block" | "<group>"
-	Managed      bool   `json:"managed"`
-	ExpiresAt    int64  `json:"expiresAt,omitempty"`
-	RemainingSec int64  `json:"remainingSec,omitempty"`
-	Conns        int    `json:"conns"`
-	LastSeen     string `json:"lastSeen,omitempty"`
-	Online       bool   `json:"online"`
+	Key          string   `json:"key"`
+	KeyType      string   `json:"keyType"` // "mac" | "ip"
+	IP           string   `json:"ip"`
+	MAC          string   `json:"mac,omitempty"`
+	Interface    string   `json:"iface,omitempty"`
+	Alias        string   `json:"alias,omitempty"`
+	Icon         string   `json:"icon,omitempty"`
+	Policy       string   `json:"policy"` // "default" | "must_direct" | "direct" | "block" | "<group>"
+	Managed      bool     `json:"managed"`
+	ExpiresAt    int64    `json:"expiresAt,omitempty"`
+	RemainingSec int64    `json:"remainingSec,omitempty"`
+	Conns        int      `json:"conns"`
+	ActiveConns  int      `json:"activeConns"`
+	TxBytes      uint64   `json:"txBytes"`
+	RxBytes      uint64   `json:"rxBytes"`
+	TotalBytes   uint64   `json:"totalBytes"`
+	TopDomains   []string `json:"topDomains,omitempty"`
+	LastSeen     string   `json:"lastSeen,omitempty"`
+	Online       bool     `json:"online"`
 }
 
 var devicePolicyMu sync.RWMutex
@@ -301,9 +308,10 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 		arpMap := readARPTable("/proc/net/arp")
 		now := time.Now().Unix()
 
-		// Gather live devices from recent audit connections + ARP table
+		// Gather live devices from recent audit connections + ARP table + conntrack
 		byKey := make(map[string]*DevicePolicyView)
 		ipToKey := make(map[string]string)
+		domCounts := make(map[string]map[string]int)
 
 		// 1. Seed from ARP neighbors (real LAN devices even if currently idle)
 		for ip, entry := range arpMap {
@@ -318,17 +326,18 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 				continue
 			}
 			byKey[key] = &DevicePolicyView{
-				Key:     key,
-				KeyType: keyType,
-				IP:      ip,
-				MAC:     mk,
-				Policy:  "default",
-				Online:  true,
+				Key:       key,
+				KeyType:   keyType,
+				IP:        ip,
+				MAC:       mk,
+				Interface: entry[1],
+				Policy:    "default",
+				Online:    true,
 			}
 			ipToKey[ip] = key
 		}
 
-		// 2. Enrich with active connection stats from journal logs
+		// 2. Enrich with active connection stats & top domains from journal logs
 		events := parseConnectionEventsFromLogs(o.DaeService, 800)
 		for _, rec := range events {
 			if rec.SrcIP == "" {
@@ -344,19 +353,64 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 			dev, exists := byKey[key]
 			if !exists {
 				dev = &DevicePolicyView{
-					Key:     key,
-					KeyType: keyType,
-					IP:      rec.SrcIP,
-					MAC:     mac,
-					Policy:  "default",
-					Online:  true,
+					Key:       key,
+					KeyType:   keyType,
+					IP:        rec.SrcIP,
+					MAC:       mac,
+					Interface: arpMap[rec.SrcIP][1],
+					Policy:    "default",
+					Online:    true,
 				}
 				byKey[key] = dev
+				ipToKey[rec.SrcIP] = key
 			}
 			dev.Conns++
 			if rec.Timestamp > dev.LastSeen {
 				dev.LastSeen = rec.Timestamp
 			}
+			if rec.Domain != "" {
+				if domCounts[key] == nil {
+					domCounts[key] = make(map[string]int)
+				}
+				domCounts[key][rec.Domain]++
+			}
+		}
+
+		// 2b. Enrich with live conntrack sessions & byte counters
+		ctCtx, ctCancel := context.WithTimeout(r.Context(), 2*time.Second)
+		ctLines, _ := readConntrackRaw(ctCtx)
+		ctCancel()
+		for _, line := range ctLines {
+			e, ok := parseConntrackLine(line)
+			if !ok || !isPrivateIP(e.SrcIP) {
+				continue
+			}
+			key := ipToKey[e.SrcIP]
+			if key == "" {
+				mac := normalizeDeviceKey(arpMap[e.SrcIP][0])
+				if mac != "" {
+					key = mac
+				} else {
+					key = normalizeDeviceKey(e.SrcIP)
+				}
+			}
+			dev, exists := byKey[key]
+			if !exists {
+				dev = &DevicePolicyView{
+					Key:     key,
+					KeyType: inferDeviceKeyType(key),
+					IP:      e.SrcIP,
+					MAC:     normalizeDeviceKey(arpMap[e.SrcIP][0]),
+					Policy:  "default",
+					Online:  true,
+				}
+				byKey[key] = dev
+				ipToKey[e.SrcIP] = key
+			}
+			dev.ActiveConns++
+			dev.TxBytes += e.TxBytes
+			dev.RxBytes += e.RxBytes
+			dev.TotalBytes += e.TotalBytes
 		}
 
 		// 3. Ensure saved managed policies & aliases are always visible even if device is offline
@@ -398,6 +452,41 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 					dev.Alias = al.Alias
 					dev.Icon = al.Icon
 				}
+			} else if normK, kt, valid := isValidDeviceKey(k); valid {
+				dev := &DevicePolicyView{
+					Key:     normK,
+					KeyType: kt,
+					Alias:   al.Alias,
+					Icon:    al.Icon,
+					Policy:  "default",
+					Online:  false,
+				}
+				if kt == "mac" {
+					dev.MAC = normK
+				} else {
+					dev.IP = normK
+				}
+				byKey[normK] = dev
+			}
+		}
+
+		// Attach top 3 domains per device
+		for k, dm := range domCounts {
+			dev, ok := byKey[k]
+			if !ok {
+				continue
+			}
+			type kv struct {
+				d string
+				c int
+			}
+			var dl []kv
+			for d, c := range dm {
+				dl = append(dl, kv{d, c})
+			}
+			sort.Slice(dl, func(i, j int) bool { return dl[i].c > dl[j].c })
+			for i := 0; i < len(dl) && i < 3; i++ {
+				dev.TopDomains = append(dev.TopDomains, dl[i].d)
 			}
 		}
 
@@ -435,10 +524,36 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 			return list[i].Key < list[j].Key
 		})
 
+		onlineCnt, customCnt, tempCnt, blockCnt := 0, 0, 0, 0
+		for _, d := range list {
+			if d.Online {
+				onlineCnt++
+			}
+			if d.Policy != "default" {
+				customCnt++
+			}
+			if d.RemainingSec > 0 {
+				tempCnt++
+			}
+			if d.Policy == "block" {
+				blockCnt++
+			}
+		}
+		_, hasKillTool := exec.LookPath("conntrack")
+
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":      true,
-			"devices": list,
-			"groups":  groups,
+			"ok":          true,
+			"devices":     list,
+			"groups":      groups,
+			"canKill":     hasKillTool == nil,
+			"acctEnabled": isConntrackAcctEnabled(),
+			"summary": map[string]int{
+				"total":        len(list),
+				"online":       onlineCnt,
+				"customPolicy": customCnt,
+				"tempDirect":   tempCnt,
+				"blocked":      blockCnt,
+			},
 		})
 	}
 }
@@ -449,6 +564,7 @@ func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 			Key        string `json:"key"`
 			Policy     string `json:"policy"` // "default" | "must_direct" | "direct" | "block" | "<group>"
 			Alias      string `json:"alias"`
+			Icon       string `json:"icon"`
 			TTLMinutes int    `json:"ttlMinutes"` // optional temporary override duration
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -523,6 +639,22 @@ func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		if strings.TrimSpace(req.Alias) != "" || strings.TrimSpace(req.Icon) != "" {
+			aliases := loadLANDeviceAliases(cfgDir)
+			cur := aliases[normKey]
+			cur.Key = normKey
+			if strings.TrimSpace(req.Alias) != "" {
+				cur.Alias = strings.TrimSpace(req.Alias)
+			}
+			if strings.TrimSpace(req.Icon) != "" {
+				cur.Icon = strings.TrimSpace(req.Icon)
+			}
+			cur.UpdatedAt = time.Now().Format("2006-01-02 15:04:05")
+			if cur.Alias != "" {
+				aliases[normKey] = cur
+				_ = saveLANDeviceAliases(cfgDir, aliases)
+			}
+		}
 
 		actor, clientIP := auditActorFromRequest(r, cfgDir)
 		detail := fmt.Sprintf("device=%s policy=%s", normKey, policy)
@@ -537,6 +669,48 @@ func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 			"policy":    policy,
 			"reloaded":  reloaded,
 			"reloadErr": reloadErr,
+		})
+	}
+}
+
+func handleDeleteDevice(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rawKey := strings.TrimSpace(r.PathValue("key"))
+		normKey, _, ok := isValidDeviceKey(rawKey)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid MAC or IP address"})
+			return
+		}
+
+		configWriteMu.Lock()
+		defer configWriteMu.Unlock()
+
+		cfgDir := filepath.Dir(o.DaeConfig)
+		aliases := loadLANDeviceAliases(cfgDir)
+		delete(aliases, normKey)
+		_ = saveLANDeviceAliases(cfgDir, aliases)
+
+		policies := loadDevicePolicies(cfgDir)
+		hadPolicy := false
+		if _, exists := policies[normKey]; exists {
+			delete(policies, normKey)
+			hadPolicy = true
+			_ = saveDevicePolicies(cfgDir, policies)
+		}
+
+		reloaded := false
+		if hadPolicy {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			reloaded, _, _ = syncDevicePoliciesToConfig(ctx, o, policies)
+		}
+
+		actor, clientIP := auditActorFromRequest(r, cfgDir)
+		recordAudit(cfgDir, actor, clientIP, "device.delete", "device="+normKey, "ok")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"key":      normKey,
+			"reloaded": reloaded,
 		})
 	}
 }

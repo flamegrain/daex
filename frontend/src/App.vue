@@ -25,13 +25,15 @@ import {
   Search,
   PanelLeftOpen,
   PanelLeftClose,
-  Network
+  Network,
+  Monitor
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
 const RoutingView = defineAsyncComponent(() => import('./views/RoutingView.vue'))
 const DashboardView = defineAsyncComponent(() => import('./views/DashboardView.vue'))
 const NodesView = defineAsyncComponent(() => import('./views/NodesView.vue'))
+const DevicesView = defineAsyncComponent(() => import('./views/DevicesView.vue'))
 const UpdateView = defineAsyncComponent(() => import('./views/UpdateView.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
 const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
@@ -44,9 +46,9 @@ import CommandPalette, { type PaletteItem } from './components/CommandPalette.vu
 import DomainDiagDrawer from './components/DomainDiagDrawer.vue'
 import GatewaySwitcherModal from './components/GatewaySwitcherModal.vue'
 
-type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'logs' | 'service' | 'update' | 'settings'
+type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'devices' | 'logs' | 'service' | 'update' | 'settings'
 
-const validTabs: Tab[] = ['home', 'quick-setup', 'config', 'routing', 'nodes', 'logs', 'service', 'update', 'settings']
+const validTabs: Tab[] = ['home', 'quick-setup', 'config', 'routing', 'nodes', 'devices', 'logs', 'service', 'update', 'settings']
 const initialHash = (typeof window !== 'undefined' ? window.location.hash.replace(/^#\/?/, '') : '') as Tab
 const activeTab = ref<Tab>(validTabs.includes(initialHash) ? initialHash : 'home')
 
@@ -130,6 +132,7 @@ const navGroups: { titleKey: string; items: NavEntry[] }[] = [
       { tab: 'config', icon: FileText, labelKey: 'nav.config' },
       { tab: 'routing', icon: GitFork, labelKey: 'nav.routing' },
       { tab: 'nodes', icon: Server, labelKey: 'nav.nodes' },
+      { tab: 'devices', icon: Monitor, labelKey: 'nav.devices' },
       { tab: 'logs', icon: Terminal, labelKey: 'nav.logs' }
     ]
   },
@@ -647,6 +650,7 @@ onUnmounted(() => {
       <ConfigView v-else-if="activeTab === 'config'" />
       <RoutingView v-else-if="activeTab === 'routing'" />
       <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
+      <DevicesView v-else-if="activeTab === 'devices'" />
       <LogsView v-else-if="activeTab === 'logs'" />
       <ServiceView v-else-if="activeTab === 'service'" />
       <UpdateView v-else-if="activeTab === 'update'" />

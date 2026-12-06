@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   Globe2,
   Zap,
@@ -518,6 +518,76 @@ useVisibilityPolling(
 )
 
 const devicePolicyRef = ref<InstanceType<typeof DevicePolicyDrawer> | null>(null)
+const quickPolicyGroups = ref<string[]>([])
+const quickPolicyByKey = ref<Record<string, { policy: string; remainingSec?: number }>>({})
+const quickPolicyBusyKey = ref('')
+
+const quickPolicyOptions = computed(() => [
+  { value: 'default', label: t('devpol.policy_default') },
+  { value: 'must_direct', label: t('devpol.policy_must_direct') },
+  { value: 'direct', label: t('devpol.policy_direct') },
+  { value: 'block', label: t('devpol.policy_block') },
+  ...quickPolicyGroups.value.map(g => ({ value: g, label: `${t('devpol.policy_group')}: ${g}` }))
+])
+
+function resolveLanDevKey(dev: { mac?: string; ip: string }): string {
+  return (dev.mac || dev.ip || '').trim().toLowerCase()
+}
+
+function getLanDevPolicy(dev: { mac?: string; ip: string; boundAction?: string }): string {
+  const k = resolveLanDevKey(dev)
+  if (quickPolicyByKey.value[k]?.policy) return quickPolicyByKey.value[k].policy
+  if (dev.ip && quickPolicyByKey.value[dev.ip.toLowerCase()]?.policy) return quickPolicyByKey.value[dev.ip.toLowerCase()].policy
+  return dev.boundAction || 'default'
+}
+
+async function fetchQuickDevicePolicies() {
+  try {
+    const res = await apiFetch('/api/devices/policies')
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      quickPolicyGroups.value = data.groups || []
+      const map: Record<string, { policy: string; remainingSec?: number }> = {}
+      for (const d of (data.devices || [])) {
+        if (d.key) map[String(d.key).toLowerCase()] = { policy: d.policy || 'default', remainingSec: d.remainingSec }
+        if (d.ip) map[String(d.ip).toLowerCase()] = { policy: d.policy || 'default', remainingSec: d.remainingSec }
+      }
+      quickPolicyByKey.value = map
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function setLanDevQuickPolicy(dev: { mac?: string; ip: string; alias?: string }, policy: string) {
+  const k = resolveLanDevKey(dev)
+  if (!k) return
+  quickPolicyBusyKey.value = k
+  try {
+    const res = await apiFetch('/api/devices/policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: k, policy, alias: dev.alias || '' })
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    toast.success(t('devpol.saved_toast'))
+    window.dispatchEvent(new Event('daex-devices-updated'))
+    await Promise.all([fetchQuickDevicePolicies(), fetchLanActivity()])
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    quickPolicyBusyKey.value = ''
+  }
+}
+
+function onDevicesUpdatedSync() {
+  void fetchQuickDevicePolicies()
+  void fetchLanActivity()
+}
 
 onMounted(() => {
   fetchRoutingMode()
@@ -525,6 +595,12 @@ onMounted(() => {
   fetchConnectivity()
   checkEgressIP()
   fetchLanActivity()
+  fetchQuickDevicePolicies()
+  window.addEventListener('daex-devices-updated', onDevicesUpdatedSync)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('daex-devices-updated', onDevicesUpdatedSync)
 })
 </script>
 
@@ -852,9 +928,9 @@ onMounted(() => {
 
       <!-- LAN Activity & Top Domains Overview -->
       <section class="ui-panel">
-        <div class="ui-panel-head">
+        <div class="ui-panel-head lan-panel-head">
           <h3>{{ t('dashboard.lan_activity_title') }}</h3>
-          <div class="ui-panel-tools">
+          <div class="ui-panel-tools lan-panel-tools">
             <button class="ui-btn sm ghost" @click="devicePolicyRef?.show()" :title="t('devpol.title')">
               <Monitor :size="13" />
               <span>{{ t('devpol.btn_open') }}</span>
@@ -869,6 +945,7 @@ onMounted(() => {
                 <span class="ui-count">{{ topDomains.length }}</span>
               </button>
             </div>
+            <button class="ui-link" @click="emit('navigate-tab', 'devices')">{{ t('devices.manage_all_link') }}</button>
             <button class="ui-link" @click="emit('navigate-tab', 'logs')">{{ t('dashboard.lan_view_audit') }}</button>
           </div>
         </div>
@@ -883,11 +960,6 @@ onMounted(() => {
               <span class="mono" :class="dev.alias ? 't-caption' : 't-1'">{{ dev.ip }}</span>
             </span>
             <span v-if="dev.mac" class="mono t-caption lan-mac">{{ dev.mac }}</span>
-            <span
-              v-if="dev.boundAction"
-              class="ui-badge"
-              :class="dev.boundAction === 'direct' ? 'direct' : (dev.boundAction === 'block' ? 'block' : 'proxy')"
-            >{{ (dev.boundBy || 'mac').toUpperCase() }} → {{ dev.boundAction }}</span>
             <div class="lan-outbounds">
               <span
                 v-for="(cnt, out) in dev.outbounds"
@@ -896,6 +968,17 @@ onMounted(() => {
                 :class="String(out).includes('direct') ? 'direct' : (String(out) === 'block' ? 'block' : 'proxy')"
               >{{ out }}: {{ cnt }}</span>
             </div>
+            <select
+              class="ui-select lan-quick-policy"
+              :value="getLanDevPolicy(dev)"
+              :disabled="quickPolicyBusyKey === resolveLanDevKey(dev)"
+              :title="t('devices.quick_policy_tip')"
+              @change="setLanDevQuickPolicy(dev, ($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="opt in quickPolicyOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
             <span class="t-caption t-num lan-count">{{ t('dashboard.lan_conns_count', { count: dev.connCount }) }}</span>
           </div>
         </div>
@@ -1297,6 +1380,21 @@ onMounted(() => {
 .lan-activity-list {
   display: flex;
   flex-direction: column;
+}
+.lan-panel-head {
+  height: auto;
+  min-height: var(--panel-head-h);
+  padding: 6px var(--sp-3);
+  flex-wrap: wrap;
+}
+.lan-panel-tools {
+  flex-wrap: wrap;
+}
+.lan-quick-policy {
+  height: var(--ctrl-h-sm);
+  font-size: var(--fs-xs);
+  padding: 0 6px;
+  min-width: 118px;
 }
 .lan-empty {
   padding: var(--sp-3);

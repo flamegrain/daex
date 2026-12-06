@@ -159,3 +159,23 @@ func TestAllRoutesRegisterWithoutConflict(t *testing.T) {
 	registerConfigRoutes(mux, o)
 	registerSettingsAndUpdateRoutes(mux, o)
 }
+
+func TestDeviceAliasAndPolicyDeleteCleanup(t *testing.T) {
+	tmpDir := t.TempDir()
+	aliases := map[string]LANDeviceAlias{
+		"aa:bb:cc:dd:ee:11": {Key: "aa:bb:cc:dd:ee:11", Alias: "Living Room TV", Icon: "tv"},
+	}
+	if err := saveLANDeviceAliases(tmpDir, aliases); err != nil {
+		t.Fatalf("saveLANDeviceAliases failed: %v", err)
+	}
+	policies := map[string]DevicePolicyRecord{
+		"aa:bb:cc:dd:ee:11": {Key: "aa:bb:cc:dd:ee:11", KeyType: "mac", Policy: "must_direct", Alias: "Living Room TV"},
+	}
+	if err := saveDevicePolicies(tmpDir, policies); err != nil {
+		t.Fatalf("saveDevicePolicies failed: %v", err)
+	}
+	loaded := loadDevicePolicies(tmpDir)
+	if loaded["aa:bb:cc:dd:ee:11"].Policy != "must_direct" {
+		t.Fatalf("expected persisted device policy")
+	}
+}

@@ -88,6 +88,7 @@ async function applyPolicy(dev: { key: string; alias?: string }, policy: string,
       return
     }
     pushToast('success', t('devpol.saved_toast'))
+    window.dispatchEvent(new Event('daex-devices-updated'))
     await fetchPolicies()
   } catch (e: any) {
     pushToast('error', e?.message || String(e))

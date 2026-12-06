@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v1.14.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.0.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@
 
 ## 🌟 核心功能特性
 
+- 🌟 **v2.0.0 里程碑版 · 独立设备管理中心 + 首页双向实时同步**：
+  - **独立「设备管理」左侧一级导航页（`#/devices`）**：汇聚 ARP 邻居发现、内核 `conntrack` 实时流量与会话数、近期热门域名、设备备注与类型图标编辑、独立出站分流策略（`默认规则` / `强制直连` / `直连` / `阻断` / `任意代理组`）、30 分钟限时直连倒计时、一键踢断旧连接与离线记录管理。
+  - **首页快速设置与设备管理页双向实时同步**：首页「局域网活跃设备与热门域名」每行新增内联策略快选下拉与快速策略抽屉，与完整版「设备管理」共享同一套托管规则和实时事件同步。
+  - **视觉与工程全面成熟**：涵盖多语言 6 语种（1,699 词条 100% 对齐）、配置双向导入导出、DNS 诊断中心、规则 Linter/远程规则集、拖拽策略组编排、内核 eBPF 体检、定时策略/全局 Mixin、RBAC 多角色与多网关切换。
 - 🏆 **v1.14.0 竞品对标全补齐套件**：
   - **实时活跃连接 & 按设备流量排行 & 一键踢断**：基于 Linux `conntrack` 实时展示活跃 TCP/UDP 会话、单连接与按 LAN 设备真实字节流量（MB/GB）排行，支持一键开启 `nf_conntrack_acct` 及按单连接/按设备一键踢断旧会话。
   - **单节点结构化参数编辑器 & 策略组拖拽编排**：拆解编辑 VLESS/Reality/VMess/Trojan/SS/Hysteria2/TUIC 全字段协议参数；新增节点/订阅 → 策略组可视化拖拽编排画布，并叠加回显 `dae` 内核健康检查实测延迟。
@@ -215,7 +219,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v1.14.0 .
+docker build -t daex:v2.0.0 .
 
 docker run -d \
   --name daex \
@@ -228,7 +232,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v1.14.0
+  daex:v2.0.0
 ```
 
 > **挂载说明**：
