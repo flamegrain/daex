@@ -5,9 +5,9 @@
 <h1 align="center">daeX Console</h1>
 
 <p align="center">
-  <b>Next-Generation Linux eBPF Transparent Proxy Console & Visual Gateway Panel</b>
+  <b>Next-Generation Linux eBPF Transparent Gateway Console · Built-in IP Purity Engine & Claude / AI Anti-Ban Guard</b>
   <br />
-  <i>Lightweight · High Performance · Single Embedded Binary · Modern UI · 100% Bilingual (EN/ZH)</i>
+  <i>6.8MB Single Binary · Zero Runtime Deps · CleanIP-Grade Scoring · Fail-Closed Kill-Switch · 30-Day SLA · 6 Languages</i>
 </p>
 
 <p align="center">
@@ -16,84 +16,105 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/RAM-~6.8MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
+  <img src="https://img.shields.io/badge/i18n-6%20Locales-6f42c1.svg" alt="Locales" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
 </p>
 
 ---
 
-## 📸 UI Screenshots Gallery
+## 📸 UI Showcase
 
-### 1. Real-time Traffic Dashboard & Latency Probing
-Real-time upload and download traffic charts, kernel state, outbound connectivity probes (Aliyun, Google, GitHub, YouTube, OpenAI), and available proxy nodes overview.
+### 1. Real-Time Traffic Dashboard, Live IP Purity Pill & AI Probes
+Millisecond upload/download throughput charts, kernel health, dual proxy/direct egress IPs with a live clickable `A+` purity badge, connectivity probes (Aliyun, Google, GitHub, YouTube, OpenAI & **Claude**), and inline LAN device policy controls.
 <p align="center">
   <img src="docs/screenshots/en/dashboard.png" width="100%" alt="daeX Dashboard" />
 </p>
 
 ---
 
-### 2. 4-Step Quick Setup Wizard
-Designed specifically for home gateway & bypass routing: auto-detection of physical NICs, bulk subscription and node import, preset routing modes, eye-catching 3-color latency badges, and one-click activation.
+### 2. IP Purity & Claude / AI Anti-Ban Guard Center (`#/guard`)
+Purpose-built kernel-level guard for Claude / Claude Code, OpenAI, Gemini, and Cursor users: 6-pillar risk audit (specifically catching `platform.claude.com` OAuth token refresh splits), **one-click atomic hardening** (full domain binding + `fixed(0)` pinning + Anthropic UDP/443 QUIC block + encrypted AI DNS), plus CleanIP-grade 0–100 purity scoring (Native vs Broadcast, 6x DNSBL, BGP RPKI, and optional BYOK commercial fraud scoring).
+<p align="center">
+  <img src="docs/screenshots/en/guard-ai-risk.png" width="100%" alt="daeX Claude AI Risk Guard" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/guard-purity.png" width="100%" alt="daeX IP Purity Engine" />
+</p>
+
+---
+
+### 3. Scheduled Patrol, Fail-Closed Strict Kill-Switch & 30-Day Node SLA
+Background egress patrol watches for IP/region drift and purity drops — tripping a **Fail-Closed Strict Kill-Switch** that blocks protected LAN devices & AI core domains, terminates live `conntrack` sessions, and preserves an exact snapshot for lossless one-click restore. Includes E2E SOCKS5/HTTP/Chain landing-IP purity scanning, Top-3 Clean AI group builder, and 30-day SLA CSV exports.
+<p align="center">
+  <img src="docs/screenshots/en/guard-patrol.png" width="100%" alt="daeX Patrol and Strict Kill-Switch" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/guard-history.png" width="100%" alt="daeX 30-Day History and Node SLA" />
+</p>
+
+---
+
+### 4. LAN Device Center & Beginner-Friendly Global Tuning
+Hardware MAC-based per-device routing (`Proxy Group` / `Force Direct` / `Block` / `30m Temp Direct`) synced two-way with Kill-Switch protection, paired with a guided Global Advanced & DNS Anti-Pollution modal offering **3 one-click scene presets, plain-language hints, and live syntax validation**.
+<p align="center">
+  <img src="docs/screenshots/en/devices.png" width="100%" alt="daeX LAN Devices Management" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/advanced-modal.png" width="100%" alt="daeX Guided Global Advanced Tuning" />
+</p>
+
+<details>
+<summary><b>📂 Expand All Additional Modules (Node Benchmark, Quick Setup, Profiles, Routing, Nodes, Logs, Service, Updates, Settings)</b></summary>
+
+#### Multi-Sample Node Benchmark & Deep Landing Probe
+<p align="center">
+  <img src="docs/screenshots/en/guard-benchmark.png" width="100%" alt="daeX Node Benchmark" />
+</p>
+
+#### 4-Step Quick Setup Wizard
 <p align="center">
   <img src="docs/screenshots/en/quick-setup.png" width="100%" alt="daeX Quick Setup" />
 </p>
 
----
-
-### 3. Profile Management & Syntax Validation
-Manage multiple `.dae` profiles, switch and activate with one click, perform real-time `dae validate` syntax checking, pinpoint error lines with red highlights, and import/export configurations.
+#### Profile Management & Syntax Validation
 <p align="center">
   <img src="docs/screenshots/en/config.png" width="100%" alt="daeX Configuration Management" />
 </p>
 
----
-
-### 4. Visual Routing Rules Engine & Preset Templates
-Strictly adheres to dae's "First-Match-Wins" rule hierarchy. Supports drag-and-drop reordering, shadow rule detection, LAN direct protections, and official preset template libraries.
+#### Visual Routing Rules Engine & Preset Templates
 <p align="center">
   <img src="docs/screenshots/en/routing.png" width="100%" alt="daeX Routing Rules" />
 </p>
 
----
-
-### 5. Outbound Nodes & Grouping Policies
-Parse and manage VLESS, VMess, Trojan, Shadowsocks, Hysteria2 protocols. Schedule grouping policies (`min_moving_avg`, `min_avg10`, `min`, `random`, and visual `fixed(N)` node pinning) with reactive subscription/node linkage.
+#### Outbound Nodes & Grouping Policies
 <p align="center">
   <img src="docs/screenshots/en/nodes.png" width="100%" alt="daeX Nodes and Policies" />
 </p>
 
----
-
-### 6. Live Logs, Connections Audit & LAN Devices
-Stream real-time kernel logs with level/module filtering, inspect active connections by LAN device, and insert one-click Direct / Proxy / Block routing rules.
+#### Live Logs & Connections Audit
 <p align="center">
   <img src="docs/screenshots/en/logs.png" width="100%" alt="daeX Logs and Connections Audit" />
 </p>
 
----
-
-### 7. System Service Management & Health Diagnostics
-Seamless integration with systemd daemon: live metrics (PID, Memory, CPU, Uptime), full lifecycle actions (Start, Stop, Restart, Reload), and automated system diagnostic health checks.
+#### System Service Management & Health Diagnostics
 <p align="center">
   <img src="docs/screenshots/en/service.png" width="100%" alt="daeX Service Management" />
 </p>
 
----
-
-### 8. System Updates & GeoDB Rule Lists
-Resilient multi-mirror updates for `dae` core, `daeX` console self-update, and `geoip.dat` / `geosite.dat` / URL rule lists with SHA-256 verification and offline `.zip` upload.
+#### System Updates & GeoDB Rule Lists
 <p align="center">
   <img src="docs/screenshots/en/update.png" width="100%" alt="daeX System Update" />
 </p>
 
----
-
-### 9. Settings, Security & Automation
-Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only RFC1918 guard, scheduled backups with Diff preview, and automated subscription/rule refresh.
+#### Settings, Security & Automation
 <p align="center">
   <img src="docs/screenshots/en/settings.png" width="100%" alt="daeX Settings" />
 </p>
+
+</details>
 
 ---
 
@@ -188,7 +209,7 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 Run the following command on your Linux server (root privileges required):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash
 ```
 
 ### 2. Custom Parameters Install
@@ -196,7 +217,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | b
 Customize listen port or specify an existing dae configuration path:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
 ```
 
 ### 3. Install from Source Clone
@@ -371,6 +392,18 @@ pnpm build
 cd ../backend
 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(date +%Y%m%d-%H%M)" -o ../bin/daex .
 ```
+
+---
+
+## 🤝 Commercial Support, Hardware OEM & Team Edition
+
+The core **daeX** console is permanently open-source under the **MIT License** and free for individual developers and HomeLab users.
+
+If you are interested in commercial collaboration:
+- **Mini-PC / Soft-Router Hardware OEMs**: Pre-installed N100 / ARM64 firmware images, white-label branding, and long-term kernel compatibility maintenance;
+- **AI Engineering Studios & Distributed Teams**: Multi-gateway fleet management, centralized egress compliance audit reports, custom alert channels, and private deployment support.
+
+👉 **[Open a Commercial / OEM Inquiry (GitHub Issue)](https://github.com/flamegrain/daex/issues/new?title=%5BCommercial%2FOEM%5D+)**
 
 ---
 

@@ -5,9 +5,9 @@
 <h1 align="center">daeX 控制台</h1>
 
 <p align="center">
-  <b>新一代 Linux eBPF 透明代理控制台与现代化可视化网关面板</b>
+  <b>新一代 Linux eBPF 透明网关控制台 · 内置 IP 纯净度体检与 Claude / AI 防封护盾</b>
   <br />
-  <i>轻量级 · 高性能 · 单二进制嵌入零依赖 · 现代美观 · 100% 完整中英双语</i>
+  <i>6.8MB 单二进制零依赖 · CleanIP 级纯净度评分 · 严格防封熔断 Kill-Switch · 30 天节点 SLA · 6 语种原生内置</i>
 </p>
 
 <p align="center">
@@ -16,84 +16,105 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/RAM-~6.8MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
+  <img src="https://img.shields.io/badge/i18n-6%20Locales-6f42c1.svg" alt="Locales" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
 </p>
 
 ---
 
-## 📸 界面预览 (UI Screenshots)
+## 📸 核心界面预览 (UI Showcase)
 
-### 1. 实时网络流量大盘与节点测速 (Dashboard)
-毫秒级上/下行动态速率折线、内核工作状态、实时出站连通性检测（阿里云、Google、GitHub、YouTube、OpenAI 及自定义目标）、代理/直连双出口公网 IP 探测与就绪代理节点概览。
+### 1. 实时网络流量大盘、纯净度徽章与 AI 探针 (Dashboard)
+毫秒级上/下行动态速率折线、内核工作状态、代理/直连双出口公网 IP 与常驻 `A+` 纯净度评分徽章、阿里云/Google/GitHub/YouTube/OpenAI/**Claude** 实时连通性探针，以及局域网设备策略快选。
 <p align="center">
   <img src="docs/screenshots/dashboard.png" width="100%" alt="daeX Dashboard" />
 </p>
 
 ---
 
-### 2. 4 步沉浸式新手快速设置向导 (Quick Setup Wizard)
-专为非专业用户设计的快速向导：智能探测物理网卡与部署场景、订阅与多格式节点批量导入、预设分流联动、直观三色（快速/慢速/无法连接）连通性诊断并自动归档方案。
+### 2. IP 纯净度与 Claude / AI 风控中心 (IP & AI Risk Guard)
+针对 Claude / Claude Code、OpenAI、Gemini、Cursor 重度用户的内核级防封护盾：6 维量化风控打分（重点捕捉 `platform.claude.com` OAuth 刷新分叉）、**一键安全加固**（补全全域名规则 + 锁定 `fixed(0)` + 禁 Anthropic UDP/443 QUIC + 强制 AI 加密 DNS），并内置 CleanIP 级 0–100 纯净度体检（原生/广播血统 + 6 大 DNSBL + BGP RPKI + 可选 BYOK 商业欺诈分）。
+<p align="center">
+  <img src="docs/screenshots/guard-ai-risk.png" width="100%" alt="daeX Claude AI Risk Guard" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/guard-purity.png" width="100%" alt="daeX IP Purity Engine" />
+</p>
+
+---
+
+### 3. 定时巡检、严格防封熔断与 30 天节点 SLA 报表 (Patrol, Kill-Switch & 30d SLA)
+后台周期巡检出口 IP 漂移与地区红线，触发异常自动切入 **Fail-Closed 严格熔断**（阻断受保护设备 + AI 核心域名并调用 `conntrack` 踢断旧会话，一键无损恢复）；支持穿透 SOCKS5/链式末跳测真实落地纯净度、一键生成 Top-3 纯净 AI 组与 30 天节点 SLA CSV 导出。
+<p align="center">
+  <img src="docs/screenshots/guard-patrol.png" width="100%" alt="daeX Patrol and Strict Kill-Switch" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/guard-history.png" width="100%" alt="daeX 30-Day History and Node SLA" />
+</p>
+
+---
+
+### 4. 独立设备管理中心 & 新手友好全局调优 (Devices & Guided Tuning)
+按硬件 MAC 为局域网每台设备独立分配代理组 / 强制直连 / 阻断 / 30 分钟限时直连，并双向同步防封熔断保护清单；高级全局参数与 DNS 防污染弹窗提供 **3 套一键场景预设 + 大白话说明 + 输入格式即时校验**，零门槛上手。
+<p align="center">
+  <img src="docs/screenshots/devices.png" width="100%" alt="daeX LAN Devices Management" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/advanced-modal.png" width="100%" alt="daeX Guided Global Advanced Tuning" />
+</p>
+
+<details>
+<summary><b>📂 展开查看全部模块截图（节点测速打分、快速向导、配置管理、分流规则、节点策略、日志审计、服务管理、在线更新、系统设置）</b></summary>
+
+#### 节点多样本测速与深度落地打分榜 (Node Benchmark & Deep Landing)
+<p align="center">
+  <img src="docs/screenshots/guard-benchmark.png" width="100%" alt="daeX Node Benchmark" />
+</p>
+
+#### 4 步沉浸式新手快速设置向导 (Quick Setup Wizard)
 <p align="center">
   <img src="docs/screenshots/quick-setup.png" width="100%" alt="daeX Quick Setup" />
 </p>
 
----
-
-### 3. 多方案配置管理与语法校验 (Configuration Management)
-支持多套 `.dae` 方案独立归档、一键设为生效、实时语法合法性校验、错误模块标红与源码精准高亮、配置文件快速导入/导出备份。
+#### 多方案配置管理与语法校验 (Configuration Management)
 <p align="center">
   <img src="docs/screenshots/config.png" width="100%" alt="daeX Configuration Management" />
 </p>
 
----
-
-### 4. 可视化分流规则引擎与预设库 (Routing Rules)
-遵循 dae 官方「首条命中即终止 (First-Match-Wins)」原则，提供自由拖拽排序、健康遮蔽检测、国内直连保护与官方高频模板库（基础直连、境外代理、广告阻断等）。
+#### 可视化分流规则引擎与预设库 (Routing Rules)
 <p align="center">
   <img src="docs/screenshots/routing.png" width="100%" alt="daeX Routing Rules" />
 </p>
 
----
-
-### 5. 节点与出站策略组管理 (Nodes & Policies)
-支持 VLESS, VMess, Trojan, Shadowsocks, Hysteria2 等协议节点解析、多分组策略调度（`min_moving_avg`、`min_avg10`、`min`、`random` 及 `fixed(N)` 固定节点可视选定）与订阅源/手工节点联动。
+#### 节点与出站策略组管理 (Nodes & Policies)
 <p align="center">
   <img src="docs/screenshots/nodes.png" width="100%" alt="daeX Nodes and Policies" />
 </p>
 
----
-
-### 6. 实时日志、连接审计与局域网设备 (Logs & Connections Audit)
-实时流式查看内核运行日志、按级别/模块/关键字过滤，支持实时连接审计、按来源设备聚合与一键添加快捷分流规则。
+#### 实时日志与连接审计 (Logs & Connections Audit)
 <p align="center">
   <img src="docs/screenshots/logs.png" width="100%" alt="daeX Logs and Connections Audit" />
 </p>
 
----
-
-### 7. 系统服务管理与一键自检 (Service & Diagnostics)
-无缝对接 systemd 守护进程，提供运行指标（PID、内存、CPU、运行时长）、启动/停止/重启/重载全生命周期操作，内置一键系统健康诊断报告。
+#### 系统服务管理与一键自检 (Service & Diagnostics)
 <p align="center">
   <img src="docs/screenshots/service.png" width="100%" alt="daeX Service Management" />
 </p>
 
----
-
-### 8. 在线系统更新与规则库升级 (System & GeoDB Update)
-支持 `dae` 内核程序、`daeX` 控制台自更新与 `geoip.dat` / `geosite.dat` / URL 规则列表一键多通道容灾更新，内置 SHA-256 校验与离线升级包上传。
+#### 在线系统更新与规则库升级 (System & GeoDB Update)
 <p align="center">
   <img src="docs/screenshots/update.png" width="100%" alt="daeX System Update" />
 </p>
 
----
-
-### 9. 系统设置、安全防护与自动化备份 (Settings & Automation)
-支持深浅双主题与中英双语即时切换、账户凭据管理、LAN-Only 私网访问防护、定时自动备份与订阅/规则自动更新调度。
+#### 系统设置、安全防护与自动化备份 (Settings & Automation)
 <p align="center">
   <img src="docs/screenshots/settings.png" width="100%" alt="daeX Settings" />
 </p>
+
+</details>
 
 ---
 
@@ -188,7 +209,7 @@
 在 Linux 服务器（需 root 权限）上执行以下单行命令，脚本将自动识别硬件架构并配置 systemd 守护进程：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash
 ```
 
 > **提示**：如果中国大陆地区访问 GitHub 较慢，可通过 Git 镜像或克隆源码执行。
@@ -199,7 +220,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | b
 
 ```bash
 # 自定义监听端口 9091 并指定 dae 配置文件
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/main/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
 ```
 
 ### 3. 从源码目录就地安装
@@ -390,6 +411,18 @@ CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(date +%Y%m%d-
 1. **配置文件权限保护**：所有生成的 dae 配置文件与备份均自动受 `0600` 严格文件权限保护，避免非特权用户读取代理凭证。
 2. **反向代理与 HTTPS**：推荐配合 Nginx / Caddy 等反向代理工具配置 SSL/TLS 证书，开启 HTTPS 加密访问面板。
 3. **安全审计日志**：重要配置修改及版本切换均在备份目录下保留历史快照，支持一键回滚。
+
+---
+
+## 🤝 商业支持、硬件 OEM 预装与团队版合作
+
+daeX 核心控制台永久基于 **MIT 协议开源免费**，个人用户与开发者可直接免费使用全部功能。
+
+如果你是以下团队或厂商，欢迎联系定制与商业化合作：
+- **软路由 / 迷你主机硬件厂商（OEM / 白标预装）**：提供 N100 / ARM64 出厂预装镜像集成、品牌视觉白标与长期内核兼容支持；
+- **AI 研发工作室 / 跨境运营团队**：需要多台软路由集中管控面板、团队级出口合规审计报表、专属告警通道与私有化部署支持。
+
+👉 **[提交商业 / OEM 合作咨询（GitHub Issue）](https://github.com/flamegrain/daex/issues/new?title=%5BCommercial%2FOEM%5D+)**
 
 ---
 
