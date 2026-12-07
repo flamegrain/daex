@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -424,6 +425,140 @@ func handleGetNodesBenchmark() http.HandlerFunc {
 			"ok":        true,
 			"results":   res,
 			"checkedAt": at,
+		})
+	}
+}
+
+func formatDaeNodeNameFilter(raw string) string {
+	clean := strings.TrimSpace(raw)
+	escaped := strings.ReplaceAll(clean, "'", "")
+	// Simple identifier needs no quotes; anything with spaces/emoji/punctuation uses single quotes
+	simple := true
+	for _, r := range escaped {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			simple = false
+			break
+		}
+	}
+	if simple && escaped != "" {
+		return fmt.Sprintf("name(%s)", escaped)
+	}
+	return fmt.Sprintf("name('%s')", escaped)
+}
+
+// lockNodeToGroupInModel pins a chosen node to index 0 of targetGroup with fixed(0) policy.
+func lockNodeToGroupInModel(model *DaeConfigModel, groupName, nodeKey, nodeName string) (string, string, error) {
+	targetGroup := pickPreferredAIGroup(model, groupName)
+	if targetGroup == "" {
+		return "", "", fmt.Errorf("未找到可用的目标策略组")
+	}
+
+	// Prefer exact manual node key when present in node {}, else use nodeName
+	matchToken := strings.TrimSpace(nodeName)
+	for _, n := range model.Nodes {
+		if (nodeKey != "" && n.Key == nodeKey) || (nodeName != "" && n.Name == nodeName) {
+			matchToken = n.Key
+			break
+		}
+	}
+	if matchToken == "" {
+		matchToken = strings.TrimSpace(nodeKey)
+	}
+	if matchToken == "" {
+		return "", "", fmt.Errorf("缺少节点标识")
+	}
+
+	pinFilter := formatDaeNodeNameFilter(matchToken)
+	found := false
+	for i := range model.Groups {
+		if model.Groups[i].Name == targetGroup {
+			found = true
+			model.Groups[i].Policy = "fixed(0)"
+			// Keep existing non-duplicate filters after the pinned filter so fallback nodes remain visible
+			rest := make([]string, 0, len(model.Groups[i].Filters)+1)
+			rest = append(rest, pinFilter)
+			for _, f := range model.Groups[i].Filters {
+				ft := strings.TrimSpace(f)
+				if ft == "" || ft == pinFilter {
+					continue
+				}
+				rest = append(rest, ft)
+			}
+			model.Groups[i].Filters = rest
+			break
+		}
+	}
+	if !found {
+		return "", "", fmt.Errorf("未找到策略组 %q", targetGroup)
+	}
+	return targetGroup, pinFilter, nil
+}
+
+func handleLockBenchmarkNode(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			GroupName string `json:"groupName"`
+			NodeKey   string `json:"nodeKey"`
+			NodeName  string `json:"nodeName"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		if strings.TrimSpace(req.NodeKey) == "" && strings.TrimSpace(req.NodeName) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nodeKey or nodeName is required"})
+			return
+		}
+
+		configWriteMu.Lock()
+		defer configWriteMu.Unlock()
+
+		raw, err := os.ReadFile(o.DaeConfig)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		model := parseDaeConfigToModel(string(raw))
+		targetGroup, pinFilter, err := lockNodeToGroupInModel(&model, req.GroupName, req.NodeKey, req.NodeName)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+
+		newContent := serializeModelToDae(model)
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if _, statErr := os.Stat(o.DaeBin); statErr == nil {
+			if ok, msg := validateDaeConfig(ctx, o.DaeBin, newContent); !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dae validate failed: " + msg})
+				return
+			}
+		}
+
+		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "benchmark-lock")
+		if err := atomicWriteFile(o.DaeConfig, []byte(newContent), 0640); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		reloaded := false
+		reloadErr := ""
+		if err := reloadOrRestartDae(ctx, o.DaeService); err == nil {
+			reloaded = true
+		} else {
+			reloadErr = err.Error()
+		}
+
+		cfgDir := filepath.Dir(o.DaeConfig)
+		actor, clientIP := auditActorFromRequest(r, cfgDir)
+		recordAudit(cfgDir, actor, clientIP, "nodes.benchmark_lock", fmt.Sprintf("group=%s filter=%s", targetGroup, pinFilter), "ok")
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"targetGroup": targetGroup,
+			"filter":      pinFilter,
+			"policy":      "fixed(0)",
+			"reloaded":    reloaded,
+			"reloadErr":   reloadErr,
 		})
 	}
 }

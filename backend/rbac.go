@@ -139,6 +139,7 @@ func isRolePermitted(role, method, path string) bool {
 			"/api/diagnostics/unlock-check",
 			"/api/diagnostics/ip-purity",
 			"/api/diagnostics/ai-risk-audit",
+			"/api/guard/monitor/run",
 			"/api/diagnostics/dns-leak",
 			"/api/diagnostics/dns-upstreams",
 			"/api/diagnostics/route-simulate",

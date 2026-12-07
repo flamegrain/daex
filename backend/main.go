@@ -21,7 +21,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v2.1.0"
+var version = "v2.2.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -161,6 +161,7 @@ func main() {
 	startRuleProviderScheduler(ctx, o)
 	startLatencyHistoryCollector(ctx, o)
 	startRoutingScheduleWatcher(ctx, o)
+	startAIGuardPatrolWatcher(ctx, o)
 	if isConntrackAcctEnabled() {
 		go func() {
 			ctCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

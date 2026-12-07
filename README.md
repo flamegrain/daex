@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.1.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.2.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@
 
 ## 🌟 核心功能特性
 
+- 🚨 **v2.2.0 定时出口巡检 + 严格防封熔断（Strict Kill-Switch）+ 节点一键优选锁定**：
+  - **后台定时巡检与变动告警（`#/guard` → 定时巡检与熔断）**：按周期（5–60 分钟）自动监控代理出口 IP / 国家漂移、纯净度跌破阈值、DNSBL 黑名单与 Claude 红线，异常秒推 Telegram / 飞书 / Bark / Webhook 并记录完整事件时间线。
+  - **严格防封熔断（Fail-Closed Strict Kill-Switch）与无损一键恢复**：支持在「IP 与 AI 风控」与「设备管理 (`#/devices`)」双向标记受保护的高价值 AI 工作站/跨境运营设备；一旦触发红线，自动阻断受保护设备与 Claude/OpenAI 核心域名并调用 `conntrack` 踢断旧会话，同时保存原策略精确快照，支持随时一键无损解除恢复。
+  - **节点测速榜一键优选锁定**：多样本测速打分榜新增「锁定出口」与「一键优选最高分 AI 节点」，自动将目标节点置顶并切换目标策略组为 `fixed(0)`，杜绝会话期间出口 IP 跳变。
 - 🛡️ **v2.1.0 IP 纯净度与 AI 风控中心（对标 CleanIP + 网关级一键加固）**：
   - **独立「IP 与 AI 风控」一级导航页（`#/guard`）**：内置 0–100 纯净 IP 综合打分（A+~F），并发交叉核验多源 GeoIP、RIR/RDAP **原生 IP vs 广播 IP** 血统、6 大公开 DNSBL 黑名单实时扫描、BGP RPKI 路由校验、住宅/双 ISP/机房/VPN 分类及 6 大业务场景适配矩阵，支持检测当前出口或任意公网 IP，并在首页代理出口旁常驻可点击评级徽章。
   - **Claude / Claude Code 6 维防封体检与一键安全加固**：围绕地区红线（一票否决）、全域名出口一致性（重点盯防 `platform.claude.com` OAuth 刷新分叉）、出口纯净度、策略组防 IP 漂移（`fixed` 锁定）、CF 拦截与 QUIC 禁流、DNS/IPv6 防泄漏给出 0–100 量化风控评分；支持**一键补全 Claude 全量防分叉规则 + 锁定固定单节点 + 禁用 Anthropic UDP 443 (QUIC) + 强制 AI 域名走境外加密 DNS**。
@@ -224,7 +228,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v2.1.0 .
+docker build -t daex:v2.2.0 .
 
 docker run -d \
   --name daex \
@@ -237,7 +241,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.1.0
+  daex:v2.2.0
 ```
 
 > **挂载说明**：

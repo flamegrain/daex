@@ -47,9 +47,11 @@ type DevicePolicyView struct {
 	TxBytes      uint64   `json:"txBytes"`
 	RxBytes      uint64   `json:"rxBytes"`
 	TotalBytes   uint64   `json:"totalBytes"`
-	TopDomains   []string `json:"topDomains,omitempty"`
-	LastSeen     string   `json:"lastSeen,omitempty"`
-	Online       bool     `json:"online"`
+	TopDomains          []string `json:"topDomains,omitempty"`
+	LastSeen            string   `json:"lastSeen,omitempty"`
+	Online              bool     `json:"online"`
+	KillSwitchProtected bool     `json:"killSwitchProtected"`
+	KillSwitchTripped   bool     `json:"killSwitchTripped"`
 }
 
 var devicePolicyMu sync.RWMutex
@@ -506,8 +508,17 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 			}
 		}
 
+		guardState := loadAIGuardMonitorState(cfgDir)
+		protectedSet := make(map[string]bool, len(guardState.Config.ProtectedDeviceKeys))
+		for _, pk := range guardState.Config.ProtectedDeviceKeys {
+			protectedSet[normalizeDeviceKey(pk)] = true
+		}
+
 		list := make([]DevicePolicyView, 0, len(byKey))
 		for _, d := range byKey {
+			isProt := protectedSet[normalizeDeviceKey(d.Key)] || (d.MAC != "" && protectedSet[normalizeDeviceKey(d.MAC)]) || (d.IP != "" && protectedSet[normalizeDeviceKey(d.IP)])
+			d.KillSwitchProtected = isProt
+			d.KillSwitchTripped = isProt && guardState.Status.KillSwitchTripped
 			list = append(list, *d)
 		}
 		sort.Slice(list, func(i, j int) bool {
@@ -547,6 +558,13 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 			"groups":      groups,
 			"canKill":     hasKillTool == nil,
 			"acctEnabled": isConntrackAcctEnabled(),
+			"killSwitch": map[string]any{
+				"tripped":        guardState.Status.KillSwitchTripped,
+				"reason":         guardState.Status.TrippedReason,
+				"trippedAt":      guardState.Status.TrippedAt,
+				"mode":           guardState.Config.KillSwitchMode,
+				"protectedCount": len(guardState.Config.ProtectedDeviceKeys),
+			},
 			"summary": map[string]int{
 				"total":        len(list),
 				"online":       onlineCnt,
@@ -561,11 +579,12 @@ func handleGetDevicePolicies(o Options) http.HandlerFunc {
 func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Key        string `json:"key"`
-			Policy     string `json:"policy"` // "default" | "must_direct" | "direct" | "block" | "<group>"
-			Alias      string `json:"alias"`
-			Icon       string `json:"icon"`
-			TTLMinutes int    `json:"ttlMinutes"` // optional temporary override duration
+			Key                 string `json:"key"`
+			Policy              string `json:"policy"` // "default" | "must_direct" | "direct" | "block" | "<group>"
+			Alias               string `json:"alias"`
+			Icon                string `json:"icon"`
+			TTLMinutes          int    `json:"ttlMinutes"` // optional temporary override duration
+			KillSwitchProtected *bool  `json:"killSwitchProtected"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -576,6 +595,22 @@ func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid MAC or IP address"})
 			return
 		}
+		if req.KillSwitchProtected != nil && strings.TrimSpace(req.Policy) == "" && strings.TrimSpace(req.Alias) == "" && strings.TrimSpace(req.Icon) == "" {
+			cfgDir := filepath.Dir(o.DaeConfig)
+			if err := setDeviceKillSwitchProtection(cfgDir, normKey, *req.KillSwitchProtected); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			actor, clientIP := auditActorFromRequest(r, cfgDir)
+			recordAudit(cfgDir, actor, clientIP, "device.killswitch_toggle", fmt.Sprintf("key=%s protected=%v", normKey, *req.KillSwitchProtected), "ok")
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                  true,
+				"key":                 normKey,
+				"killSwitchProtected": *req.KillSwitchProtected,
+			})
+			return
+		}
+
 		policy := strings.TrimSpace(req.Policy)
 		if policy == "" {
 			policy = "default"
@@ -638,6 +673,9 @@ func handleSaveDevicePolicy(o Options) http.HandlerFunc {
 		if err := saveDevicePolicies(cfgDir, policies); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
+		}
+		if req.KillSwitchProtected != nil {
+			_ = setDeviceKillSwitchProtection(cfgDir, normKey, *req.KillSwitchProtected)
 		}
 		if strings.TrimSpace(req.Alias) != "" || strings.TrimSpace(req.Icon) != "" {
 			aliases := loadLANDeviceAliases(cfgDir)

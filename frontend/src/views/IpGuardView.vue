@@ -14,13 +14,16 @@ import {
   Globe2,
   Gauge,
   Lock,
-  Cpu
+  Cpu,
+  Bell,
+  ShieldOff,
+  RotateCcw
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
-import { toast } from '../composables/useToast'
+import { toast, askConfirm } from '../composables/useToast'
 import { apiFetch, getCachedJson, setCachedJson, invalidateApiCache } from '../utils/apiClient'
 
-type GuardTab = 'ai-risk' | 'ip-purity' | 'leak' | 'benchmark'
+type GuardTab = 'ai-risk' | 'ip-purity' | 'leak' | 'benchmark' | 'patrol'
 
 interface IPPurityFactor {
   key: string
@@ -239,6 +242,52 @@ interface WebRTCState {
   summary: string
 }
 
+interface GuardMonitorConfig {
+  enabled: boolean
+  intervalMin: number
+  targetGroup: string
+  minPurityScore: number
+  requireClaudeOk: boolean
+  alertOnIpChange: boolean
+  killSwitchMode: 'alert_only' | 'strict_block'
+  blockAiDomainsOnTrip: boolean
+  protectedDeviceKeys: string[]
+}
+
+interface GuardMonitorStatus {
+  lastCheckAt?: string
+  lastEgressIp?: string
+  lastCountryCode?: string
+  lastPurityScore?: number
+  lastPurityGrade?: string
+  lastClaudeScore?: number
+  lastClaudeGrade?: string
+  killSwitchTripped: boolean
+  trippedReason?: string
+  trippedAt?: string
+  savedBlockedKeys?: string[]
+}
+
+interface GuardMonitorEvent {
+  time: string
+  kind: string
+  severity: string
+  egressIp?: string
+  countryCode?: string
+  purityScore?: number
+  claudeScore?: number
+  message: string
+}
+
+interface GuardDeviceLite {
+  key: string
+  ip: string
+  mac?: string
+  alias?: string
+  online: boolean
+  policy: string
+}
+
 const activeTab = ref<GuardTab>('ai-risk')
 const cachedAudit = getCachedJson<AIRiskAuditResponse>('/api/diagnostics/ai-risk-audit', 5 * 60_000)
 const auditData = ref<AIRiskAuditResponse | null>(cachedAudit)
@@ -247,11 +296,30 @@ const leakData = ref<DNSLeakResult | null>(cachedAudit?.leak || null)
 const benchmarkList = ref<NodeBenchmarkItem[]>(getCachedJson<NodeBenchmarkItem[]>('/api/nodes/benchmark', 10 * 60_000) || [])
 const benchmarkCheckedAt = ref('')
 
+const monitorConfig = ref<GuardMonitorConfig>({
+  enabled: false,
+  intervalMin: 15,
+  targetGroup: '',
+  minPurityScore: 50,
+  requireClaudeOk: true,
+  alertOnIpChange: true,
+  killSwitchMode: 'alert_only',
+  blockAiDomainsOnTrip: true,
+  protectedDeviceKeys: []
+})
+const monitorStatus = ref<GuardMonitorStatus>({ killSwitchTripped: false })
+const monitorEvents = ref<GuardMonitorEvent[]>([])
+const lanDevicesList = ref<GuardDeviceLite[]>([])
+
 const scanningAll = ref(false)
 const scanningPurity = ref(false)
 const scanningLeak = ref(false)
 const scanningBenchmark = ref(false)
 const applyingFix = ref(false)
+const lockingNodeKey = ref('')
+const savingMonitor = ref(false)
+const runningPatrol = ref(false)
+const killSwitchBusy = ref(false)
 
 const customIPInput = ref('')
 const selectedFixGroup = ref(cachedAudit?.claude?.targetGroup || cachedAudit?.availableGroups?.[0] || '')
@@ -622,6 +690,170 @@ function toggleFixSelection(id: string) {
   }
 }
 
+async function lockNodeToGroup(node: NodeBenchmarkItem) {
+  const grp = selectedFixGroup.value || auditData.value?.claude?.targetGroup || auditData.value?.availableGroups?.[0] || ''
+  if (!grp) {
+    toast.warn(t('guard.lock_no_group'))
+    return
+  }
+  lockingNodeKey.value = node.key
+  try {
+    const res = await apiFetch('/api/nodes/benchmark/lock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        groupName: grp,
+        nodeKey: node.key,
+        nodeName: node.name
+      })
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    toast.success(t('guard.lock_success', { node: node.name, group: data.targetGroup }))
+    invalidateApiCache('/api/diagnostics/egress')
+    invalidateApiCache('/api/diagnostics/ai-risk-audit')
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    lockingNodeKey.value = ''
+  }
+}
+
+async function lockBestAINode() {
+  const best = sortedBenchmarks.value.find((n) => n.aiEligible && n.avgMs > 0) || sortedBenchmarks.value.find((n) => n.avgMs > 0)
+  if (!best) {
+    toast.warn(t('guard.bench_empty_short'))
+    return
+  }
+  await lockNodeToGroup(best)
+}
+
+async function loadMonitorState() {
+  try {
+    const [mRes, dRes] = await Promise.all([
+      apiFetch('/api/guard/monitor'),
+      apiFetch('/api/devices/policies')
+    ])
+    if (mRes.ok) {
+      const data = await mRes.json()
+      if (data.config) monitorConfig.value = data.config
+      if (data.status) monitorStatus.value = data.status
+      if (Array.isArray(data.events)) monitorEvents.value = data.events
+    }
+    if (dRes.ok) {
+      const dd = await dRes.json()
+      if (Array.isArray(dd.devices)) lanDevicesList.value = dd.devices
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function toggleProtectedDevice(key: string) {
+  const list = monitorConfig.value.protectedDeviceKeys || []
+  if (list.includes(key)) {
+    monitorConfig.value.protectedDeviceKeys = list.filter((k) => k !== key)
+  } else {
+    monitorConfig.value.protectedDeviceKeys = [...list, key]
+  }
+}
+
+async function saveMonitorConfig() {
+  savingMonitor.value = true
+  try {
+    const res = await apiFetch('/api/guard/monitor', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(monitorConfig.value)
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if (data.config) monitorConfig.value = data.config
+    if (data.status) monitorStatus.value = data.status
+    toast.success(t('guard.patrol_saved'))
+    window.dispatchEvent(new Event('daex-devices-updated'))
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    savingMonitor.value = false
+  }
+}
+
+async function runPatrolNow() {
+  runningPatrol.value = true
+  try {
+    const res = await apiFetch('/api/guard/monitor/run', { method: 'POST' })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if (data.status) monitorStatus.value = data.status
+    if (Array.isArray(data.events)) monitorEvents.value = data.events
+    if (data.riskTriggered) {
+      toast.warn(data.triggerReason || t('guard.patrol_risk_triggered'))
+    } else {
+      toast.success(t('guard.patrol_ok_toast'))
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    runningPatrol.value = false
+  }
+}
+
+async function manualTripKillSwitch() {
+  const ok = await askConfirm(t('guard.ks_trip_confirm'), t('guard.ks_trip_title'))
+  if (!ok) return
+  killSwitchBusy.value = true
+  try {
+    const res = await apiFetch('/api/guard/monitor/trip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: t('guard.ks_manual_reason') })
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if (data.status) monitorStatus.value = data.status
+    if (Array.isArray(data.events)) monitorEvents.value = data.events
+    toast.warn(t('guard.ks_tripped_toast'))
+    window.dispatchEvent(new Event('daex-devices-updated'))
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    killSwitchBusy.value = false
+  }
+}
+
+async function restoreKillSwitch() {
+  killSwitchBusy.value = true
+  try {
+    const res = await apiFetch('/api/guard/monitor/restore', { method: 'POST' })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if (data.status) monitorStatus.value = data.status
+    if (Array.isArray(data.events)) monitorEvents.value = data.events
+    toast.success(t('guard.ks_restored_toast'))
+    window.dispatchEvent(new Event('daex-devices-updated'))
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    killSwitchBusy.value = false
+  }
+}
+
 onMounted(() => {
   if (auditData.value) {
     syncRecommendedFixes(auditData.value)
@@ -630,6 +862,7 @@ onMounted(() => {
     void runFullAudit(false)
   }
   void loadCachedBenchmarks()
+  void loadMonitorState()
 })
 </script>
 
@@ -650,6 +883,19 @@ onMounted(() => {
     </header>
 
     <div class="ui-body guard-body">
+      <!-- Active Strict Kill-Switch Alert Banner -->
+      <div v-if="monitorStatus.killSwitchTripped" class="ui-alert err ks-banner">
+        <ShieldOff :size="16" />
+        <div class="ks-banner-text">
+          <strong>{{ t('guard.ks_active_title') }}</strong>
+          <div class="t-small">{{ monitorStatus.trippedReason }} <span v-if="monitorStatus.trippedAt" class="mono">({{ monitorStatus.trippedAt }})</span></div>
+        </div>
+        <button class="ui-btn primary sm" :disabled="killSwitchBusy" @click="restoreKillSwitch">
+          <RotateCcw :size="13" />
+          <span>{{ t('guard.btn_ks_restore') }}</span>
+        </button>
+      </div>
+
       <!-- 4 Compact KPI Hero Cards -->
       <section class="guard-kpi-grid">
         <div class="ui-panel kpi-card" @click="activeTab = 'ip-purity'">
@@ -751,6 +997,12 @@ onMounted(() => {
         <button class="guard-tab" :class="{ active: activeTab === 'benchmark' }" @click="activeTab = 'benchmark'">
           <Gauge :size="14" />
           <span>{{ t('guard.tab_benchmark') }}</span>
+        </button>
+        <button class="guard-tab" :class="{ active: activeTab === 'patrol' }" @click="activeTab = 'patrol'">
+          <Bell :size="14" />
+          <span>{{ t('guard.tab_patrol') }}</span>
+          <span v-if="monitorStatus.killSwitchTripped" class="tab-pill err">!</span>
+          <span v-else-if="monitorConfig.enabled" class="tab-pill ok">ON</span>
         </button>
       </div>
 
@@ -1186,6 +1438,22 @@ onMounted(() => {
                 <button :class="{ active: benchSortBy === 'daily' }" @click="benchSortBy = 'daily'">{{ t('guard.sort_daily') }}</button>
                 <button :class="{ active: benchSortBy === 'latency' }" @click="benchSortBy = 'latency'">{{ t('guard.sort_latency') }}</button>
               </div>
+              <select
+                v-if="(auditData?.availableGroups || []).length > 0"
+                v-model="selectedFixGroup"
+                class="ui-select mono fix-group-select"
+              >
+                <option v-for="g in auditData!.availableGroups" :key="g" :value="g">{{ g }}</option>
+              </select>
+              <button
+                v-if="sortedBenchmarks.length > 0"
+                class="ui-btn sm"
+                :disabled="Boolean(lockingNodeKey)"
+                @click="lockBestAINode"
+              >
+                <Lock :size="12" />
+                <span>{{ t('guard.btn_lock_best_ai') }}</span>
+              </button>
               <button class="ui-btn primary sm" :disabled="scanningBenchmark" @click="runBenchmarkNow">
                 <Gauge :size="13" :class="{ spin: scanningBenchmark }" />
                 <span>{{ scanningBenchmark ? t('guard.bench_running') : t('guard.btn_run_bench') }}</span>
@@ -1208,6 +1476,7 @@ onMounted(() => {
                   <th>{{ t('guard.col_daily_score') }}</th>
                   <th>{{ t('guard.col_ai_score') }}</th>
                   <th>{{ t('guard.col_verdict') }}</th>
+                  <th>{{ t('common.actions') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1238,9 +1507,170 @@ onMounted(() => {
                     <Lock v-if="n.aiEligible" :size="12" class="inline-ico t-ok" />
                     {{ n.reason }}
                   </td>
+                  <td style="white-space: nowrap;">
+                    <button
+                      class="ui-btn sm ghost"
+                      :disabled="lockingNodeKey === n.key || n.avgMs <= 0"
+                      :title="t('guard.btn_lock_node_tip')"
+                      @click="lockNodeToGroup(n)"
+                    >
+                      <Lock :size="12" />
+                      <span>{{ lockingNodeKey === n.key ? '...' : t('guard.btn_lock_node') }}</span>
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: SCHEDULED PATROL & STRICT KILL-SWITCH -->
+      <div v-if="activeTab === 'patrol'" class="guard-section-stack">
+        <div class="guard-split">
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.patrol_cfg_title') }}</h3>
+              <span class="ui-badge" :class="monitorConfig.enabled ? 'ok' : 'neutral'">
+                {{ monitorConfig.enabled ? t('guard.patrol_on') : t('guard.patrol_off') }}
+              </span>
+            </div>
+            <div class="ui-panel-body patrol-form">
+              <label class="patrol-check-row">
+                <input v-model="monitorConfig.enabled" type="checkbox" />
+                <span>{{ t('guard.patrol_enable_label') }}</span>
+              </label>
+
+              <div class="patrol-grid">
+                <div class="patrol-field">
+                  <label class="t-muted t-small">{{ t('guard.patrol_interval') }}</label>
+                  <select v-model.number="monitorConfig.intervalMin" class="ui-select mono">
+                    <option :value="5">5 min</option>
+                    <option :value="10">10 min</option>
+                    <option :value="15">15 min</option>
+                    <option :value="30">30 min</option>
+                    <option :value="60">60 min</option>
+                  </select>
+                </div>
+                <div class="patrol-field">
+                  <label class="t-muted t-small">{{ t('guard.patrol_min_purity') }}</label>
+                  <select v-model.number="monitorConfig.minPurityScore" class="ui-select mono">
+                    <option :value="40">40 (D)</option>
+                    <option :value="50">50 (C)</option>
+                    <option :value="60">60 (C+)</option>
+                    <option :value="70">70 (B)</option>
+                    <option :value="80">80 (A)</option>
+                  </select>
+                </div>
+                <div class="patrol-field">
+                  <label class="t-muted t-small">{{ t('guard.patrol_mode') }}</label>
+                  <select v-model="monitorConfig.killSwitchMode" class="ui-select">
+                    <option value="alert_only">{{ t('guard.mode_alert_only') }}</option>
+                    <option value="strict_block">{{ t('guard.mode_strict_block') }}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="patrol-toggles">
+                <label class="patrol-check-row">
+                  <input v-model="monitorConfig.alertOnIpChange" type="checkbox" />
+                  <span>{{ t('guard.patrol_alert_ip_change') }}</span>
+                </label>
+                <label class="patrol-check-row">
+                  <input v-model="monitorConfig.requireClaudeOk" type="checkbox" />
+                  <span>{{ t('guard.patrol_require_claude') }}</span>
+                </label>
+                <label class="patrol-check-row">
+                  <input v-model="monitorConfig.blockAiDomainsOnTrip" type="checkbox" />
+                  <span>{{ t('guard.patrol_block_ai_domains') }}</span>
+                </label>
+              </div>
+
+              <!-- Protected LAN Devices Picker -->
+              <div class="patrol-devices-box">
+                <div class="patrol-dev-head">
+                  <strong>{{ t('guard.patrol_devices_title') }}</strong>
+                  <span class="t-caption t-muted">{{ t('guard.patrol_devices_hint') }}</span>
+                </div>
+                <div v-if="lanDevicesList.length === 0" class="t-muted t-small">—</div>
+                <div v-else class="patrol-dev-grid">
+                  <label
+                    v-for="dev in lanDevicesList"
+                    :key="dev.key"
+                    class="patrol-dev-chip"
+                    :class="{ active: monitorConfig.protectedDeviceKeys.includes(dev.key) }"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="monitorConfig.protectedDeviceKeys.includes(dev.key)"
+                      @change="toggleProtectedDevice(dev.key)"
+                    />
+                    <span class="t-1">{{ dev.alias || dev.ip || dev.key }}</span>
+                    <span class="mono t-caption t-muted">{{ dev.ip || dev.mac }}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="patrol-actions">
+                <button class="ui-btn primary sm" :disabled="savingMonitor" @click="saveMonitorConfig">
+                  <ShieldCheck :size="13" />
+                  <span>{{ savingMonitor ? '...' : t('guard.btn_save_patrol') }}</span>
+                </button>
+                <button class="ui-btn sm" :disabled="runningPatrol" @click="runPatrolNow">
+                  <RefreshCw :size="13" :class="{ spin: runningPatrol }" />
+                  <span>{{ runningPatrol ? t('guard.scanning') : t('guard.btn_run_patrol') }}</span>
+                </button>
+                <button
+                  v-if="!monitorStatus.killSwitchTripped"
+                  class="ui-btn sm danger"
+                  :disabled="killSwitchBusy"
+                  @click="manualTripKillSwitch"
+                >
+                  <ShieldOff :size="13" />
+                  <span>{{ t('guard.btn_ks_trip') }}</span>
+                </button>
+                <button
+                  v-else
+                  class="ui-btn sm primary"
+                  :disabled="killSwitchBusy"
+                  @click="restoreKillSwitch"
+                >
+                  <RotateCcw :size="13" />
+                  <span>{{ t('guard.btn_ks_restore') }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Patrol Events Timeline -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.patrol_events_title') }}</h3>
+              <span v-if="monitorStatus.lastCheckAt" class="mono t-caption t-muted">{{ monitorStatus.lastCheckAt }}</span>
+            </div>
+            <div v-if="monitorEvents.length === 0" class="ui-panel-body guard-empty t-muted">
+              {{ t('guard.patrol_events_empty') }}
+            </div>
+            <div v-else class="ui-table-wrap">
+              <table class="ui-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('guard.col_time') }}</th>
+                    <th>{{ t('guard.col_event') }}</th>
+                    <th>{{ t('guard.col_detail') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(ev, idx) in monitorEvents" :key="idx">
+                    <td class="mono t-muted nowrap">{{ ev.time }}</td>
+                    <td>
+                      <span class="ui-badge" :class="statusPillClass(ev.severity)">{{ ev.kind }}</span>
+                    </td>
+                    <td class="t-small">{{ ev.message }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
@@ -1351,6 +1781,112 @@ onMounted(() => {
 .tab-pill.warn {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+.tab-pill.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.tab-pill.err {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.ks-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.ks-banner-text {
+  flex: 1;
+  min-width: 200px;
+}
+
+.patrol-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.patrol-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-md);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.patrol-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.patrol-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.patrol-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.patrol-devices-box {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.patrol-dev-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+
+.patrol-dev-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.patrol-dev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.patrol-dev-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.patrol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .guard-section-stack {
@@ -1758,7 +2294,8 @@ onMounted(() => {
   .platform-grid,
   .scenario-grid,
   .leak-cards-grid,
-  .purity-kv-grid {
+  .purity-kv-grid,
+  .patrol-grid {
     grid-template-columns: 1fr;
   }
   .purity-hero {

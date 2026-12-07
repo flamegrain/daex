@@ -12,6 +12,9 @@ import {
   X,
   Zap,
   ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+  RotateCcw,
   Scissors
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
@@ -38,6 +41,8 @@ interface DevicePolicyView {
   topDomains?: string[]
   lastSeen?: string
   online: boolean
+  killSwitchProtected?: boolean
+  killSwitchTripped?: boolean
 }
 
 const iconChoices = [
@@ -79,6 +84,14 @@ const groups = ref<string[]>([])
 const canKill = ref(false)
 const acctEnabled = ref(true)
 const summary = ref({ total: 0, online: 0, customPolicy: 0, tempDirect: 0, blocked: 0 })
+const killSwitchInfo = ref<{ tripped: boolean; reason: string; trippedAt: string; mode: string; protectedCount: number }>({
+  tripped: false,
+  reason: '',
+  trippedAt: '',
+  mode: 'alert_only',
+  protectedCount: 0
+})
+const restoringKS = ref(false)
 
 const filterTab = ref<'all' | 'custom' | 'online' | 'blocked'>('all')
 const searchText = ref('')
@@ -136,6 +149,7 @@ async function fetchDevices() {
       canKill.value = Boolean(data.canKill)
       acctEnabled.value = Boolean(data.acctEnabled)
       if (data.summary) summary.value = data.summary
+      if (data.killSwitch) killSwitchInfo.value = data.killSwitch
     }
   } catch (e: any) {
     pushToast('error', e?.message || String(e))
@@ -264,6 +278,45 @@ async function deleteSavedDevice(dev: DevicePolicyView) {
   }
 }
 
+async function toggleKillSwitchProtect(dev: DevicePolicyView) {
+  savingKey.value = dev.key
+  try {
+    const next = !dev.killSwitchProtected
+    const res = await apiFetch('/api/devices/policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: dev.key, killSwitchProtected: next })
+    })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      dev.killSwitchProtected = next
+      pushToast('success', next ? t('devices.ks_protect_on') : t('devices.ks_protect_off'))
+      notifyDevicesSync()
+    } else {
+      pushToast('error', data.error || `HTTP ${res.status}`)
+    }
+  } finally {
+    savingKey.value = ''
+  }
+}
+
+async function restoreKillSwitchFromDevices() {
+  restoringKS.value = true
+  try {
+    const res = await apiFetch('/api/guard/monitor/restore', { method: 'POST' })
+    const data = await res.json()
+    if (res.ok && data.ok) {
+      pushToast('success', t('guard.ks_restored_toast'))
+      notifyDevicesSync()
+      await fetchDevices()
+    } else {
+      pushToast('error', data.error || `HTTP ${res.status}`)
+    }
+  } finally {
+    restoringKS.value = false
+  }
+}
+
 async function enableAcct() {
   enablingAcct.value = true
   try {
@@ -327,6 +380,19 @@ onUnmounted(() => {
     </header>
 
     <div class="ui-body">
+      <!-- Active Strict Kill-Switch Alert Banner -->
+      <div v-if="killSwitchInfo.tripped" class="ui-alert err dev-ks-banner">
+        <ShieldOff :size="15" />
+        <div style="flex: 1;">
+          <strong>{{ t('guard.ks_active_title') }}</strong>
+          <div class="t-small">{{ killSwitchInfo.reason }}</div>
+        </div>
+        <button class="ui-btn primary sm" :disabled="restoringKS" @click="restoreKillSwitchFromDevices">
+          <RotateCcw :size="13" />
+          <span>{{ t('guard.btn_ks_restore') }}</span>
+        </button>
+      </div>
+
       <!-- 4-Column V4 Stat Strip -->
       <section class="ui-stats dev-stats">
         <div class="ui-stat">
@@ -521,6 +587,16 @@ onUnmounted(() => {
                   <td style="text-align: right; white-space: nowrap;">
                     <div class="dev-row-actions">
                       <button
+                        class="ui-btn sm"
+                        :class="dev.killSwitchProtected ? 'primary' : 'ghost'"
+                        :disabled="savingKey === dev.key"
+                        :title="t('devices.ks_protect_tip')"
+                        @click="toggleKillSwitchProtect(dev)"
+                      >
+                        <ShieldCheck :size="12" />
+                        <span>{{ dev.killSwitchProtected ? t('devices.ks_protected') : t('devices.ks_protect') }}</span>
+                      </button>
+                      <button
                         class="ui-btn sm ghost"
                         :disabled="savingKey === dev.key"
                         :title="t('devpol.temp_direct_tip')"
@@ -624,6 +700,12 @@ onUnmounted(() => {
 }
 .dev-stats {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dev-ks-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 @media (max-width: 768px) {
   .dev-stats {

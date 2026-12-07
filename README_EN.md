@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.1.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.2.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🚨 **v2.2.0 Scheduled Egress Patrol + Strict Fail-Closed Kill-Switch + One-Click AI Node Lock**:
+  - **Background Egress Patrol & Drift Alerting (`#/guard` → Patrol & Kill-Switch)**: Periodically monitors proxy egress IP/country drift, IP purity threshold drops, DNSBL hits, and Claude risk redlines (5–60 min interval), dispatching Telegram / Feishu / Bark / Webhook alerts with a persisted patrol timeline.
+  - **Strict Fail-Closed Kill-Switch & Lossless One-Click Restore**: Mark sensitive AI workstations or cross-border devices from either `#/guard` or `#/devices` (two-way synced); on redline triggers, atomically blocks protected devices and AI core domains, terminates live `conntrack` flows, and preserves an exact pre-trip snapshot for instant one-click recovery.
+  - **One-Click Top AI Node Lock**: Lock any benchmarked node (or the highest-scoring AI node) directly to `fixed(0)` on your chosen policy group with `dae validate` pre-check and atomic reload.
 - 🛡️ **v2.1.0 IP Purity & AI Risk Guard Center (CleanIP-Grade Intelligence + One-Click Gateway Hardening)**:
   - **First-Class "IP & AI Guard" View (`#/guard`)**: 0–100 IP purity scoring (`A+`–`F`) combining multi-source GeoIP cross-validation, RIR/WHOIS **Native vs Broadcast IP** classification, concurrent 6-list DNSBL blacklist scan, BGP RPKI ROA validation, residential/ISP/datacenter/VPN profiling, 6-scenario suitability matrix, arbitrary IP lookup, and a live clickable purity grade pill on the Dashboard egress bar.
   - **6-Pillar Claude / Claude Code Anti-Ban Risk Audit & One-Click Hardening**: Scores jurisdiction redlines (veto), full-domain exit consistency (specifically catching `platform.claude.com` OAuth token refresh splits), IP purity, group anti-drift (`fixed` locking), Cloudflare WAF/QUIC stability, and DNS/IPv6 leak safety — paired with atomic one-click hardening (`dae validate` + auto-backup + reload) for Claude domains, `fixed(0)` policy locking, Anthropic UDP/443 QUIC blocking, and remote encrypted AI DNS routing.
@@ -217,7 +221,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v2.1.0 .
+docker build -t daex:v2.2.0 .
 
 docker run -d \
   --name daex \
@@ -230,7 +234,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.1.0
+  daex:v2.2.0
 ```
 
 > **Volume Notes**:
