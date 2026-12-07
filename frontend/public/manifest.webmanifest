@@ -35,6 +35,7 @@
   "shortcuts": [
     { "name": "Dashboard", "url": "/#/" },
     { "name": "Devices", "url": "/#/devices" },
+    { "name": "IP & AI Guard", "url": "/#/guard" },
     { "name": "Nodes", "url": "/#/nodes" },
     { "name": "Routing", "url": "/#/routing" }
   ]

@@ -31,20 +31,56 @@ type DNSUpstreamProbeResult struct {
 	TestDomain string   `json:"testDomain"`
 }
 
-// DNSLeakCheckResponse reports direct vs proxy egress IP and observed DNS resolver details.
+// DNSResolverProbeItem records one independent DNS resolver identity probe.
+type DNSResolverProbeItem struct {
+	Probe       string `json:"probe"` // edns-ip-api | google-txt | akamai-a
+	ResolverIP  string `json:"resolverIp,omitempty"`
+	Country     string `json:"country,omitempty"`
+	CountryCode string `json:"countryCode,omitempty"`
+	ISP         string `json:"isp,omitempty"`
+	ECSSubnet   string `json:"ecsSubnet,omitempty"`
+	Status      string `json:"status"` // ok | error
+	Detail      string `json:"detail,omitempty"`
+}
+
+// AIDomainDNSAudit verifies both config DNS/routing rule and live IP resolution for an AI domain.
+type AIDomainDNSAudit struct {
+	Domain         string `json:"domain"`
+	Platform       string `json:"platform"` // claude | openai | gemini
+	DNSUpstream    string `json:"dnsUpstream"`
+	DNSMatchedRule string `json:"dnsMatchedRule,omitempty"`
+	RouteTarget    string `json:"routeTarget"`
+	ResolvedIP     string `json:"resolvedIp,omitempty"`
+	ResolvedCC     string `json:"resolvedCc,omitempty"`
+	Status         string `json:"status"` // ok | warn | leak | error
+	Detail         string `json:"detail,omitempty"`
+}
+
+// DNSLeakCheckResponse reports direct vs proxy egress IP, multi-probe DNS resolvers, IPv6 leak & AI DNS audit.
 type DNSLeakCheckResponse struct {
-	Verdict        string `json:"verdict"` // no_leak | possible_leak | split_dns_ok | error
-	Summary        string `json:"summary"`
-	DirectEgressIP string `json:"directEgressIp,omitempty"`
-	DirectCountry  string `json:"directCountry,omitempty"`
-	ProxyEgressIP  string `json:"proxyEgressIp,omitempty"`
-	ProxyCountry   string `json:"proxyCountry,omitempty"`
-	ResolverIP     string `json:"resolverIp,omitempty"`
-	ResolverISP    string `json:"resolverIsp,omitempty"`
-	ResolverGeo    string `json:"resolverGeo,omitempty"`
-	DomesticTestIP string `json:"domesticTestIp,omitempty"`
-	ForeignTestIP  string `json:"foreignTestIp,omitempty"`
-	CheckedAt      string `json:"checkedAt"`
+	Verdict          string                 `json:"verdict"` // no_leak | possible_leak | split_dns_ok | error
+	Score            int                    `json:"score"`   // 0..100 leak safety score
+	Summary          string                 `json:"summary"`
+	DirectEgressIP   string                 `json:"directEgressIp,omitempty"`
+	DirectCountry    string                 `json:"directCountry,omitempty"`
+	ProxyEgressIP    string                 `json:"proxyEgressIp,omitempty"`
+	ProxyCountry     string                 `json:"proxyCountry,omitempty"`
+	ProxyCountryCode string                 `json:"proxyCountryCode,omitempty"`
+	ResolverIP       string                 `json:"resolverIp,omitempty"`
+	ResolverISP      string                 `json:"resolverIsp,omitempty"`
+	ResolverGeo      string                 `json:"resolverGeo,omitempty"`
+	Resolvers        []DNSResolverProbeItem `json:"resolvers,omitempty"`
+	ECSExposed       bool                   `json:"ecsExposed"`
+	ECSSubnet        string                 `json:"ecsSubnet,omitempty"`
+	IPv6LeakStatus   string                 `json:"ipv6LeakStatus"` // ipv6_disabled | consistent | leak_direct | mismatch | unknown
+	ProxyIPv6        string                 `json:"proxyIpv6,omitempty"`
+	ProxyIPv6Country string                 `json:"proxyIpv6Country,omitempty"`
+	IPv6Summary      string                 `json:"ipv6Summary,omitempty"`
+	AIDomainChecks   []AIDomainDNSAudit     `json:"aiDomainChecks,omitempty"`
+	LeakIssues       []string               `json:"leakIssues,omitempty"`
+	DomesticTestIP   string                 `json:"domesticTestIp,omitempty"`
+	ForeignTestIP    string                 `json:"foreignTestIp,omitempty"`
+	CheckedAt        string                 `json:"checkedAt"`
 }
 
 // RouteSimulateRequest tests multi-dimensional dae routing & DNS routing rules.
@@ -415,105 +451,453 @@ func handleDNSUpstreamsProbe(o Options) http.HandlerFunc {
 	}
 }
 
-func handleDNSLeakCheck() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-
-		resp := DNSLeakCheckResponse{
-			Verdict:   "error",
-			CheckedAt: time.Now().Format("15:04:05"),
+func isDomesticDNSUpstreamName(name string) bool {
+	l := strings.ToLower(strings.TrimSpace(name))
+	if l == "" {
+		return false
+	}
+	for _, kw := range []string{"alidns", "ali", "dnspod", "114", "cn", "local", "domestic", "china", "baidu", "223.5", "119.29"} {
+		if strings.Contains(l, kw) {
+			return true
 		}
+	}
+	return false
+}
 
-		var wg sync.WaitGroup
-		var mu sync.Mutex
+func runDNSLeakCheck(ctx context.Context, daeConfigPath string) DNSLeakCheckResponse {
+	resp := DNSLeakCheckResponse{
+		Verdict:        "error",
+		Score:          100,
+		IPv6LeakStatus: "unknown",
+		Resolvers:      []DNSResolverProbeItem{},
+		AIDomainChecks: []AIDomainDNSAudit{},
+		LeakIssues:     []string{},
+		CheckedAt:      time.Now().Format("15:04:05"),
+	}
 
-		// 1. Check egress IPs (reuses existing dual egress checker)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			directInfo := queryEgressSource(ctx, "https://myip.ipip.net/json", "ipip")
-			proxyInfo := queryEgressSource(ctx, "http://ip-api.com/json/?fields=status,country,countryCode,query", "ip-api")
-			mu.Lock()
-			resp.DirectEgressIP = directInfo.IP
-			resp.DirectCountry = directInfo.Country
-			resp.ProxyEgressIP = proxyInfo.IP
-			resp.ProxyCountry = proxyInfo.Country
-			mu.Unlock()
-		}()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
 
-		// 2. Query EDNS / DNS resolver identity endpoint (runs through system/proxy DNS path)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			client := &http.Client{Timeout: 6 * time.Second}
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://edns.ip-api.com/json", nil)
-			if err != nil {
-				return
-			}
-			req.Header.Set("User-Agent", "daex-dns-diag/1.0")
-			httpResp, err := client.Do(req)
-			if err != nil {
-				return
-			}
-			defer httpResp.Body.Close()
-			body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 16384))
-			var payload struct {
-				DNS struct {
-					IP  string `json:"ip"`
-					Geo string `json:"geo"`
-				} `json:"dns"`
-			}
-			if json.Unmarshal(body, &payload) == nil && payload.DNS.IP != "" {
-				mu.Lock()
-				resp.ResolverIP = payload.DNS.IP
-				resp.ResolverGeo = payload.DNS.Geo
-				if parts := strings.SplitN(payload.DNS.Geo, " - ", 2); len(parts) == 2 {
-					resp.ResolverISP = strings.TrimSpace(parts[1])
+	// 1. Check IPv4 direct & proxy egress IPs
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		directInfo := queryEgressSource(ctx, "https://myip.ipip.net/json", "ipip")
+		proxyInfo := queryEgressSource(ctx, "http://ip-api.com/json/?fields=status,country,countryCode,query", "ip-api")
+		mu.Lock()
+		resp.DirectEgressIP = directInfo.IP
+		resp.DirectCountry = directInfo.Country
+		resp.ProxyEgressIP = proxyInfo.IP
+		resp.ProxyCountry = proxyInfo.Country
+		if proxyInfo.IP != "" {
+			if ip := net.ParseIP(proxyInfo.IP); ip != nil {
+				if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ip}); ccMap != nil {
+					resp.ProxyCountryCode = strings.ToUpper(ccMap[ip.String()])
 				}
-				mu.Unlock()
 			}
-		}()
+		}
+		mu.Unlock()
+	}()
 
-		// 3. Test domestic & foreign DNS resolution locally
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			res := &net.Resolver{}
-			if ips, err := res.LookupIPAddr(ctx, "www.baidu.com"); err == nil && len(ips) > 0 {
-				mu.Lock()
-				resp.DomesticTestIP = ips[0].IP.String()
-				mu.Unlock()
+	// 2. Multi-probe DNS resolver detection:
+	// 2a. edns.ip-api.com/json
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		item := DNSResolverProbeItem{Probe: "edns-ip-api", Status: "error"}
+		client := &http.Client{Timeout: 5500 * time.Millisecond}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://edns.ip-api.com/json", nil)
+		if err != nil {
+			item.Detail = err.Error()
+			mu.Lock()
+			resp.Resolvers = append(resp.Resolvers, item)
+			mu.Unlock()
+			return
+		}
+		req.Header.Set("User-Agent", "daex-dns-diag/2.1")
+		httpResp, err := client.Do(req)
+		if err != nil {
+			item.Detail = err.Error()
+			mu.Lock()
+			resp.Resolvers = append(resp.Resolvers, item)
+			mu.Unlock()
+			return
+		}
+		defer httpResp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(httpResp.Body, 16384))
+		var payload struct {
+			DNS struct {
+				IP  string `json:"ip"`
+				Geo string `json:"geo"`
+			} `json:"dns"`
+			EDNS struct {
+				IP  string `json:"ip"`
+				Geo string `json:"geo"`
+			} `json:"edns"`
+		}
+		if json.Unmarshal(body, &payload) == nil && payload.DNS.IP != "" {
+			item.Status = "ok"
+			item.ResolverIP = payload.DNS.IP
+			item.Country = payload.DNS.Geo
+			if parts := strings.SplitN(payload.DNS.Geo, " - ", 2); len(parts) == 2 {
+				item.Country = strings.TrimSpace(parts[0])
+				item.ISP = strings.TrimSpace(parts[1])
 			}
-			if ips, err := res.LookupIPAddr(ctx, "www.google.com"); err == nil && len(ips) > 0 {
-				mu.Lock()
-				resp.ForeignTestIP = ips[0].IP.String()
-				mu.Unlock()
+			if ip := net.ParseIP(payload.DNS.IP); ip != nil {
+				if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ip}); ccMap != nil {
+					item.CountryCode = strings.ToUpper(ccMap[ip.String()])
+				}
 			}
-		}()
+			if payload.EDNS.IP != "" && payload.EDNS.IP != payload.DNS.IP {
+				item.ECSSubnet = payload.EDNS.IP
+			}
+			mu.Lock()
+			resp.ResolverIP = payload.DNS.IP
+			resp.ResolverGeo = payload.DNS.Geo
+			resp.ResolverISP = item.ISP
+			if item.ECSSubnet != "" {
+				resp.ECSExposed = true
+				resp.ECSSubnet = item.ECSSubnet
+			}
+			resp.Resolvers = append(resp.Resolvers, item)
+			mu.Unlock()
+			return
+		}
+		item.Detail = "empty response"
+		mu.Lock()
+		resp.Resolvers = append(resp.Resolvers, item)
+		mu.Unlock()
+	}()
 
-		wg.Wait()
+	// 2b. Google TXT resolver + EDNS0-Client-Subnet (ECS) leak probe (o-o.myaddr.l.google.com)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		qCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+		defer cancel()
+		item := DNSResolverProbeItem{Probe: "google-txt", Status: "error"}
+		txts, err := (&net.Resolver{}).LookupTXT(qCtx, "o-o.myaddr.l.google.com")
+		if err != nil || len(txts) == 0 {
+			if err != nil {
+				item.Detail = err.Error()
+			}
+			mu.Lock()
+			resp.Resolvers = append(resp.Resolvers, item)
+			mu.Unlock()
+			return
+		}
+		for _, txt := range txts {
+			t := strings.TrimSpace(txt)
+			if strings.HasPrefix(strings.ToLower(t), "edns0-client-subnet") {
+				parts := strings.Fields(t)
+				if len(parts) >= 2 {
+					item.ECSSubnet = parts[1]
+				}
+			} else if ip := net.ParseIP(t); ip != nil && item.ResolverIP == "" {
+				item.ResolverIP = ip.String()
+			}
+		}
+		if item.ResolverIP != "" {
+			item.Status = "ok"
+			if ip := net.ParseIP(item.ResolverIP); ip != nil {
+				if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ip}); ccMap != nil {
+					item.CountryCode = strings.ToUpper(ccMap[ip.String()])
+					if cnName, _, ok := countryInfoFromISO(item.CountryCode); ok {
+						item.Country = cnName
+					}
+				}
+			}
+		}
+		mu.Lock()
+		if item.ECSSubnet != "" {
+			resp.ECSExposed = true
+			if resp.ECSSubnet == "" {
+				resp.ECSSubnet = item.ECSSubnet
+			}
+		}
+		if resp.ResolverIP == "" && item.ResolverIP != "" {
+			resp.ResolverIP = item.ResolverIP
+			resp.ResolverGeo = item.Country
+		}
+		resp.Resolvers = append(resp.Resolvers, item)
+		mu.Unlock()
+	}()
 
-		// Evaluate verdict cleanly
-		resolverLower := strings.ToLower(resp.ResolverGeo)
-		isCNResolver := strings.Contains(resolverLower, "china") && !strings.Contains(resolverLower, "hong kong") && !strings.Contains(resolverLower, "taiwan")
-		isCNProxy := strings.Contains(strings.ToLower(resp.ProxyCountry), "中国") && !strings.Contains(resp.ProxyCountry, "香港") && !strings.Contains(resp.ProxyCountry, "台湾")
+	// 2c. Akamai resolver identity probe (whoami.akamai.net)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		qCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+		defer cancel()
+		item := DNSResolverProbeItem{Probe: "akamai-a", Status: "error"}
+		ips, err := (&net.Resolver{}).LookupIP(qCtx, "ip4", "whoami.akamai.net")
+		if err != nil || len(ips) == 0 {
+			if err != nil {
+				item.Detail = err.Error()
+			}
+			mu.Lock()
+			resp.Resolvers = append(resp.Resolvers, item)
+			mu.Unlock()
+			return
+		}
+		item.Status = "ok"
+		item.ResolverIP = ips[0].String()
+		if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ips[0]}); ccMap != nil {
+			item.CountryCode = strings.ToUpper(ccMap[ips[0].String()])
+			if cnName, _, ok := countryInfoFromISO(item.CountryCode); ok {
+				item.Country = cnName
+			}
+		}
+		mu.Lock()
+		resp.Resolvers = append(resp.Resolvers, item)
+		mu.Unlock()
+	}()
 
-		switch {
-		case resp.ResolverIP == "" && resp.ProxyEgressIP == "":
-			resp.Verdict = "error"
-			resp.Summary = "无法连接到 DNS 探测服务，请检查当前网络连通性"
-		case resp.ResolverIP != "" && isCNResolver && !isCNProxy && resp.ProxyEgressIP != "":
-			resp.Verdict = "possible_leak"
-			resp.Summary = fmt.Sprintf("检测到海外域名请求落到了国内 DNS 解析器 (%s)，可能存在 DNS 泄漏或境外域名未分流至远程 DNS", resp.ResolverGeo)
-		case resp.ResolverIP != "" && !isCNResolver && resp.DomesticTestIP != "":
-			resp.Verdict = "no_leak"
-			resp.Summary = fmt.Sprintf("海外 DNS 正常走境外解析器 (%s)，未检测到 DNS 泄漏", resp.ResolverGeo)
-		default:
-			resp.Verdict = "split_dns_ok"
-			resp.Summary = "DNS 解析链路正常响应"
+	// 3. IPv6 egress leak check (detects IPv4-proxied + IPv6-leaked-direct split)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		v6Ctx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+		defer cancel()
+		v6Client := &http.Client{
+			Timeout: 3200 * time.Millisecond,
+			Transport: &http.Transport{
+				DialContext: func(dCtx context.Context, network, addr string) (net.Conn, error) {
+					return (&net.Dialer{Timeout: 2500 * time.Millisecond}).DialContext(dCtx, "tcp6", addr)
+				},
+				DisableKeepAlives: true,
+			},
+		}
+		var v6IP string
+		for _, ep := range []string{"https://api6.ipify.org", "https://6.ipw.cn"} {
+			req, err := http.NewRequestWithContext(v6Ctx, http.MethodGet, ep, nil)
+			if err != nil {
+				continue
+			}
+			req.Header.Set("User-Agent", "daex-v6-check/2.1")
+			r, err := v6Client.Do(req)
+			if err != nil {
+				continue
+			}
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 128))
+			_ = r.Body.Close()
+			if ip := net.ParseIP(strings.TrimSpace(string(body))); ip != nil && ip.To4() == nil {
+				v6IP = ip.String()
+				break
+			}
+		}
+		mu.Lock()
+		if v6IP == "" {
+			resp.IPv6LeakStatus = "ipv6_disabled"
+			resp.IPv6Summary = "当前链路无公网 IPv6 出站，不存在 IPv6 直连泄漏风险"
+		} else {
+			resp.ProxyIPv6 = v6IP
+			if parsed := net.ParseIP(v6IP); parsed != nil {
+				if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{parsed}); ccMap != nil {
+					resp.ProxyIPv6Country = strings.ToUpper(ccMap[v6IP])
+				}
+			}
+		}
+		mu.Unlock()
+	}()
+
+	// 4. Test domestic, foreign & key AI domain DNS resolution + dae rule alignment
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		res := &net.Resolver{}
+		if ips, err := res.LookupIPAddr(ctx, "www.baidu.com"); err == nil && len(ips) > 0 {
+			mu.Lock()
+			resp.DomesticTestIP = ips[0].IP.String()
+			mu.Unlock()
+		}
+		if ips, err := res.LookupIPAddr(ctx, "www.google.com"); err == nil && len(ips) > 0 {
+			mu.Lock()
+			resp.ForeignTestIP = ips[0].IP.String()
+			mu.Unlock()
 		}
 
+		model := loadConfigModelForRouting(daeConfigPath)
+		aiSpecs := []struct {
+			domain   string
+			platform string
+		}{
+			{"claude.ai", "claude"},
+			{"api.anthropic.com", "claude"},
+			{"platform.claude.com", "claude"},
+			{"chatgpt.com", "openai"},
+			{"api.openai.com", "openai"},
+			{"generativelanguage.googleapis.com", "gemini"},
+		}
+		checks := make([]AIDomainDNSAudit, len(aiSpecs))
+		var aiWG sync.WaitGroup
+		for i, sp := range aiSpecs {
+			aiWG.Add(1)
+			go func(idx int, dom, plat string) {
+				defer aiWG.Done()
+				audit := AIDomainDNSAudit{
+					Domain:   dom,
+					Platform: plat,
+					Status:   "ok",
+				}
+				if model != nil {
+					sim := simulateRoute(model, RouteSimulateRequest{Domain: dom, DPort: "443", L4Proto: "tcp"})
+					audit.DNSUpstream = sim.DNSUpstream
+					audit.DNSMatchedRule = sim.DNSMatchedRule
+					audit.RouteTarget = sim.Outbound
+				}
+				qCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+				defer cancel()
+				ips, err := res.LookupIP(qCtx, "ip4", dom)
+				if err != nil || len(ips) == 0 {
+					audit.Status = "error"
+					if err != nil {
+						audit.Detail = "DNS 解析失败: " + err.Error()
+					}
+				} else {
+					audit.ResolvedIP = ips[0].String()
+					if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{ips[0]}); ccMap != nil {
+						audit.ResolvedCC = strings.ToUpper(ccMap[ips[0].String()])
+					}
+					switch {
+					case audit.RouteTarget == "direct" || audit.RouteTarget == "must_direct":
+						audit.Status = "leak"
+						audit.Detail = "该 AI 域名命中直连规则，极易触发地区封控或 OAuth 出口分叉"
+					case audit.ResolvedCC == "CN" || isPrivateIP(audit.ResolvedIP):
+						audit.Status = "leak"
+						audit.Detail = fmt.Sprintf("解析到中国大陆或私网 IP (%s)，疑似 DNS 污染或走国内 DNS", audit.ResolvedIP)
+					case isDomesticDNSUpstreamName(audit.DNSUpstream):
+						audit.Status = "warn"
+						audit.Detail = fmt.Sprintf("DNS 上游命中 %s（疑似国内 DNS），建议改走境外加密 DNS", audit.DNSUpstream)
+					default:
+						audit.Status = "ok"
+						audit.Detail = "DNS 与代理分流链路正常"
+					}
+				}
+				checks[idx] = audit
+			}(i, sp.domain, sp.platform)
+		}
+		aiWG.Wait()
+		mu.Lock()
+		resp.AIDomainChecks = checks
+		mu.Unlock()
+	}()
+
+	wg.Wait()
+
+	// Evaluate IPv6 leak verdict now that both IPv4 & IPv6 checks completed
+	if resp.ProxyIPv6 != "" {
+		v4CC := strings.ToUpper(resp.ProxyCountryCode)
+		v6CC := strings.ToUpper(resp.ProxyIPv6Country)
+		switch {
+		case v6CC == "CN" && v4CC != "" && v4CC != "CN":
+			resp.IPv6LeakStatus = "leak_direct"
+			resp.IPv6Summary = fmt.Sprintf("高危泄漏：IPv4 出口在 %s，但 IPv6 (%s) 直连落在中国大陆", v4CC, resp.ProxyIPv6)
+			resp.Score -= 30
+			resp.LeakIssues = append(resp.LeakIssues, resp.IPv6Summary)
+		case v6CC != "" && v4CC != "" && v6CC != v4CC:
+			resp.IPv6LeakStatus = "mismatch"
+			resp.IPv6Summary = fmt.Sprintf("双栈地区不一致：IPv4 在 %s，IPv6 在 %s，可能触发 AI 跨区风控", v4CC, v6CC)
+			resp.Score -= 15
+			resp.LeakIssues = append(resp.LeakIssues, resp.IPv6Summary)
+		default:
+			resp.IPv6LeakStatus = "consistent"
+			resp.IPv6Summary = fmt.Sprintf("IPv6 出站 (%s) 与 IPv4 出口地区一致", resp.ProxyIPv6)
+		}
+	}
+
+	// Evaluate DNS resolver leak verdict across overseas probes (avoiding split-DNS false positives)
+	cnResolverDetected := false
+	cnResolverLabel := ""
+	resolverLower := strings.ToLower(resp.ResolverGeo)
+	if strings.Contains(resolverLower, "china") && !strings.Contains(resolverLower, "hong kong") && !strings.Contains(resolverLower, "taiwan") {
+		cnResolverDetected = true
+		cnResolverLabel = resp.ResolverGeo
+	}
+	overseasProbesOK := 0
+	for _, rp := range resp.Resolvers {
+		if rp.Status != "ok" {
+			continue
+		}
+		if rp.Probe == "edns-ip-api" || rp.Probe == "google-txt" {
+			if rp.CountryCode == "CN" {
+				cnResolverDetected = true
+				cnResolverLabel = fmt.Sprintf("%s (%s)", rp.ResolverIP, rp.Country)
+			} else if rp.CountryCode != "" {
+				overseasProbesOK++
+			}
+		}
+	}
+	isCNProxy := resp.ProxyCountryCode == "CN" || (strings.Contains(strings.ToLower(resp.ProxyCountry), "中国") && !strings.Contains(resp.ProxyCountry, "香港") && !strings.Contains(resp.ProxyCountry, "台湾"))
+
+	if resp.ECSExposed {
+		// Check if ECS subnet falls inside China
+		ecsIP := strings.Split(resp.ECSSubnet, "/")[0]
+		if parsed := net.ParseIP(ecsIP); parsed != nil {
+			if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{parsed}); ccMap != nil && strings.ToUpper(ccMap[parsed.String()]) == "CN" {
+				resp.Score -= 20
+				resp.LeakIssues = append(resp.LeakIssues, fmt.Sprintf("EDNS Client Subnet (ECS) 透传了中国大陆子网 (%s)，可能暴露真实位置", resp.ECSSubnet))
+			} else {
+				resp.Score -= 5
+			}
+		}
+	}
+
+	aiLeakCount := 0
+	for _, ac := range resp.AIDomainChecks {
+		if ac.Status == "leak" {
+			aiLeakCount++
+			resp.LeakIssues = append(resp.LeakIssues, fmt.Sprintf("%s: %s", ac.Domain, ac.Detail))
+		} else if ac.Status == "warn" {
+			resp.Score -= 5
+		}
+	}
+	if aiLeakCount > 0 {
+		pen := aiLeakCount * 15
+		if pen > 35 {
+			pen = 35
+		}
+		resp.Score -= pen
+	}
+
+	switch {
+	case resp.ResolverIP == "" && resp.ProxyEgressIP == "":
+		resp.Verdict = "error"
+		resp.Score = 0
+		resp.Summary = "无法连接到 DNS 探测服务，请检查当前网络连通性"
+	case cnResolverDetected && !isCNProxy && resp.ProxyEgressIP != "":
+		resp.Verdict = "possible_leak"
+		resp.Score -= 35
+		if cnResolverLabel == "" {
+			cnResolverLabel = resp.ResolverGeo
+		}
+		resp.Summary = fmt.Sprintf("检测到海外域名请求落到了国内 DNS 解析器 (%s)，存在 DNS 泄漏风险", cnResolverLabel)
+		resp.LeakIssues = append(resp.LeakIssues, resp.Summary)
+	case resp.IPv6LeakStatus == "leak_direct" || aiLeakCount > 0:
+		resp.Verdict = "possible_leak"
+		resp.Summary = fmt.Sprintf("发现 %d 项高危泄漏/分流异常，请查看下方明细并一键加固", len(resp.LeakIssues))
+	case (resp.ResolverIP != "" || overseasProbesOK > 0) && !cnResolverDetected && resp.DomesticTestIP != "":
+		resp.Verdict = "no_leak"
+		resp.Summary = fmt.Sprintf("海外 DNS 正常走境外解析器 (%s)，IPv4/IPv6 与 AI 域名均未检测到泄漏", resp.ResolverGeo)
+	default:
+		resp.Verdict = "split_dns_ok"
+		resp.Summary = "DNS 解析链路正常响应"
+	}
+
+	if resp.Score < 0 {
+		resp.Score = 0
+	}
+	if resp.Score > 100 {
+		resp.Score = 100
+	}
+	return resp
+}
+
+func handleDNSLeakCheck(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		resp := runDNSLeakCheck(ctx, o.DaeConfig)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":     true,
 			"result": resp,

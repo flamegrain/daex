@@ -86,7 +86,7 @@ vm-dev-install:
 
 vm-build:
 	cd frontend && pnpm install --frozen-lockfile && pnpm test && pnpm build
-	cd backend && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=v2.0.0" -o ../bin/daex .
+	cd backend && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=v2.1.0" -o ../bin/daex .
 
 vm-deploy:
 	install -m 755 bin/daex /usr/local/bin/daex

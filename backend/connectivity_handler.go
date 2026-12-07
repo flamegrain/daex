@@ -102,6 +102,17 @@ var targetDefinitions = []ConnectivityTarget{
 		HttpCode:    0,
 		Message:     "尚未检测",
 	},
+	{
+		ID:          "claude",
+		Name:        "Claude 访问检测",
+		Category:    "AI 大模型",
+		Url:         "https://claude.ai/cdn-cgi/trace",
+		ExpectedOut: "代理分流 (proxy)",
+		Status:      "error",
+		Latency:     -1,
+		HttpCode:    0,
+		Message:     "尚未检测",
+	},
 }
 
 var (

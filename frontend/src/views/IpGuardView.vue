@@ -1,0 +1,1771 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import {
+  ShieldCheck,
+  ShieldAlert,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Wrench,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  Radio,
+  Globe2,
+  Gauge,
+  Lock,
+  Cpu
+} from 'lucide-vue-next'
+import { t } from '../composables/useSettings'
+import { toast } from '../composables/useToast'
+import { apiFetch, getCachedJson, setCachedJson, invalidateApiCache } from '../utils/apiClient'
+
+type GuardTab = 'ai-risk' | 'ip-purity' | 'leak' | 'benchmark'
+
+interface IPPurityFactor {
+  key: string
+  label: string
+  category: string
+  severity: 'ok' | 'info' | 'warn' | 'danger'
+  delta: number
+  detail: string
+}
+
+interface DNSBLCheckItem {
+  list: string
+  zone: string
+  category: string
+  listed: boolean
+  response?: string
+  latencyMs: number
+}
+
+interface ScenarioFit {
+  scenario: string
+  label: string
+  level: 'recommended' | 'caution' | 'not_recommended'
+  reason: string
+}
+
+interface IPPurityReport {
+  ip: string
+  ipVersion: number
+  score: number
+  grade: string
+  riskLevel: string
+  country?: string
+  countryCode?: string
+  flag?: string
+  region?: string
+  city?: string
+  timezone?: string
+  isp?: string
+  org?: string
+  asn?: string
+  asName?: string
+  regCountry?: string
+  originType: 'native' | 'broadcast' | 'unknown'
+  geoConflict: boolean
+  geoSources?: Record<string, string>
+  networkType: string
+  isHosting: boolean
+  isProxy: boolean
+  isMobile: boolean
+  ptr?: string
+  rpkiStatus: string
+  rpkiPrefix?: string
+  dnsblChecked: number
+  dnsblListed: number
+  dnsblResults: DNSBLCheckItem[]
+  factors: IPPurityFactor[]
+  scenarios: ScenarioFit[]
+  cached?: boolean
+  checkedAt: string
+  error?: string
+}
+
+interface DNSResolverProbeItem {
+  probe: string
+  resolverIp?: string
+  country?: string
+  countryCode?: string
+  isp?: string
+  ecsSubnet?: string
+  status: string
+  detail?: string
+}
+
+interface AIDomainDNSAudit {
+  domain: string
+  platform: string
+  dnsUpstream: string
+  dnsMatchedRule?: string
+  routeTarget: string
+  resolvedIp?: string
+  resolvedCc?: string
+  status: 'ok' | 'warn' | 'leak' | 'error'
+  detail?: string
+}
+
+interface DNSLeakResult {
+  verdict: string
+  score: number
+  summary: string
+  directEgressIp?: string
+  directCountry?: string
+  proxyEgressIp?: string
+  proxyCountry?: string
+  proxyCountryCode?: string
+  resolverIp?: string
+  resolverIsp?: string
+  resolverGeo?: string
+  resolvers?: DNSResolverProbeItem[]
+  ecsExposed: boolean
+  ecsSubnet?: string
+  ipv6LeakStatus: string
+  proxyIpv6?: string
+  proxyIpv6Country?: string
+  ipv6Summary?: string
+  aiDomainChecks?: AIDomainDNSAudit[]
+  leakIssues?: string[]
+  domesticTestIp?: string
+  foreignTestIp?: string
+  checkedAt: string
+}
+
+interface ClaudeDomainAudit {
+  domain: string
+  role: string
+  routeTarget: string
+  matchedRule?: string
+  dnsUpstream?: string
+  liveIp?: string
+  liveLoc?: string
+  liveColo?: string
+  latencyMs?: number
+  consistent: boolean
+  status: string
+  detail?: string
+}
+
+interface ClaudeRiskDimension {
+  key: string
+  label: string
+  score: number
+  maxScore: number
+  status: 'ok' | 'warn' | 'danger'
+  detail: string
+  fixAction?: string
+}
+
+interface AIRiskFixOption {
+  id: string
+  title: string
+  description: string
+  targetGroup?: string
+  applied: boolean
+  recommended: boolean
+}
+
+interface AIPlatformCheckItem {
+  platform: string
+  name: string
+  status: 'ok' | 'warn' | 'blocked' | 'error'
+  score: number
+  region?: string
+  egressIp?: string
+  latencyMs: number
+  detail: string
+}
+
+interface AIRiskAuditResponse {
+  ok: boolean
+  checkedAt: string
+  purity: IPPurityReport
+  leak: DNSLeakResult
+  claude: {
+    score: number
+    grade: string
+    riskLevel: string
+    vetoed: boolean
+    vetoReason?: string
+    summary: string
+    targetGroup?: string
+    targetGroupPolicy?: string
+    targetGroupNodes: number
+    quicBlocked: boolean
+    domainAudits: ClaudeDomainAudit[]
+    dimensions: ClaudeRiskDimension[]
+    availableFixes: AIRiskFixOption[]
+  }
+  platforms: AIPlatformCheckItem[]
+  availableGroups: string[]
+}
+
+interface NodeBenchmarkItem {
+  key: string
+  name: string
+  protocol: string
+  country?: string
+  countryCc?: string
+  flag?: string
+  address: string
+  port: string
+  samples: number
+  success: number
+  avgMs: number
+  minMs: number
+  maxMs: number
+  jitterMs: number
+  lossPct: number
+  tlsMs: number
+  tlsVersion?: string
+  dailyScore: number
+  dailyGrade: string
+  aiScore: number
+  aiGrade: string
+  aiEligible: boolean
+  status: string
+  reason: string
+  checkedAt: string
+}
+
+interface WebRTCState {
+  checking: boolean
+  supported: boolean
+  publicIPs: string[]
+  localIPs: string[]
+  status: 'idle' | 'safe' | 'leak' | 'unsupported'
+  summary: string
+}
+
+const activeTab = ref<GuardTab>('ai-risk')
+const cachedAudit = getCachedJson<AIRiskAuditResponse>('/api/diagnostics/ai-risk-audit', 5 * 60_000)
+const auditData = ref<AIRiskAuditResponse | null>(cachedAudit)
+const purityData = ref<IPPurityReport | null>(cachedAudit?.purity || getCachedJson<IPPurityReport>('/api/diagnostics/ip-purity', 5 * 60_000))
+const leakData = ref<DNSLeakResult | null>(cachedAudit?.leak || null)
+const benchmarkList = ref<NodeBenchmarkItem[]>(getCachedJson<NodeBenchmarkItem[]>('/api/nodes/benchmark', 10 * 60_000) || [])
+const benchmarkCheckedAt = ref('')
+
+const scanningAll = ref(false)
+const scanningPurity = ref(false)
+const scanningLeak = ref(false)
+const scanningBenchmark = ref(false)
+const applyingFix = ref(false)
+
+const customIPInput = ref('')
+const selectedFixGroup = ref(cachedAudit?.claude?.targetGroup || cachedAudit?.availableGroups?.[0] || '')
+const selectedFixIds = ref<string[]>([])
+const benchSamples = ref(3)
+const benchSortBy = ref<'ai' | 'daily' | 'latency'>('ai')
+const benchSearch = ref('')
+
+// Browser environment & WebRTC leak probe (pure client-side)
+const browserTimezone = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : ''
+const browserLanguage = typeof navigator !== 'undefined' ? navigator.language || '' : ''
+const webrtc = ref<WebRTCState>({
+  checking: false,
+  supported: typeof window !== 'undefined' && 'RTCPeerConnection' in window,
+  publicIPs: [],
+  localIPs: [],
+  status: 'idle',
+  summary: ''
+})
+
+const tzMatchesProxy = computed(() => {
+  const proxyTZ = purityData.value?.timezone || ''
+  if (!proxyTZ || !browserTimezone) return null
+  if (proxyTZ === browserTimezone) return true
+  // Same region prefix check (e.g. America/ vs Asia/)
+  const pPrefix = proxyTZ.split('/')[0]
+  const bPrefix = browserTimezone.split('/')[0]
+  return pPrefix === bPrefix
+})
+
+const sortedBenchmarks = computed(() => {
+  const q = benchSearch.value.trim().toLowerCase()
+  const list = benchmarkList.value.filter((item) => {
+    if (!q) return true
+    return (
+      item.name.toLowerCase().includes(q) ||
+      item.protocol.toLowerCase().includes(q) ||
+      (item.countryCc || '').toLowerCase().includes(q) ||
+      item.address.toLowerCase().includes(q)
+    )
+  })
+  return [...list].sort((a, b) => {
+    if (benchSortBy.value === 'daily') {
+      return b.dailyScore - a.dailyScore || a.avgMs - b.avgMs
+    }
+    if (benchSortBy.value === 'latency') {
+      const aMs = a.avgMs > 0 ? a.avgMs : 99999
+      const bMs = b.avgMs > 0 ? b.avgMs : 99999
+      return aMs - bMs
+    }
+    return b.aiScore - a.aiScore || b.dailyScore - a.dailyScore
+  })
+})
+
+const recommendedFixCount = computed(() =>
+  (auditData.value?.claude?.availableFixes || []).filter((f) => f.recommended && !f.applied).length
+)
+
+function syncRecommendedFixes(data: AIRiskAuditResponse | null) {
+  if (!data) return
+  if (!selectedFixGroup.value) {
+    selectedFixGroup.value = data.claude?.targetGroup || data.availableGroups?.[0] || ''
+  }
+  selectedFixIds.value = (data.claude?.availableFixes || [])
+    .filter((f) => f.recommended && !f.applied)
+    .map((f) => f.id)
+}
+
+function gradeBadgeClass(grade?: string): string {
+  if (!grade) return 'neutral'
+  if (grade === 'A+' || grade === 'A' || grade === 'S') return 'ok'
+  if (grade === 'B') return 'info'
+  if (grade === 'C') return 'warn'
+  return 'err'
+}
+
+function scoreColorClass(score?: number): string {
+  const s = score ?? 0
+  if (s >= 80) return 't-ok'
+  if (s >= 60) return 't-warn'
+  return 't-err'
+}
+
+function statusPillClass(status?: string): string {
+  switch (status) {
+    case 'ok':
+    case 'recommended':
+    case 'safe':
+    case 'clean':
+    case 'no_leak':
+    case 'ipv6_disabled':
+    case 'consistent':
+    case 'valid':
+      return 'ok'
+    case 'info':
+    case 'low':
+    case 'split_dns_ok':
+    case 'not_found':
+      return 'info'
+    case 'warn':
+    case 'caution':
+    case 'medium':
+    case 'degraded':
+    case 'mismatch':
+      return 'warn'
+    default:
+      return 'err'
+  }
+}
+
+function networkTypeLabel(nt?: string): string {
+  switch (nt) {
+    case 'residential': return t('guard.net_residential')
+    case 'mobile': return t('guard.net_mobile')
+    case 'isp': return t('guard.net_isp')
+    case 'datacenter': return t('guard.net_datacenter')
+    case 'vpn_proxy': return t('guard.net_vpn_proxy')
+    default: return t('guard.net_unknown')
+  }
+}
+
+function originTypeLabel(ot?: string): string {
+  if (ot === 'native') return t('guard.origin_native')
+  if (ot === 'broadcast') return t('guard.origin_broadcast')
+  return t('guard.origin_unknown')
+}
+
+function scenarioLevelLabel(level: string): string {
+  if (level === 'recommended') return t('guard.fit_recommended')
+  if (level === 'caution') return t('guard.fit_caution')
+  return t('guard.fit_not_recommended')
+}
+
+async function runFullAudit(force = false) {
+  scanningAll.value = true
+  try {
+    const res = await apiFetch('/api/diagnostics/ai-risk-audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force })
+    })
+    const data = (await res.json()) as AIRiskAuditResponse
+    if (res.ok && data.ok) {
+      auditData.value = data
+      purityData.value = data.purity
+      leakData.value = data.leak
+      setCachedJson('/api/diagnostics/ai-risk-audit', data)
+      if (data.purity?.ip) {
+        setCachedJson('/api/diagnostics/ip-purity', data.purity)
+      }
+      syncRecommendedFixes(data)
+    } else {
+      toast.error(t('guard.audit_failed'))
+    }
+  } catch (e: any) {
+    toast.error(e?.message || t('guard.audit_failed'))
+  } finally {
+    scanningAll.value = false
+  }
+  void runWebRTCCheck()
+}
+
+async function inspectCustomIP(ip = '', force = true) {
+  scanningPurity.value = true
+  try {
+    const res = await apiFetch('/api/diagnostics/ip-purity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip: ip.trim(), force })
+    })
+    const data = await res.json()
+    if (data?.report) {
+      purityData.value = data.report
+      if (!ip.trim()) {
+        setCachedJson('/api/diagnostics/ip-purity', data.report)
+      }
+      if (data.report.error) {
+        toast.warn(data.report.error)
+      }
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    scanningPurity.value = false
+  }
+}
+
+async function runLeakOnly() {
+  scanningLeak.value = true
+  try {
+    const res = await apiFetch('/api/diagnostics/dns-leak', { method: 'POST' })
+    const data = await res.json()
+    if (res.ok && data?.result) {
+      leakData.value = data.result
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    scanningLeak.value = false
+  }
+  void runWebRTCCheck()
+}
+
+async function runWebRTCCheck() {
+  if (typeof window === 'undefined' || !('RTCPeerConnection' in window)) {
+    webrtc.value = {
+      checking: false,
+      supported: false,
+      publicIPs: [],
+      localIPs: [],
+      status: 'unsupported',
+      summary: t('guard.webrtc_unsupported')
+    }
+    return
+  }
+  webrtc.value.checking = true
+  const pubSet = new Set<string>()
+  const locSet = new Set<string>()
+  const ipv4Re = /\b((?:\d{1,3}\.){3}\d{1,3})\b/g
+
+  const isPrivate = (ip: string) =>
+    ip.startsWith('10.') ||
+    ip.startsWith('192.168.') ||
+    ip.startsWith('127.') ||
+    ip.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip)
+
+  try {
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.l.google.com:19302' }
+      ]
+    })
+    pc.createDataChannel('daex-webrtc-probe')
+    pc.onicecandidate = (ev) => {
+      const cand = ev.candidate?.candidate || ''
+      if (!cand) return
+      let m: RegExpExecArray | null
+      while ((m = ipv4Re.exec(cand)) !== null) {
+        const ip = m[1]
+        if (ip === '0.0.0.0') continue
+        if (isPrivate(ip)) locSet.add(ip)
+        else pubSet.add(ip)
+      }
+    }
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    await new Promise((resolve) => setTimeout(resolve, 2200))
+    pc.close()
+
+    const publicIPs = Array.from(pubSet)
+    const localIPs = Array.from(locSet)
+    const proxyIP = purityData.value?.ip || leakData.value?.proxyEgressIp || ''
+    const directIP = leakData.value?.directEgressIp || ''
+
+    let status: WebRTCState['status'] = 'safe'
+    let summary = t('guard.webrtc_safe')
+    if (publicIPs.length > 0 && directIP && publicIPs.includes(directIP) && directIP !== proxyIP) {
+      status = 'leak'
+      summary = t('guard.webrtc_leak_direct', { ip: directIP })
+    } else if (publicIPs.length > 0 && proxyIP && !publicIPs.includes(proxyIP)) {
+      status = 'leak'
+      summary = t('guard.webrtc_leak_mismatch', { ip: publicIPs.join(', ') })
+    } else if (publicIPs.length === 0) {
+      status = 'safe'
+      summary = t('guard.webrtc_no_public')
+    }
+
+    webrtc.value = {
+      checking: false,
+      supported: true,
+      publicIPs,
+      localIPs,
+      status,
+      summary
+    }
+  } catch {
+    webrtc.value = {
+      checking: false,
+      supported: true,
+      publicIPs: [],
+      localIPs: [],
+      status: 'safe',
+      summary: t('guard.webrtc_blocked_by_browser')
+    }
+  }
+}
+
+async function applyHardening(actionIds: string[]) {
+  if (!actionIds.length) {
+    toast.warn(t('guard.fix_select_one'))
+    return
+  }
+  applyingFix.value = true
+  try {
+    const res = await apiFetch('/api/diagnostics/ai-risk-fix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actions: actionIds,
+        targetGroup: selectedFixGroup.value
+      })
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if ((data.applied || []).length === 0) {
+      toast.info(t('guard.fix_already_applied'))
+    } else {
+      toast.success(t('guard.fix_success', { count: data.applied.length }))
+      invalidateApiCache('/api/diagnostics/ai-risk-audit')
+      invalidateApiCache('/api/diagnostics/egress')
+      await runFullAudit(true)
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    applyingFix.value = false
+  }
+}
+
+async function loadCachedBenchmarks() {
+  try {
+    const res = await apiFetch('/api/nodes/benchmark')
+    const data = await res.json()
+    if (res.ok && Array.isArray(data.results) && data.results.length > 0) {
+      benchmarkList.value = data.results
+      benchmarkCheckedAt.value = data.checkedAt || ''
+      setCachedJson('/api/nodes/benchmark', data.results)
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function runBenchmarkNow() {
+  scanningBenchmark.value = true
+  try {
+    const res = await apiFetch('/api/nodes/benchmark', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ samples: benchSamples.value })
+    })
+    const data = await res.json()
+    if (res.ok && Array.isArray(data.results)) {
+      benchmarkList.value = data.results
+      benchmarkCheckedAt.value = data.checkedAt || ''
+      setCachedJson('/api/nodes/benchmark', data.results)
+      toast.success(t('guard.bench_done', { count: data.results.length }))
+    } else {
+      toast.error(data.error || t('guard.bench_failed'))
+    }
+  } catch (e: any) {
+    toast.error(e?.message || t('guard.bench_failed'))
+  } finally {
+    scanningBenchmark.value = false
+  }
+}
+
+function toggleFixSelection(id: string) {
+  if (selectedFixIds.value.includes(id)) {
+    selectedFixIds.value = selectedFixIds.value.filter((x) => x !== id)
+  } else {
+    selectedFixIds.value = [...selectedFixIds.value, id]
+  }
+}
+
+onMounted(() => {
+  if (auditData.value) {
+    syncRecommendedFixes(auditData.value)
+    void runWebRTCCheck()
+  } else {
+    void runFullAudit(false)
+  }
+  void loadCachedBenchmarks()
+})
+</script>
+
+<template>
+  <div class="ui-page">
+    <header class="ui-header guard-header">
+      <div class="ui-header-title">
+        <h1>{{ t('guard.title') }}</h1>
+        <span class="ui-header-meta">{{ t('guard.subtitle') }}</span>
+      </div>
+      <div class="ui-header-actions">
+        <span v-if="auditData?.checkedAt" class="mono t-caption guard-ts">{{ auditData.checkedAt }}</span>
+        <button class="ui-btn primary sm" :disabled="scanningAll" @click="runFullAudit(true)">
+          <RefreshCw :size="13" :class="{ spin: scanningAll }" />
+          <span>{{ scanningAll ? t('guard.scanning') : t('guard.btn_full_scan') }}</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="ui-body guard-body">
+      <!-- 4 Compact KPI Hero Cards -->
+      <section class="guard-kpi-grid">
+        <div class="ui-panel kpi-card" @click="activeTab = 'ip-purity'">
+          <div class="kpi-top">
+            <span class="kpi-label">{{ t('guard.kpi_purity') }}</span>
+            <span v-if="purityData" class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
+              {{ purityData.grade }} · {{ purityData.score }}
+            </span>
+          </div>
+          <div class="kpi-main mono" :class="scoreColorClass(purityData?.score)">
+            <template v-if="purityData?.ip">{{ purityData.flag }} {{ purityData.ip }}</template>
+            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+          </div>
+          <div class="kpi-sub">
+            <template v-if="purityData?.ip">
+              {{ originTypeLabel(purityData.originType) }} · {{ networkTypeLabel(purityData.networkType) }}
+              <span v-if="purityData.dnsblListed > 0" class="t-err"> · DNSBL {{ purityData.dnsblListed }}</span>
+            </template>
+            <template v-else>{{ t('guard.kpi_purity_hint') }}</template>
+          </div>
+        </div>
+
+        <div class="ui-panel kpi-card" @click="activeTab = 'ai-risk'">
+          <div class="kpi-top">
+            <span class="kpi-label">{{ t('guard.kpi_claude') }}</span>
+            <span v-if="auditData?.claude" class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
+              {{ auditData.claude.grade }} · {{ auditData.claude.score }}
+            </span>
+          </div>
+          <div class="kpi-main" :class="scoreColorClass(auditData?.claude?.score)">
+            <template v-if="auditData?.claude">
+              {{ auditData.claude.vetoed ? t('guard.risk_critical') : `${auditData.claude.score} / 100` }}
+            </template>
+            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+          </div>
+          <div class="kpi-sub">
+            <template v-if="auditData?.claude">
+              <span class="mono">{{ auditData.claude.targetGroup || '—' }}</span>
+              <span> · {{ auditData.claude.targetGroupPolicy || 'default' }}</span>
+              <span v-if="recommendedFixCount > 0" class="t-warn"> · {{ t('guard.fix_pending_count', { n: recommendedFixCount }) }}</span>
+            </template>
+            <template v-else>{{ t('guard.kpi_claude_hint') }}</template>
+          </div>
+        </div>
+
+        <div class="ui-panel kpi-card" @click="activeTab = 'leak'">
+          <div class="kpi-top">
+            <span class="kpi-label">{{ t('guard.kpi_leak') }}</span>
+            <span v-if="leakData" class="ui-badge" :class="statusPillClass(leakData.verdict)">
+              {{ leakData.score }} / 100
+            </span>
+          </div>
+          <div class="kpi-main" :class="scoreColorClass(leakData?.score)">
+            <template v-if="leakData">
+              {{ leakData.verdict === 'possible_leak' ? t('guard.leak_found') : t('guard.leak_clean') }}
+            </template>
+            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+          </div>
+          <div class="kpi-sub">
+            DNS: {{ leakData?.resolverGeo || '—' }} · IPv6: {{ leakData?.ipv6LeakStatus || '—' }}
+          </div>
+        </div>
+
+        <div class="ui-panel kpi-card" @click="activeTab = 'benchmark'">
+          <div class="kpi-top">
+            <span class="kpi-label">{{ t('guard.kpi_bench') }}</span>
+            <span v-if="benchmarkList.length > 0" class="ui-badge info">{{ benchmarkList.length }}</span>
+          </div>
+          <div class="kpi-main mono">
+            <template v-if="benchmarkList.length > 0">
+              {{ benchmarkList[0].flag }} {{ benchmarkList[0].name }}
+            </template>
+            <template v-else>{{ t('guard.bench_empty_short') }}</template>
+          </div>
+          <div class="kpi-sub">
+            <template v-if="benchmarkList.length > 0">
+              AI {{ benchmarkList[0].aiGrade }} ({{ benchmarkList[0].aiScore }}) · {{ benchmarkList[0].avgMs }} ms
+            </template>
+            <template v-else>{{ t('guard.kpi_bench_hint') }}</template>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sub-navigation Tabs -->
+      <div class="guard-tabs">
+        <button class="guard-tab" :class="{ active: activeTab === 'ai-risk' }" @click="activeTab = 'ai-risk'">
+          <Cpu :size="14" />
+          <span>{{ t('guard.tab_ai_risk') }}</span>
+          <span v-if="recommendedFixCount > 0" class="tab-pill warn">{{ recommendedFixCount }}</span>
+        </button>
+        <button class="guard-tab" :class="{ active: activeTab === 'ip-purity' }" @click="activeTab = 'ip-purity'">
+          <ShieldCheck :size="14" />
+          <span>{{ t('guard.tab_ip_purity') }}</span>
+        </button>
+        <button class="guard-tab" :class="{ active: activeTab === 'leak' }" @click="activeTab = 'leak'">
+          <Radio :size="14" />
+          <span>{{ t('guard.tab_leak') }}</span>
+        </button>
+        <button class="guard-tab" :class="{ active: activeTab === 'benchmark' }" @click="activeTab = 'benchmark'">
+          <Gauge :size="14" />
+          <span>{{ t('guard.tab_benchmark') }}</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: AI & CLAUDE RISK GUARD -->
+      <div v-if="activeTab === 'ai-risk'" class="guard-section-stack">
+        <div v-if="auditData?.claude?.vetoed" class="ui-alert err">
+          <ShieldAlert :size="16" />
+          <div>
+            <strong>{{ t('guard.veto_banner_title') }}</strong>
+            <div class="t-small">{{ auditData.claude.vetoReason }}</div>
+          </div>
+        </div>
+
+        <!-- 4 AI Platform Cards -->
+        <div class="platform-grid">
+          <div v-for="p in (auditData?.platforms || [])" :key="p.platform" class="ui-panel plat-card">
+            <div class="plat-head">
+              <strong class="plat-name">{{ p.name }}</strong>
+              <span class="ui-badge" :class="statusPillClass(p.status)">{{ p.score }}</span>
+            </div>
+            <div class="plat-meta mono">
+              <span>{{ p.region || '—' }}</span>
+              <span v-if="p.latencyMs > 0">{{ p.latencyMs }} ms</span>
+            </div>
+            <div class="plat-detail t-muted">{{ p.detail }}</div>
+          </div>
+        </div>
+
+        <!-- Two Column: 6-Dim Claude Risk Breakdown + One-Click Hardening -->
+        <div class="guard-split">
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.claude_dims_title') }}</h3>
+              <span v-if="auditData?.claude" class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
+                {{ auditData.claude.grade }} · {{ auditData.claude.score }}/100
+              </span>
+            </div>
+            <div class="ui-panel-body dim-list">
+              <div v-if="!auditData" class="guard-empty t-muted">{{ scanningAll ? t('guard.scanning') : t('guard.click_scan_hint') }}</div>
+              <div v-for="dim in (auditData?.claude?.dimensions || [])" :key="dim.key" class="dim-row">
+                <div class="dim-head">
+                  <div class="dim-title-wrap">
+                    <CheckCircle2 v-if="dim.status === 'ok'" :size="14" class="t-ok" />
+                    <AlertTriangle v-else-if="dim.status === 'warn'" :size="14" class="t-warn" />
+                    <XCircle v-else :size="14" class="t-err" />
+                    <span class="dim-label">{{ dim.label }}</span>
+                  </div>
+                  <div class="dim-right">
+                    <span v-if="dim.maxScore > 0" class="mono dim-score">{{ dim.score }} / {{ dim.maxScore }}</span>
+                    <span v-else class="ui-badge" :class="statusPillClass(dim.status)">
+                      {{ dim.status === 'ok' ? t('guard.pass') : t('guard.veto') }}
+                    </span>
+                    <button
+                      v-if="dim.fixAction"
+                      class="ui-btn sm ghost"
+                      :disabled="applyingFix"
+                      @click="applyHardening([dim.fixAction])"
+                    >
+                      <Wrench :size="12" />
+                      <span>{{ t('guard.btn_quick_fix') }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div v-if="dim.maxScore > 0" class="dim-bar-track">
+                  <div
+                    class="dim-bar-fill"
+                    :class="statusPillClass(dim.status)"
+                    :style="{ width: `${Math.min(100, Math.round((dim.score / dim.maxScore) * 100))}%` }"
+                  />
+                </div>
+                <div class="dim-detail t-muted">{{ dim.detail }}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- One-Click Hardening Panel -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.hardening_title') }}</h3>
+              <div class="ui-panel-tools">
+                <select
+                  v-if="(auditData?.availableGroups || []).length > 0"
+                  v-model="selectedFixGroup"
+                  class="ui-select mono fix-group-select"
+                >
+                  <option v-for="g in auditData!.availableGroups" :key="g" :value="g">{{ g }}</option>
+                </select>
+              </div>
+            </div>
+            <div class="ui-panel-body fix-list">
+              <div
+                v-for="fx in (auditData?.claude?.availableFixes || [])"
+                :key="fx.id"
+                class="fix-card"
+                :class="{ applied: fx.applied, selected: selectedFixIds.includes(fx.id) }"
+                @click="!fx.applied && toggleFixSelection(fx.id)"
+              >
+                <div class="fix-head">
+                  <label class="fix-check-label" @click.stop>
+                    <input
+                      type="checkbox"
+                      :checked="fx.applied || selectedFixIds.includes(fx.id)"
+                      :disabled="fx.applied"
+                      @change="toggleFixSelection(fx.id)"
+                    />
+                    <span class="fix-title">{{ fx.title }}</span>
+                  </label>
+                  <span class="ui-badge" :class="fx.applied ? 'ok' : 'warn'">
+                    {{ fx.applied ? t('guard.fix_applied') : t('guard.fix_needed') }}
+                  </span>
+                </div>
+                <div class="fix-desc t-muted">{{ fx.description }}</div>
+              </div>
+
+              <div class="fix-footer">
+                <button
+                  class="ui-btn primary sm"
+                  :disabled="applyingFix || selectedFixIds.length === 0"
+                  @click="applyHardening(selectedFixIds)"
+                >
+                  <Sparkles :size="13" />
+                  <span>{{ applyingFix ? t('guard.applying_fix') : t('guard.btn_apply_fixes', { n: selectedFixIds.length }) }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Claude 6-Domain Exit Consistency Table -->
+        <div class="ui-panel">
+          <div class="ui-panel-head">
+            <h3>{{ t('guard.claude_domains_title') }}</h3>
+            <span class="t-caption t-muted">{{ t('guard.claude_domains_hint') }}</span>
+          </div>
+          <div class="ui-table-wrap">
+            <table class="ui-table">
+              <thead>
+                <tr>
+                  <th>{{ t('guard.col_domain') }}</th>
+                  <th>{{ t('guard.col_role') }}</th>
+                  <th>{{ t('guard.col_route') }}</th>
+                  <th>{{ t('guard.col_dns') }}</th>
+                  <th>{{ t('guard.col_live_exit') }}</th>
+                  <th>{{ t('guard.col_status') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="d in (auditData?.claude?.domainAudits || [])" :key="d.domain">
+                  <td class="mono t-1">{{ d.domain }}</td>
+                  <td class="t-muted">{{ d.role }}</td>
+                  <td class="mono">{{ d.routeTarget || '—' }}</td>
+                  <td class="mono">{{ d.dnsUpstream || '—' }}</td>
+                  <td class="mono">
+                    <template v-if="d.liveIp">{{ d.liveIp }} <span v-if="d.liveLoc" class="t-muted">({{ d.liveLoc }}/{{ d.liveColo }})</span></template>
+                    <template v-else-if="d.latencyMs">{{ d.latencyMs }} ms</template>
+                    <template v-else>—</template>
+                  </td>
+                  <td>
+                    <span class="ui-badge" :class="statusPillClass(d.status)" :title="d.detail">
+                      {{ d.consistent && d.status === 'ok' ? t('guard.consistent_ok') : (d.detail || d.status) }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: IP PURITY INSPECTOR -->
+      <div v-if="activeTab === 'ip-purity'" class="guard-section-stack">
+        <!-- Lookup Bar -->
+        <div class="ui-panel">
+          <div class="ui-panel-body lookup-bar">
+            <div class="lookup-input-wrap">
+              <Search :size="14" class="t-muted" />
+              <input
+                v-model="customIPInput"
+                class="ui-input lookup-input mono"
+                :placeholder="t('guard.ip_input_ph')"
+                @keydown.enter="inspectCustomIP(customIPInput, true)"
+              />
+            </div>
+            <button class="ui-btn primary sm" :disabled="scanningPurity" @click="inspectCustomIP(customIPInput, true)">
+              <Search :size="13" />
+              <span>{{ scanningPurity ? t('guard.scanning') : t('guard.btn_check_ip') }}</span>
+            </button>
+            <button class="ui-btn sm" :disabled="scanningPurity" @click="customIPInput = ''; inspectCustomIP('', true)">
+              <Globe2 :size="13" />
+              <span>{{ t('guard.btn_check_current') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <template v-if="purityData">
+          <div class="guard-split">
+            <!-- Identity & Score Profile -->
+            <div class="ui-panel">
+              <div class="ui-panel-head">
+                <h3>{{ t('guard.ip_profile_title') }}</h3>
+                <span class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
+                  {{ purityData.grade }} · {{ purityData.score }} / 100
+                </span>
+              </div>
+              <div class="ui-panel-body">
+                <div class="purity-hero">
+                  <div class="purity-ring-box" :class="gradeBadgeClass(purityData.grade)">
+                    <div class="ring-grade">{{ purityData.grade }}</div>
+                    <div class="ring-score mono">{{ purityData.score }}</div>
+                  </div>
+                  <div class="purity-meta-col">
+                    <div class="purity-ip-line mono">
+                      {{ purityData.flag }} {{ purityData.ip }}
+                      <span class="ui-badge neutral">IPv{{ purityData.ipVersion }}</span>
+                      <span class="ui-badge" :class="purityData.originType === 'native' ? 'ok' : purityData.originType === 'broadcast' ? 'warn' : 'neutral'">
+                        {{ originTypeLabel(purityData.originType) }}
+                      </span>
+                    </div>
+                    <div class="purity-kv-grid">
+                      <div><span class="t-muted">{{ t('guard.field_geo') }}:</span> {{ purityData.country || '—' }} {{ purityData.region }} {{ purityData.city }}</div>
+                      <div><span class="t-muted">{{ t('guard.field_reg_country') }}:</span> <span class="mono">{{ purityData.regCountry || '—' }}</span> (Geo: <span class="mono">{{ purityData.countryCode || '—' }}</span>)</div>
+                      <div><span class="t-muted">{{ t('guard.field_network') }}:</span> {{ networkTypeLabel(purityData.networkType) }}</div>
+                      <div><span class="t-muted">{{ t('guard.field_asn') }}:</span> <span class="mono">{{ purityData.asn || '—' }}</span> {{ purityData.isp }}</div>
+                      <div><span class="t-muted">{{ t('guard.field_rpki') }}:</span> <span class="ui-badge" :class="statusPillClass(purityData.rpkiStatus)">{{ purityData.rpkiStatus }}</span> <span class="mono t-muted">{{ purityData.rpkiPrefix }}</span></div>
+                      <div><span class="t-muted">{{ t('guard.field_tz') }}:</span> <span class="mono">{{ purityData.timezone || '—' }}</span></div>
+                      <div v-if="purityData.ptr" class="kv-full"><span class="t-muted">PTR:</span> <span class="mono">{{ purityData.ptr }}</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Scoring Factors -->
+                <div class="factor-list">
+                  <div v-for="f in (purityData.factors || [])" :key="f.key" class="factor-row">
+                    <div class="factor-main">
+                      <span class="ui-badge" :class="statusPillClass(f.severity)">{{ f.delta === 0 ? '+0' : f.delta }}</span>
+                      <span class="factor-label">{{ f.label }}</span>
+                    </div>
+                    <span class="factor-detail t-muted">{{ f.detail }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scenario Suitability Matrix + DNSBL -->
+            <div class="guard-section-stack">
+              <div class="ui-panel">
+                <div class="ui-panel-head">
+                  <h3>{{ t('guard.scenarios_title') }}</h3>
+                </div>
+                <div class="ui-panel-body scenario-grid">
+                  <div v-for="sc in (purityData.scenarios || [])" :key="sc.scenario" class="scenario-card">
+                    <div class="scenario-head">
+                      <strong>{{ sc.label }}</strong>
+                      <span class="ui-badge" :class="statusPillClass(sc.level)">{{ scenarioLevelLabel(sc.level) }}</span>
+                    </div>
+                    <div class="scenario-reason t-muted">{{ sc.reason }}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ui-panel">
+                <div class="ui-panel-head">
+                  <h3>{{ t('guard.dnsbl_title') }}</h3>
+                  <span class="ui-badge" :class="purityData.dnsblListed === 0 ? 'ok' : 'err'">
+                    {{ purityData.dnsblListed === 0 ? t('guard.dnsbl_all_clean', { n: purityData.dnsblChecked }) : t('guard.dnsbl_hits', { hits: purityData.dnsblListed, total: purityData.dnsblChecked }) }}
+                  </span>
+                </div>
+                <div class="ui-table-wrap">
+                  <table class="ui-table">
+                    <thead>
+                      <tr>
+                        <th>{{ t('guard.col_list') }}</th>
+                        <th>{{ t('guard.col_category') }}</th>
+                        <th>{{ t('guard.col_status') }}</th>
+                        <th>{{ t('guard.col_latency') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="bl in (purityData.dnsblResults || [])" :key="bl.zone">
+                        <td class="t-1">{{ bl.list }}</td>
+                        <td class="mono t-muted">{{ bl.category }}</td>
+                        <td>
+                          <span class="ui-badge" :class="bl.listed ? 'err' : 'ok'">
+                            {{ bl.listed ? `${t('guard.dnsbl_listed')} (${bl.response})` : t('guard.dnsbl_clean') }}
+                          </span>
+                        </td>
+                        <td class="mono t-muted">{{ bl.latencyMs }} ms</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- TAB 3: FULL-STACK LEAK DIAGNOSTICS -->
+      <div v-if="activeTab === 'leak'" class="guard-section-stack">
+        <div class="ui-panel">
+          <div class="ui-panel-head">
+            <h3>{{ t('guard.leak_overview_title') }}</h3>
+            <button class="ui-btn sm" :disabled="scanningLeak" @click="runLeakOnly">
+              <RefreshCw :size="12" :class="{ spin: scanningLeak }" />
+              <span>{{ scanningLeak ? t('guard.scanning') : t('guard.btn_recheck_leak') }}</span>
+            </button>
+          </div>
+          <div class="ui-panel-body">
+            <div v-if="leakData" class="ui-alert" :class="leakData.verdict === 'possible_leak' ? 'err' : 'ok'">
+              <ShieldAlert v-if="leakData.verdict === 'possible_leak'" :size="15" />
+              <ShieldCheck v-else :size="15" />
+              <div>
+                <strong>{{ leakData.summary }}</strong>
+                <div v-if="leakData.ecsExposed" class="t-small t-warn">
+                  ECS (EDNS Client Subnet): {{ leakData.ecsSubnet }}
+                </div>
+              </div>
+            </div>
+
+            <div class="leak-cards-grid">
+              <div class="leak-box">
+                <div class="leak-box-title">{{ t('guard.leak_ipv4_title') }}</div>
+                <div class="mono t-1">{{ t('dashboard.egress_proxy') }}: {{ leakData?.proxyEgressIp || '—' }} ({{ leakData?.proxyCountry || '—' }})</div>
+                <div class="mono t-muted">{{ t('dashboard.egress_direct') }}: {{ leakData?.directEgressIp || '—' }} ({{ leakData?.directCountry || '—' }})</div>
+              </div>
+              <div class="leak-box">
+                <div class="leak-box-title">
+                  <span>{{ t('guard.leak_ipv6_title') }}</span>
+                  <span class="ui-badge" :class="statusPillClass(leakData?.ipv6LeakStatus)">{{ leakData?.ipv6LeakStatus || '—' }}</span>
+                </div>
+                <div class="mono t-1">{{ leakData?.proxyIpv6 || t('guard.ipv6_none') }}</div>
+                <div class="t-muted t-small">{{ leakData?.ipv6Summary || '—' }}</div>
+              </div>
+              <div class="leak-box">
+                <div class="leak-box-title">
+                  <span>{{ t('guard.leak_webrtc_title') }}</span>
+                  <span class="ui-badge" :class="webrtc.status === 'leak' ? 'err' : 'ok'">
+                    {{ webrtc.checking ? '...' : (webrtc.status === 'leak' ? t('guard.leak_found') : t('guard.leak_clean')) }}
+                  </span>
+                </div>
+                <div class="t-small t-muted">{{ webrtc.summary || t('guard.webrtc_idle') }}</div>
+                <div v-if="webrtc.publicIPs.length" class="mono t-small">STUN Public: {{ webrtc.publicIPs.join(', ') }}</div>
+                <div v-if="webrtc.localIPs.length" class="mono t-small t-muted">LAN ICE: {{ webrtc.localIPs.join(', ') }}</div>
+              </div>
+              <div class="leak-box">
+                <div class="leak-box-title">
+                  <span>{{ t('guard.leak_env_title') }}</span>
+                  <span v-if="tzMatchesProxy !== null" class="ui-badge" :class="tzMatchesProxy ? 'ok' : 'warn'">
+                    {{ tzMatchesProxy ? t('guard.tz_match') : t('guard.tz_mismatch') }}
+                  </span>
+                </div>
+                <div class="mono t-small">{{ t('guard.browser_tz') }}: {{ browserTimezone || '—' }} ({{ browserLanguage }})</div>
+                <div class="mono t-small t-muted">{{ t('guard.proxy_tz') }}: {{ purityData?.timezone || '—' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="guard-split">
+          <!-- Multi-Probe Resolvers -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.resolvers_title') }}</h3>
+            </div>
+            <div class="ui-table-wrap">
+              <table class="ui-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('guard.col_probe') }}</th>
+                    <th>{{ t('guard.col_resolver_ip') }}</th>
+                    <th>{{ t('guard.col_geo') }}</th>
+                    <th>ECS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="rp in (leakData?.resolvers || [])" :key="rp.probe">
+                    <td class="mono t-1">{{ rp.probe }}</td>
+                    <td class="mono">{{ rp.resolverIp || '—' }}</td>
+                    <td>{{ rp.country || rp.countryCode || '—' }} <span v-if="rp.isp" class="t-muted">({{ rp.isp }})</span></td>
+                    <td class="mono">{{ rp.ecsSubnet || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- AI Domain DNS Resolution Audit -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.ai_dns_title') }}</h3>
+            </div>
+            <div class="ui-table-wrap">
+              <table class="ui-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('guard.col_domain') }}</th>
+                    <th>{{ t('guard.col_dns') }}</th>
+                    <th>{{ t('guard.col_resolved_ip') }}</th>
+                    <th>{{ t('guard.col_status') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="ac in (leakData?.aiDomainChecks || [])" :key="ac.domain">
+                    <td class="mono t-1">{{ ac.domain }}</td>
+                    <td class="mono">{{ ac.dnsUpstream || '—' }}</td>
+                    <td class="mono">{{ ac.resolvedIp || '—' }} <span v-if="ac.resolvedCc" class="t-muted">({{ ac.resolvedCc }})</span></td>
+                    <td>
+                      <span class="ui-badge" :class="statusPillClass(ac.status)" :title="ac.detail">
+                        {{ ac.status }}
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: NODE MULTI-SAMPLE BENCHMARK & SCORING -->
+      <div v-if="activeTab === 'benchmark'" class="guard-section-stack">
+        <div class="ui-panel">
+          <div class="ui-panel-head bench-head">
+            <h3>{{ t('guard.bench_title') }}</h3>
+            <div class="ui-panel-tools bench-tools">
+              <input v-model="benchSearch" class="ui-input bench-search" :placeholder="t('guard.bench_search_ph')" />
+              <select v-model.number="benchSamples" class="ui-select mono">
+                <option :value="3">{{ t('guard.bench_samples', { n: 3 }) }}</option>
+                <option :value="5">{{ t('guard.bench_samples', { n: 5 }) }}</option>
+              </select>
+              <div class="ui-seg">
+                <button :class="{ active: benchSortBy === 'ai' }" @click="benchSortBy = 'ai'">{{ t('guard.sort_ai') }}</button>
+                <button :class="{ active: benchSortBy === 'daily' }" @click="benchSortBy = 'daily'">{{ t('guard.sort_daily') }}</button>
+                <button :class="{ active: benchSortBy === 'latency' }" @click="benchSortBy = 'latency'">{{ t('guard.sort_latency') }}</button>
+              </div>
+              <button class="ui-btn primary sm" :disabled="scanningBenchmark" @click="runBenchmarkNow">
+                <Gauge :size="13" :class="{ spin: scanningBenchmark }" />
+                <span>{{ scanningBenchmark ? t('guard.bench_running') : t('guard.btn_run_bench') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="sortedBenchmarks.length === 0" class="ui-panel-body guard-empty t-muted">
+            {{ scanningBenchmark ? t('guard.bench_running') : t('guard.bench_empty') }}
+          </div>
+          <div v-else class="ui-table-wrap">
+            <table class="ui-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{{ t('guard.col_node') }}</th>
+                  <th>{{ t('guard.col_proto') }}</th>
+                  <th>{{ t('guard.col_rtt_jitter') }}</th>
+                  <th>{{ t('guard.col_loss') }}</th>
+                  <th>{{ t('guard.col_daily_score') }}</th>
+                  <th>{{ t('guard.col_ai_score') }}</th>
+                  <th>{{ t('guard.col_verdict') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(n, idx) in sortedBenchmarks" :key="n.key">
+                  <td class="mono t-muted">{{ idx + 1 }}</td>
+                  <td class="t-1">
+                    <span v-if="n.flag">{{ n.flag }} </span>{{ n.name }}
+                    <span v-if="n.countryCc" class="ui-badge neutral">{{ n.countryCc }}</span>
+                  </td>
+                  <td class="mono t-muted">
+                    {{ n.protocol }}
+                    <span v-if="n.tlsVersion" class="t-caption">· {{ n.tlsVersion }}</span>
+                  </td>
+                  <td class="mono">
+                    <template v-if="n.avgMs > 0">
+                      {{ n.avgMs }} ms <span class="t-muted">±{{ n.jitterMs }}</span>
+                    </template>
+                    <template v-else>—</template>
+                  </td>
+                  <td class="mono" :class="n.lossPct > 0 ? 't-err' : 't-ok'">{{ n.lossPct }}%</td>
+                  <td>
+                    <span class="ui-badge" :class="gradeBadgeClass(n.dailyGrade)">{{ n.dailyGrade }} · {{ n.dailyScore }}</span>
+                  </td>
+                  <td>
+                    <span class="ui-badge" :class="gradeBadgeClass(n.aiGrade)">{{ n.aiGrade }} · {{ n.aiScore }}</span>
+                  </td>
+                  <td class="t-muted bench-reason">
+                    <Lock v-if="n.aiEligible" :size="12" class="inline-ico t-ok" />
+                    {{ n.reason }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.guard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guard-ts {
+  color: var(--text-3);
+}
+
+.guard-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kpi-card {
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease);
+}
+
+.kpi-card:hover {
+  border-color: var(--border-strong);
+}
+
+.kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.kpi-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-weight: var(--fw-medium);
+}
+
+.kpi-main {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-sub {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guard-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.guard-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ctrl-h);
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.guard-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.guard-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tab-pill {
+  padding: 0 5px;
+  border-radius: 99px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.tab-pill.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.guard-section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.platform-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.plat-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plat-name {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.plat-meta {
+  display: flex;
+  gap: 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.plat-detail {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.guard-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.dim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dim-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dim-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.dim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dim-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dim-label {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  color: var(--text-1);
+}
+
+.dim-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dim-score {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.dim-bar-track {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.dim-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+}
+
+.dim-bar-fill.ok { background: var(--ok); }
+.dim-bar-fill.warn { background: var(--warn); }
+.dim-bar-fill.err { background: var(--err); }
+
+.dim-detail {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.fix-group-select {
+  height: var(--ctrl-h-sm);
+  font-size: var(--fs-xs);
+}
+
+.fix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fix-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fix-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.fix-card.applied {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.fix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fix-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.fix-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  color: var(--text-1);
+}
+
+.fix-desc {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  padding-left: 20px;
+}
+
+.fix-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.lookup-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lookup-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.lookup-input {
+  flex: 1;
+}
+
+.purity-hero {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.purity-ring-box {
+  width: 76px;
+  height: 76px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 3px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-inset);
+}
+
+.purity-ring-box.ok { border-color: var(--ok); color: var(--ok); }
+.purity-ring-box.info { border-color: var(--accent); color: var(--accent); }
+.purity-ring-box.warn { border-color: var(--warn); color: var(--warn); }
+.purity-ring-box.err { border-color: var(--err); color: var(--err); }
+
+.ring-grade {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  line-height: 1.1;
+}
+
+.ring-score {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.purity-meta-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.purity-ip-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.purity-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+}
+
+.kv-full {
+  grid-column: 1 / -1;
+}
+
+.factor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.factor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.factor-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.factor-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--text-1);
+}
+
+.factor-detail {
+  font-size: var(--fs-xs);
+}
+
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scenario-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scenario-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+
+.scenario-reason {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.leak-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.leak-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leak-box-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.bench-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bench-tools {
+  flex-wrap: wrap;
+}
+
+.bench-search {
+  width: 180px;
+}
+
+.bench-reason {
+  font-size: var(--fs-xs);
+  max-width: 280px;
+}
+
+.guard-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+
+.inline-ico {
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+
+@media (max-width: 1024px) {
+  .guard-kpi-grid,
+  .platform-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guard-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .guard-kpi-grid,
+  .platform-grid,
+  .scenario-grid,
+  .leak-cards-grid,
+  .purity-kv-grid {
+    grid-template-columns: 1fr;
+  }
+  .purity-hero {
+    flex-direction: column;
+  }
+  .bench-search {
+    width: 100%;
+  }
+}
+</style>

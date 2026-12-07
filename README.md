@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.0.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.1.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@
 
 ## 🌟 核心功能特性
 
+- 🛡️ **v2.1.0 IP 纯净度与 AI 风控中心（对标 CleanIP + 网关级一键加固）**：
+  - **独立「IP 与 AI 风控」一级导航页（`#/guard`）**：内置 0–100 纯净 IP 综合打分（A+~F），并发交叉核验多源 GeoIP、RIR/RDAP **原生 IP vs 广播 IP** 血统、6 大公开 DNSBL 黑名单实时扫描、BGP RPKI 路由校验、住宅/双 ISP/机房/VPN 分类及 6 大业务场景适配矩阵，支持检测当前出口或任意公网 IP，并在首页代理出口旁常驻可点击评级徽章。
+  - **Claude / Claude Code 6 维防封体检与一键安全加固**：围绕地区红线（一票否决）、全域名出口一致性（重点盯防 `platform.claude.com` OAuth 刷新分叉）、出口纯净度、策略组防 IP 漂移（`fixed` 锁定）、CF 拦截与 QUIC 禁流、DNS/IPv6 防泄漏给出 0–100 量化风控评分；支持**一键补全 Claude 全量防分叉规则 + 锁定固定单节点 + 禁用 Anthropic UDP 443 (QUIC) + 强制 AI 域名走境外加密 DNS**。
+  - **全栈防泄漏诊断（DNS + IPv6 + WebRTC + 环境一致性）**：多探针递归 DNS 溯源（含 Google TXT `EDNS0-Client-Subnet` 透传检测）、IPv4/IPv6 双栈分流漏出对比、AI 核心域名 DNS 防污染核验，以及浏览器端原生 WebRTC STUN 与时区一致性实时探测。
+  - **代理节点多样本测速与双场景打分榜**：支持 3/5 次并发采样计算均值延迟、抖动与丢包率，输出「日常综合分」与「AI 专用分」（`S/A/B/C/D`）并一键排序优选；首页连通性快速检测与 24h 趋势图同步内置 Claude 探针。
 - 🌟 **v2.0.0 里程碑版 · 独立设备管理中心 + 首页双向实时同步**：
   - **独立「设备管理」左侧一级导航页（`#/devices`）**：汇聚 ARP 邻居发现、内核 `conntrack` 实时流量与会话数、近期热门域名、设备备注与类型图标编辑、独立出站分流策略（`默认规则` / `强制直连` / `直连` / `阻断` / `任意代理组`）、30 分钟限时直连倒计时、一键踢断旧连接与离线记录管理。
   - **首页快速设置与设备管理页双向实时同步**：首页「局域网活跃设备与热门域名」每行新增内联策略快选下拉与快速策略抽屉，与完整版「设备管理」共享同一套托管规则和实时事件同步。
@@ -219,7 +224,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v2.0.0 .
+docker build -t daex:v2.1.0 .
 
 docker run -d \
   --name daex \
@@ -232,7 +237,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.0.0
+  daex:v2.1.0
 ```
 
 > **挂载说明**：

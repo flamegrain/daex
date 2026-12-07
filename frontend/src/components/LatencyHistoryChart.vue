@@ -35,12 +35,13 @@ const chartW = ref(560)
 const chartH = ref(136)
 let ro: ResizeObserver | null = null
 
-const targetOrder = ['google', 'github', 'youtube', 'openai', 'aliyun']
+const targetOrder = ['google', 'github', 'youtube', 'openai', 'claude', 'aliyun']
 const targetLabels: Record<string, string> = {
   google: 'Google',
   github: 'GitHub',
   youtube: 'YouTube',
   openai: 'OpenAI',
+  claude: 'Claude',
   aliyun: 'Aliyun'
 }
 

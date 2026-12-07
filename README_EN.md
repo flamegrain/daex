@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.0.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.1.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,11 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 🛡️ **v2.1.0 IP Purity & AI Risk Guard Center (CleanIP-Grade Intelligence + One-Click Gateway Hardening)**:
+  - **First-Class "IP & AI Guard" View (`#/guard`)**: 0–100 IP purity scoring (`A+`–`F`) combining multi-source GeoIP cross-validation, RIR/WHOIS **Native vs Broadcast IP** classification, concurrent 6-list DNSBL blacklist scan, BGP RPKI ROA validation, residential/ISP/datacenter/VPN profiling, 6-scenario suitability matrix, arbitrary IP lookup, and a live clickable purity grade pill on the Dashboard egress bar.
+  - **6-Pillar Claude / Claude Code Anti-Ban Risk Audit & One-Click Hardening**: Scores jurisdiction redlines (veto), full-domain exit consistency (specifically catching `platform.claude.com` OAuth token refresh splits), IP purity, group anti-drift (`fixed` locking), Cloudflare WAF/QUIC stability, and DNS/IPv6 leak safety — paired with atomic one-click hardening (`dae validate` + auto-backup + reload) for Claude domains, `fixed(0)` policy locking, Anthropic UDP/443 QUIC blocking, and remote encrypted AI DNS routing.
+  - **Full-Stack Leak Diagnostics (DNS + IPv6 + WebRTC + Browser Env)**: Multi-probe DNS resolver tracing (`edns.ip-api.com`, Google TXT with ECS leak detection, Akamai), IPv4/IPv6 split-leak checks, AI core domain DNS poisoning audits, plus client-side WebRTC STUN & timezone consistency probes.
+  - **Multi-Sample Proxy Node Benchmark & Dual-Scenario Scoring**: Runs 3/5-sample latency, jitter, and packet loss benchmarks to score every node for both Daily and AI (`S`–`D`) suitability; adds built-in Claude connectivity & 24h stability tracking on the Dashboard.
 - 🌟 **v2.0.0 Milestone Release · First-Class Device Management Center + Real-Time Dashboard Sync**:
   - **Dedicated "Devices" Top-Level Sidebar View (`#/devices`)**: Unifies ARP neighbor discovery, live `conntrack` traffic & active session counts, recent top domains, inline alias & device-type icon editing, per-device outbound policies (`Default` / `Force Direct` / `Direct` / `Block` / any proxy group), 30m temporary direct bypass countdown, one-click session termination, and saved offline device cleanup.
   - **Two-Way Sync with Dashboard Quick Controls**: Dashboard's "LAN Devices & Top Domains" panel now features inline per-device quick policy selectors and quick-policy drawer synchronized in real time with the full Devices page.
@@ -212,7 +217,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v2.0.0 .
+docker build -t daex:v2.1.0 .
 
 docker run -d \
   --name daex \
@@ -225,7 +230,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.0.0
+  daex:v2.1.0
 ```
 
 > **Volume Notes**:

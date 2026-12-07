@@ -530,6 +530,29 @@ const newTargetUrl = ref('')
 const addingTarget = ref(false)
 const egressData = ref<EgressCheckData | null>(getCachedJson<EgressCheckData>('/api/diagnostics/egress', 5 * 60_000))
 const checkingEgress = ref(false)
+const egressPurity = ref<{ ip?: string; score?: number; grade?: string; originType?: string } | null>(
+  getCachedJson<any>('/api/diagnostics/ip-purity', 10 * 60_000)
+)
+
+async function fetchEgressPurityBadge(force = false) {
+  if (!force) {
+    const cached = getCachedJson<any>('/api/diagnostics/ip-purity', 10 * 60_000)
+    if (cached?.grade) {
+      egressPurity.value = cached
+      return
+    }
+  }
+  try {
+    const res = await apiFetch(`/api/diagnostics/ip-purity${force ? '?force=1' : ''}`)
+    const data = await res.json()
+    if (res.ok && data?.report?.grade) {
+      egressPurity.value = data.report
+      setCachedJson('/api/diagnostics/ip-purity', data.report)
+    }
+  } catch {
+    // non-critical badge
+  }
+}
 
 async function checkEgressIP(force = false) {
   // SWR: if fresh cache (<60s) exists and not forced, reuse instantly with zero spinner
@@ -537,6 +560,7 @@ async function checkEgressIP(force = false) {
     const fresh = getCachedJson<EgressCheckData>('/api/diagnostics/egress', 60_000)
     if (fresh) {
       egressData.value = fresh
+      void fetchEgressPurityBadge(false)
       return
     }
   }
@@ -548,6 +572,7 @@ async function checkEgressIP(force = false) {
       const data: EgressCheckData = await res.json()
       egressData.value = data
       setCachedJson('/api/diagnostics/egress', data)
+      void fetchEgressPurityBadge(force)
     }
   } catch (e) {
     console.error('Check egress IP error:', e)
@@ -896,6 +921,16 @@ onUnmounted(() => {
                   {{ egressData.proxy.flag }} {{ egressData.proxy.ip }} {{ localizeCountry(egressData.proxy.country) }}
                 </span>
                 <span v-else class="t-err">{{ egressData?.proxy?.error || t('dashboard.egress_unreachable') }}</span>
+                <button
+                  v-if="egressPurity?.grade"
+                  type="button"
+                  class="ui-badge purity-pill-btn"
+                  :class="egressPurity.grade === 'A+' || egressPurity.grade === 'A' ? 'ok' : egressPurity.grade === 'B' ? 'info' : egressPurity.grade === 'C' ? 'warn' : 'err'"
+                  :title="t('guard.open_purity_tip')"
+                  @click="emit('navigate-tab', 'guard')"
+                >
+                  {{ egressPurity.grade }} {{ egressPurity.score }}
+                </button>
               </span>
               <span class="egress-sep">·</span>
               <span class="egress-pair">
@@ -961,6 +996,9 @@ onUnmounted(() => {
                   </svg>
                   <svg v-else-if="item.id === 'openai'" viewBox="0 0 24 24" class="svg-ico" fill="currentColor">
                     <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.064l-4.84 2.793a4.499 4.499 0 0 1-6.14-1.65zM2.34 8.653a4.47 4.47 0 0 1 2.339-1.974V12.2a.78.78 0 0 0 .392.682l5.836 3.368-2.02 1.168a.08.08 0 0 1-.071.007L3.98 14.63A4.504 4.504 0 0 1 2.34 8.653zm16.597 3.855l-5.833-3.37L15.12 7.97a.08.08 0 0 1 .071-.007l4.836 2.795a4.5 4.5 0 0 1-.61 8.103v-5.672a.79.79 0 0 0-.48-.688zm2.01-4.423l-.141-.085-4.773-2.782a.776.776 0 0 0-.785 0L9.409 8.587V6.255a.08.08 0 0 1 .03-.064l4.84-2.793a4.499 4.499 0 0 1 6.668 4.258zm-9.742 5.093l2.8-1.616 2.805 1.616v3.232l-2.805 1.616-2.8-1.616z"/>
+                  </svg>
+                  <svg v-else-if="item.id === 'claude'" viewBox="0 0 24 24" class="svg-ico" fill="currentColor">
+                    <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z"/>
                   </svg>
                   <Globe2 v-else :size="15" />
                 </span>
@@ -1354,6 +1392,18 @@ onUnmounted(() => {
 .egress-time {
   color: var(--text-3);
   white-space: nowrap;
+}
+.purity-pill-btn {
+  border: 1px solid transparent;
+  cursor: pointer;
+  margin-left: 4px;
+  font-family: var(--font-mono);
+}
+.purity-pill-btn:hover {
+  border-color: currentColor;
+}
+.brand-ico.claude {
+  color: var(--warn);
 }
 .egress-info {
   display: flex;
