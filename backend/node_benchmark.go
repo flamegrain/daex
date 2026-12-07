@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -41,10 +42,19 @@ type NodeBenchmarkItem struct {
 	DailyGrade string `json:"dailyGrade"` // S | A | B | C | D
 	AIScore    int    `json:"aiScore"`
 	AIGrade    string `json:"aiGrade"` // S | A | B | C | D
-	AIEligible bool   `json:"aiEligible"`
-	Status     string `json:"status"` // ok | degraded | timeout
-	Reason     string `json:"reason"`
-	CheckedAt  string `json:"checkedAt"`
+	AIEligible         bool   `json:"aiEligible"`
+	Status             string `json:"status"` // ok | degraded | timeout
+	Reason             string `json:"reason"`
+	CheckedAt          string `json:"checkedAt"`
+	IsChain            bool   `json:"isChain,omitempty"`
+	HopsCount          int    `json:"hopsCount,omitempty"`
+	LandingIP          string `json:"landingIp,omitempty"`
+	LandingOrigin      string `json:"landingOrigin,omitempty"`
+	LandingNetwork     string `json:"landingNetwork,omitempty"`
+	LandingPurityScore int    `json:"landingPurityScore,omitempty"`
+	LandingPurityGrade string `json:"landingPurityGrade,omitempty"`
+	LandingTTFBMs      int    `json:"landingTtfbMs,omitempty"`
+	LandingProbeMode   string `json:"landingProbeMode,omitempty"`
 }
 
 type nodeBenchmarkCacheState struct {
@@ -412,7 +422,472 @@ func runNodesBenchmark(ctx context.Context, daeConfigPath string, filterKeys []s
 		nodeBenchmarkCache.checkedAt = time.Now().Format("15:04:05")
 		nodeBenchmarkCache.mu.Unlock()
 	}
+	recordNodeBenchmarkSLA(filepath.Dir(daeConfigPath), results)
 	return results, nil
+}
+
+// extractFinalHopURL returns the final landing hop URL for chain nodes ("hop1 -> hop2") or the trimmed single URL.
+func extractFinalHopURL(rawURL string) (string, bool, int) {
+	trimmed := strings.TrimSpace(rawURL)
+	if !strings.Contains(trimmed, "->") {
+		return strings.Trim(trimmed, "'\""), false, 1
+	}
+	parts := strings.Split(trimmed, "->")
+	last := strings.Trim(strings.TrimSpace(parts[len(parts)-1]), "'\"")
+	return last, true, len(parts)
+}
+
+// dialViaSOCKS5 connects to targetAddr through a SOCKS5 proxy using pure Go stdlib (RFC 1928 / RFC 1929).
+func dialViaSOCKS5(ctx context.Context, proxyAddr, user, pass, targetAddr string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: 3500 * time.Millisecond}).DialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Now().Add(4500 * time.Millisecond))
+	useAuth := user != "" || pass != ""
+	if useAuth {
+		_, err = conn.Write([]byte{0x05, 0x02, 0x00, 0x02})
+	} else {
+		_, err = conn.Write([]byte{0x05, 0x01, 0x00})
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	var mResp [2]byte
+	if _, err := io.ReadFull(conn, mResp[:]); err != nil || mResp[0] != 0x05 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 greeting failed")
+	}
+	if mResp[1] == 0x02 {
+		ub, pb := []byte(user), []byte(pass)
+		if len(ub) > 255 || len(pb) > 255 {
+			_ = conn.Close()
+			return nil, fmt.Errorf("socks5 credentials too long")
+		}
+		buf := make([]byte, 0, 3+len(ub)+len(pb))
+		buf = append(buf, 0x01, byte(len(ub)))
+		buf = append(buf, ub...)
+		buf = append(buf, byte(len(pb)))
+		buf = append(buf, pb...)
+		if _, err := conn.Write(buf); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		var aResp [2]byte
+		if _, err := io.ReadFull(conn, aResp[:]); err != nil || aResp[1] != 0x00 {
+			_ = conn.Close()
+			return nil, fmt.Errorf("socks5 auth rejected")
+		}
+	} else if mResp[1] != 0x00 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 unsupported auth method %d", mResp[1])
+	}
+
+	host, portStr, err := net.SplitHostPort(targetAddr)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	portInt := 443
+	_, _ = fmt.Sscanf(portStr, "%d", &portInt)
+	req := make([]byte, 0, 7+len(host))
+	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
+	req = append(req, []byte(host)...)
+	req = append(req, byte(portInt>>8), byte(portInt&0xff))
+	if _, err := conn.Write(req); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	var hdr [4]byte
+	if _, err := io.ReadFull(conn, hdr[:]); err != nil || hdr[1] != 0x00 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 connect failed (rep=%d)", hdr[1])
+	}
+	switch hdr[3] {
+	case 0x01:
+		var skip [6]byte
+		_, _ = io.ReadFull(conn, skip[:])
+	case 0x03:
+		var l [1]byte
+		_, _ = io.ReadFull(conn, l[:])
+		skip := make([]byte, int(l[0])+2)
+		_, _ = io.ReadFull(conn, skip)
+	case 0x04:
+		var skip [18]byte
+		_, _ = io.ReadFull(conn, skip[:])
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, nil
+}
+
+// probeNodeLandingEgress attempts real E2E landing IP & purity verification for HTTP/HTTPS/SOCKS5/Chain nodes.
+func probeNodeLandingEgress(ctx context.Context, item *NodeBenchmarkItem, rawURL string) {
+	finalHop, isChain, hopCnt := extractFinalHopURL(rawURL)
+	item.IsChain = isChain
+	item.HopsCount = hopCnt
+
+	u, err := url.Parse(finalHop)
+	if err != nil || u.Host == "" {
+		return
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	var landingIP string
+	var ttfbMs int
+
+	// Tier 1: Direct E2E probe through HTTP/HTTPS or SOCKS5 proxy
+	if scheme == "http" || scheme == "https" {
+		item.LandingProbeMode = "e2e_http"
+		start := time.Now()
+		client := &http.Client{
+			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				Proxy:             http.ProxyURL(u),
+				DisableKeepAlives: true,
+			},
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.ipify.org", nil)
+		if resp, rErr := client.Do(req); rErr == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 128))
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				if parsed := net.ParseIP(strings.TrimSpace(string(body))); parsed != nil {
+					landingIP = parsed.String()
+					ttfbMs = int(time.Since(start).Milliseconds())
+				}
+			}
+		}
+	} else if scheme == "socks5" || scheme == "socks5h" || scheme == "socks" {
+		item.LandingProbeMode = "e2e_socks5"
+		proxyHost := u.Host
+		if _, _, err := net.SplitHostPort(proxyHost); err != nil {
+			proxyHost = net.JoinHostPort(u.Hostname(), "1080")
+		}
+		user := ""
+		pass := ""
+		if u.User != nil {
+			user = u.User.Username()
+			pass, _ = u.User.Password()
+		}
+		start := time.Now()
+		client := &http.Client{
+			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				DialContext: func(dCtx context.Context, _, addr string) (net.Conn, error) {
+					return dialViaSOCKS5(dCtx, proxyHost, user, pass, addr)
+				},
+				DisableKeepAlives: true,
+			},
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.ipify.org", nil)
+		if resp, rErr := client.Do(req); rErr == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 128))
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				if parsed := net.ParseIP(strings.TrimSpace(string(body))); parsed != nil {
+					landingIP = parsed.String()
+					ttfbMs = int(time.Since(start).Milliseconds())
+				}
+			}
+		}
+	}
+
+	// Tier 2: Resolve final landing hop hostname/IP (accurate for direct overseas nodes & chain final hops)
+	if landingIP == "" {
+		host := strings.TrimSpace(u.Hostname())
+		if isChain {
+			item.LandingProbeMode = "chain_last_hop"
+		} else {
+			item.LandingProbeMode = "entry_resolved"
+		}
+		if parsed := net.ParseIP(host); parsed != nil && !isPrivateIP(parsed.String()) {
+			landingIP = parsed.String()
+		} else if host != "" {
+			rCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			ips, lErr := (&net.Resolver{}).LookupIP(rCtx, "ip4", host)
+			cancel()
+			if lErr == nil && len(ips) > 0 && !isPrivateIP(ips[0].String()) {
+				landingIP = ips[0].String()
+			}
+		}
+	}
+
+	if landingIP == "" {
+		return
+	}
+	item.LandingIP = landingIP
+	if ttfbMs > 0 {
+		item.LandingTTFBMs = ttfbMs
+	}
+
+	// Skip purity lookup if entry_resolved lands on a domestic CN relay IP (relay != actual overseas landing)
+	if item.LandingProbeMode == "entry_resolved" {
+		if parsed := net.ParseIP(landingIP); parsed != nil {
+			if ccMap := lookupIPsInLocalGeoIPDat([]net.IP{parsed}); ccMap != nil && strings.ToUpper(ccMap[landingIP]) == "CN" {
+				return
+			}
+		}
+	}
+
+	pCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	purity := inspectIPPurity(pCtx, landingIP, false)
+	if purity.Error != "" {
+		return
+	}
+	item.LandingOrigin = purity.OriginType
+	item.LandingNetwork = purity.NetworkType
+	item.LandingPurityScore = purity.Score
+	item.LandingPurityGrade = purity.Grade
+	if purity.CountryCode != "" && item.CountryCC == "" {
+		item.CountryCC = purity.CountryCode
+	}
+
+	// Blend real landing IP purity into AIScore (50% network/region + 50% real landing purity)
+	if claudeUnsupportedRegions[strings.ToUpper(purity.CountryCode)] {
+		item.AIScore = 10
+		item.AIGrade = "D"
+		item.AIEligible = false
+		item.Reason = fmt.Sprintf("落地 IP (%s · %s) 位于 Claude 不支持地区", landingIP, purity.CountryCode)
+		return
+	}
+	if item.Success > 0 {
+		blended := int(math.Round(float64(item.AIScore)*0.55 + float64(purity.Score)*0.45))
+		if purity.DNSBLListed > 0 && blended > 40 {
+			blended = 40
+		}
+		if blended > 100 {
+			blended = 100
+		}
+		item.AIScore = blended
+		item.AIGrade = scoreToTier(blended)
+		item.AIEligible = item.LossPct == 0 && blended >= 60 && purity.DNSBLListed == 0
+		item.Reason = fmt.Sprintf("落地 %s (%s/%s · 纯净度 %d) · 均延 %d ms", landingIP, purity.OriginType, purity.NetworkType, purity.Score, item.AvgMs)
+	}
+}
+
+func runDeepNodesBenchmark(ctx context.Context, daeConfigPath string, filterKeys []string, samples int) ([]NodeBenchmarkItem, error) {
+	results, err := runNodesBenchmark(ctx, daeConfigPath, filterKeys, samples)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := os.ReadFile(daeConfigPath)
+	allNodes := collectAllNodesForWizard(ctx, string(b), daeConfigPath)
+	urlByKey := make(map[string]string, len(allNodes))
+	for _, n := range allNodes {
+		if n.Key != "" {
+			urlByKey[n.Key] = n.URL
+		}
+	}
+
+	// Deep landing probe on top 24 reachable nodes (bounded concurrency 6 to stay friendly to upstream RIR/DNSBL)
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	probed := 0
+	for i := range results {
+		if results[i].Success == 0 || probed >= 24 {
+			continue
+		}
+		probed++
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			probeNodeLandingEgress(ctx, &results[idx], urlByKey[results[idx].Key])
+		}(i)
+	}
+	wg.Wait()
+
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].AIScore != results[j].AIScore {
+			return results[i].AIScore > results[j].AIScore
+		}
+		if results[i].LandingPurityScore != results[j].LandingPurityScore {
+			return results[i].LandingPurityScore > results[j].LandingPurityScore
+		}
+		return results[i].DailyScore > results[j].DailyScore
+	})
+
+	if len(filterKeys) == 0 {
+		nodeBenchmarkCache.mu.Lock()
+		nodeBenchmarkCache.results = results
+		nodeBenchmarkCache.checkedAt = time.Now().Format("15:04:05")
+		nodeBenchmarkCache.mu.Unlock()
+	}
+	recordNodeBenchmarkSLA(filepath.Dir(daeConfigPath), results)
+	return results, nil
+}
+
+// buildCleanAIGroupInModel creates or updates a dedicated AI group pinned to Top-N cleanest nodes with fixed(0).
+func buildCleanAIGroupInModel(model *DaeConfigModel, groupName string, chosen []NodeBenchmarkItem) (string, []string, error) {
+	gName := strings.TrimSpace(groupName)
+	if gName == "" {
+		gName = pickPreferredAIGroup(model, "")
+	}
+	if gName == "" {
+		gName = "ai_clean"
+	}
+	if len(chosen) == 0 {
+		return "", nil, fmt.Errorf("未找到符合 AI 标准的可用节点")
+	}
+
+	manualKeys := make(map[string]string, len(model.Nodes))
+	for _, n := range model.Nodes {
+		manualKeys[n.Key] = n.Key
+		if n.Name != "" {
+			manualKeys[n.Name] = n.Key
+		}
+	}
+
+	filters := make([]string, 0, len(chosen))
+	seen := make(map[string]bool)
+	for _, c := range chosen {
+		tok := strings.TrimSpace(c.Name)
+		if mk, ok := manualKeys[c.Key]; ok {
+			tok = mk
+		} else if mk, ok := manualKeys[c.Name]; ok {
+			tok = mk
+		}
+		if tok == "" {
+			tok = c.Key
+		}
+		f := formatDaeNodeNameFilter(tok)
+		if !seen[f] {
+			seen[f] = true
+			filters = append(filters, f)
+		}
+	}
+	if len(filters) == 0 {
+		return "", nil, fmt.Errorf("无法生成有效的节点过滤规则")
+	}
+
+	updated := false
+	for i := range model.Groups {
+		if model.Groups[i].Name == gName {
+			model.Groups[i].Policy = "fixed(0)"
+			model.Groups[i].Filters = filters
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		model.Groups = append(model.Groups, ConfigGroupItem{
+			Name:    gName,
+			Policy:  "fixed(0)",
+			Filters: filters,
+		})
+	}
+	return gName, filters, nil
+}
+
+func handleRunDeepNodesBenchmark(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Keys    []string `json:"keys"`
+			Samples int      `json:"samples"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Samples <= 0 {
+			req.Samples = 3
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		results, err := runDeepNodesBenchmark(ctx, o.DaeConfig, req.Keys, req.Samples)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"deep":      true,
+			"results":   results,
+			"checkedAt": time.Now().Format("15:04:05"),
+		})
+	}
+}
+
+func handleBuildCleanAIGroup(o Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			GroupName string `json:"groupName"`
+			TopN      int    `json:"topN"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		topN := req.TopN
+		if topN <= 0 || topN > 5 {
+			topN = 3
+		}
+
+		nodeBenchmarkCache.mu.RLock()
+		cached := append([]NodeBenchmarkItem(nil), nodeBenchmarkCache.results...)
+		nodeBenchmarkCache.mu.RUnlock()
+
+		chosen := make([]NodeBenchmarkItem, 0, topN)
+		for _, item := range cached {
+			if item.AIEligible && item.Success > 0 {
+				chosen = append(chosen, item)
+				if len(chosen) >= topN {
+					break
+				}
+			}
+		}
+		if len(chosen) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请先运行节点测速打分，再一键生成纯净 AI 策略组"})
+			return
+		}
+
+		configWriteMu.Lock()
+		defer configWriteMu.Unlock()
+
+		raw, err := os.ReadFile(o.DaeConfig)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		model := parseDaeConfigToModel(string(raw))
+		gName, filters, err := buildCleanAIGroupInModel(&model, req.GroupName, chosen)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+
+		newContent := serializeModelToDae(model)
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if _, statErr := os.Stat(o.DaeBin); statErr == nil {
+			if ok, msg := validateDaeConfig(ctx, o.DaeBin, newContent); !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dae validate failed: " + msg})
+				return
+			}
+		}
+
+		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "ai-clean-group")
+		if err := atomicWriteFile(o.DaeConfig, []byte(newContent), 0640); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		reloaded := false
+		reloadErr := ""
+		if err := reloadOrRestartDae(ctx, o.DaeService); err == nil {
+			reloaded = true
+		} else {
+			reloadErr = err.Error()
+		}
+
+		cfgDir := filepath.Dir(o.DaeConfig)
+		actor, clientIP := auditActorFromRequest(r, cfgDir)
+		recordAudit(cfgDir, actor, clientIP, "nodes.build_ai_group", fmt.Sprintf("group=%s nodes=%d", gName, len(filters)), "ok")
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"targetGroup": gName,
+			"filters":     filters,
+			"count":       len(filters),
+			"reloaded":    reloaded,
+			"reloadErr":   reloadErr,
+		})
+	}
 }
 
 func handleGetNodesBenchmark() http.HandlerFunc {

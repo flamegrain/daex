@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import {
   ShieldCheck,
   ShieldAlert,
@@ -17,13 +17,17 @@ import {
   Cpu,
   Bell,
   ShieldOff,
-  RotateCcw
+  RotateCcw,
+  KeyRound,
+  TrendingUp,
+  Download,
+  Layers
 } from 'lucide-vue-next'
 import { t } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import { apiFetch, getCachedJson, setCachedJson, invalidateApiCache } from '../utils/apiClient'
 
-type GuardTab = 'ai-risk' | 'ip-purity' | 'leak' | 'benchmark' | 'patrol'
+type GuardTab = 'ai-risk' | 'ip-purity' | 'leak' | 'benchmark' | 'patrol' | 'history'
 
 interface IPPurityFactor {
   key: string
@@ -80,6 +84,17 @@ interface IPPurityReport {
   dnsblChecked: number
   dnsblListed: number
   dnsblResults: DNSBLCheckItem[]
+  fraudScore?: number
+  intelSignals?: Array<{
+    provider: string
+    label: string
+    status: string
+    fraudScore: number
+    reports?: number
+    usageType?: string
+    latencyMs: number
+    detail: string
+  }>
   factors: IPPurityFactor[]
   scenarios: ScenarioFit[]
   cached?: boolean
@@ -231,6 +246,15 @@ interface NodeBenchmarkItem {
   status: string
   reason: string
   checkedAt: string
+  isChain?: boolean
+  hopsCount?: number
+  landingIp?: string
+  landingOrigin?: string
+  landingNetwork?: string
+  landingPurityScore?: number
+  landingPurityGrade?: string
+  landingTtfbMs?: number
+  landingProbeMode?: string
 }
 
 interface WebRTCState {
@@ -320,6 +344,48 @@ const lockingNodeKey = ref('')
 const savingMonitor = ref(false)
 const runningPatrol = ref(false)
 const killSwitchBusy = ref(false)
+const scanningDeepBench = ref(false)
+const buildingAIGroup = ref(false)
+
+// BYOK Commercial Threat Intelligence state
+const showIntelPanel = ref(false)
+const intelPublic = ref<{
+  abuseipdbEnabled: boolean
+  abuseipdbHasKey: boolean
+  abuseipdbMasked?: string
+  ipinfoEnabled: boolean
+  ipinfoHasKey: boolean
+  ipinfoMasked?: string
+  ipqsEnabled: boolean
+  ipqsHasKey: boolean
+  ipqsMasked?: string
+  activeCount: number
+}>({
+  abuseipdbEnabled: false,
+  abuseipdbHasKey: false,
+  ipinfoEnabled: false,
+  ipinfoHasKey: false,
+  ipqsEnabled: false,
+  ipqsHasKey: false,
+  activeCount: 0
+})
+const intelKeyDraft = ref({ abuseipdb: '', ipinfo: '', ipqs: '' })
+const savingIntel = ref(false)
+const testingIntel = ref('')
+
+// 30-Day History & Node SLA state
+const historyDays = ref<7 | 30>(30)
+const loadingHistory = ref(false)
+const historyData = ref<{
+  summary: { totalSnapshots: number; uniqueIps: number; ipChanges: number; avgPurity: number; avgClaude: number; cleanPct: number }
+  dailyTrend: Array<{ date: string; samples: number; avgPurity: number; minPurity: number; avgClaude: number; ipChanges: number }>
+  egressHistory: Array<{ ip: string; countryCode?: string; originType?: string; networkType?: string; appearances: number; avgPurity: number; avgClaude: number; firstSeen: string; lastSeen: string }>
+  nodeSla: Array<{ key: string; name: string; protocol: string; flag?: string; countryCc?: string; runs: number; uptimePct: number; avgMs: number; p95Ms: number; peakAvgMs: number; avgJitterMs: number; avgLossPct: number; avgAiScore: number; bestAiScore: number; lastLandingIp?: string; lastPurityScore: number; lastPurityGrade?: string; lastSeen: string }>
+} | null>(null)
+const trendWrapEl = ref<HTMLDivElement | null>(null)
+const trendW = ref(640)
+const trendH = 148
+let trendRO: ResizeObserver | null = null
 
 const customIPInput = ref('')
 const selectedFixGroup = ref(cachedAudit?.claude?.targetGroup || cachedAudit?.availableGroups?.[0] || '')
@@ -854,6 +920,198 @@ async function restoreKillSwitch() {
   }
 }
 
+async function runDeepBenchmarkNow() {
+  scanningDeepBench.value = true
+  try {
+    const res = await apiFetch('/api/nodes/benchmark/deep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ samples: benchSamples.value })
+    })
+    const data = await res.json()
+    if (res.ok && Array.isArray(data.results)) {
+      benchmarkList.value = data.results
+      benchmarkCheckedAt.value = data.checkedAt || ''
+      setCachedJson('/api/nodes/benchmark', data.results)
+      toast.success(t('guard.deep_bench_done', { count: data.results.length }))
+      void loadGuardHistory()
+    } else {
+      toast.error(data.error || t('guard.bench_failed'))
+    }
+  } catch (e: any) {
+    toast.error(e?.message || t('guard.bench_failed'))
+  } finally {
+    scanningDeepBench.value = false
+  }
+}
+
+async function buildTopCleanAIGroup() {
+  const grp = selectedFixGroup.value || 'ai_clean'
+  const ok = await askConfirm(t('guard.build_ai_group_confirm', { group: grp }), t('guard.btn_build_ai_group'))
+  if (!ok) return
+  buildingAIGroup.value = true
+  try {
+    const res = await apiFetch('/api/nodes/benchmark/build-ai-group', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ groupName: grp, topN: 3 })
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    toast.success(t('guard.build_ai_group_ok', { group: data.targetGroup, count: data.count }))
+    invalidateApiCache('/api/diagnostics/egress')
+    invalidateApiCache('/api/diagnostics/ai-risk-audit')
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    buildingAIGroup.value = false
+  }
+}
+
+async function loadIntelProviders() {
+  try {
+    const res = await apiFetch('/api/guard/intel')
+    const data = await res.json()
+    if (res.ok && data?.providers) {
+      intelPublic.value = data.providers
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function saveIntelProviders(clearProvider = '') {
+  savingIntel.value = true
+  try {
+    const body: Record<string, any> = {
+      abuseipdbEnabled: intelPublic.value.abuseipdbEnabled,
+      ipinfoEnabled: intelPublic.value.ipinfoEnabled,
+      ipqsEnabled: intelPublic.value.ipqsEnabled
+    }
+    if (intelKeyDraft.value.abuseipdb.trim()) body.abuseipdbKey = intelKeyDraft.value.abuseipdb.trim()
+    if (intelKeyDraft.value.ipinfo.trim()) body.ipinfoToken = intelKeyDraft.value.ipinfo.trim()
+    if (intelKeyDraft.value.ipqs.trim()) body.ipqsKey = intelKeyDraft.value.ipqs.trim()
+    if (clearProvider === 'abuseipdb') body.clearAbuseipdb = true
+    if (clearProvider === 'ipinfo') body.clearIpinfo = true
+    if (clearProvider === 'ipqs') body.clearIpqs = true
+
+    const res = await apiFetch('/api/guard/intel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const data = await res.json()
+    if (!res.ok) {
+      toast.error(data.error || `HTTP ${res.status}`)
+      return
+    }
+    if (data.providers) intelPublic.value = data.providers
+    intelKeyDraft.value = { abuseipdb: '', ipinfo: '', ipqs: '' }
+    toast.success(t('guard.intel_saved'))
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    savingIntel.value = false
+  }
+}
+
+async function testIntelProvider(provider: 'abuseipdb' | 'ipinfo' | 'ipqs') {
+  testingIntel.value = provider
+  try {
+    const res = await apiFetch('/api/guard/intel/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, ip: purityData.value?.ip || '8.8.8.8' })
+    })
+    const data = await res.json()
+    if (res.ok && data?.ok && data?.signal) {
+      toast.success(`${data.signal.label}: ${data.signal.detail} (${data.signal.latencyMs} ms)`)
+    } else {
+      toast.error(data?.signal?.detail || data?.error || `HTTP ${res.status}`)
+    }
+  } catch (e: any) {
+    toast.error(e?.message || String(e))
+  } finally {
+    testingIntel.value = ''
+  }
+}
+
+async function loadGuardHistory(days = historyDays.value) {
+  historyDays.value = days
+  loadingHistory.value = true
+  try {
+    const res = await apiFetch(`/api/guard/history?days=${days}`)
+    const data = await res.json()
+    if (res.ok && data?.ok) {
+      historyData.value = data
+    }
+  } catch {
+    // ignore
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+function exportHistoryCSV() {
+  window.open(`/api/guard/history/export?days=${historyDays.value}`, '_blank')
+}
+
+const trendPlotPoints = computed(() => {
+  const list = historyData.value?.dailyTrend || []
+  const padL = 36
+  const padR = 14
+  const padT = 14
+  const padB = 26
+  const w = Math.max(240, trendW.value)
+  const plotW = Math.max(60, w - padL - padR)
+  const plotH = trendH - padT - padB
+  const xAt = (idx: number) => (list.length <= 1 ? padL + plotW / 2 : padL + (idx / (list.length - 1)) * plotW)
+  const yAt = (score: number) => padT + (1 - Math.max(0, Math.min(100, score)) / 100) * plotH
+  return {
+    padL,
+    padR,
+    padT,
+    padB,
+    w,
+    plotH,
+    purityPath: list.map((d, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(d.avgPurity).toFixed(1)}`).join(' '),
+    claudePath: list.map((d, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(d.avgClaude).toFixed(1)}`).join(' '),
+    dots: list.map((d, i) => ({
+      date: d.date.slice(5),
+      x: xAt(i),
+      yP: yAt(d.avgPurity),
+      yC: yAt(d.avgClaude),
+      avgPurity: d.avgPurity,
+      avgClaude: d.avgClaude
+    }))
+  }
+})
+
+function bindTrendResizeObserver() {
+  trendRO?.disconnect()
+  trendRO = null
+  if (!trendWrapEl.value) return
+  const rect = trendWrapEl.value.getBoundingClientRect()
+  if (rect.width > 0) trendW.value = Math.round(rect.width)
+  trendRO = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      if (e.contentRect.width > 0) trendW.value = Math.round(e.contentRect.width)
+    }
+  })
+  trendRO.observe(trendWrapEl.value)
+}
+
+watch(activeTab, async (tab) => {
+  if (tab === 'history') {
+    await loadGuardHistory(historyDays.value)
+    await nextTick()
+    bindTrendResizeObserver()
+  }
+})
+
 onMounted(() => {
   if (auditData.value) {
     syncRecommendedFixes(auditData.value)
@@ -863,6 +1121,11 @@ onMounted(() => {
   }
   void loadCachedBenchmarks()
   void loadMonitorState()
+  void loadIntelProviders()
+})
+
+onUnmounted(() => {
+  trendRO?.disconnect()
 })
 </script>
 
@@ -1003,6 +1266,10 @@ onMounted(() => {
           <span>{{ t('guard.tab_patrol') }}</span>
           <span v-if="monitorStatus.killSwitchTripped" class="tab-pill err">!</span>
           <span v-else-if="monitorConfig.enabled" class="tab-pill ok">ON</span>
+        </button>
+        <button class="guard-tab" :class="{ active: activeTab === 'history' }" @click="activeTab = 'history'">
+          <TrendingUp :size="14" />
+          <span>{{ t('guard.tab_history') }}</span>
         </button>
       </div>
 
@@ -1194,6 +1461,57 @@ onMounted(() => {
               <Globe2 :size="13" />
               <span>{{ t('guard.btn_check_current') }}</span>
             </button>
+            <button class="ui-btn sm ghost" @click="showIntelPanel = !showIntelPanel">
+              <KeyRound :size="13" />
+              <span>{{ t('guard.intel_btn', { n: intelPublic.activeCount }) }}</span>
+            </button>
+          </div>
+          <!-- Collapsible BYOK Threat Intelligence Config -->
+          <div v-if="showIntelPanel" class="intel-config-drawer">
+            <div class="intel-drawer-head">
+              <strong>{{ t('guard.intel_title') }}</strong>
+              <span class="t-caption t-muted">{{ t('guard.intel_desc') }}</span>
+            </div>
+            <div class="intel-grid">
+              <div class="intel-card">
+                <div class="intel-card-top">
+                  <label class="patrol-check-row"><input v-model="intelPublic.abuseipdbEnabled" type="checkbox" /><strong>AbuseIPDB</strong></label>
+                  <span v-if="intelPublic.abuseipdbHasKey" class="ui-badge ok mono">{{ intelPublic.abuseipdbMasked }}</span>
+                </div>
+                <input v-model="intelKeyDraft.abuseipdb" type="password" class="ui-input mono" :placeholder="intelPublic.abuseipdbHasKey ? t('guard.intel_key_keep_ph') : 'AbuseIPDB API Key'" />
+                <div class="intel-card-btns">
+                  <button class="ui-btn sm ghost" :disabled="!intelPublic.abuseipdbHasKey || testingIntel === 'abuseipdb'" @click="testIntelProvider('abuseipdb')">{{ testingIntel === 'abuseipdb' ? '...' : t('guard.intel_test') }}</button>
+                  <button v-if="intelPublic.abuseipdbHasKey" class="ui-btn sm ghost danger" :disabled="savingIntel" @click="saveIntelProviders('abuseipdb')">{{ t('common.clear') }}</button>
+                </div>
+              </div>
+              <div class="intel-card">
+                <div class="intel-card-top">
+                  <label class="patrol-check-row"><input v-model="intelPublic.ipinfoEnabled" type="checkbox" /><strong>IPInfo</strong></label>
+                  <span v-if="intelPublic.ipinfoHasKey" class="ui-badge ok mono">{{ intelPublic.ipinfoMasked }}</span>
+                </div>
+                <input v-model="intelKeyDraft.ipinfo" type="password" class="ui-input mono" :placeholder="intelPublic.ipinfoHasKey ? t('guard.intel_key_keep_ph') : 'IPInfo Token'" />
+                <div class="intel-card-btns">
+                  <button class="ui-btn sm ghost" :disabled="!intelPublic.ipinfoHasKey || testingIntel === 'ipinfo'" @click="testIntelProvider('ipinfo')">{{ testingIntel === 'ipinfo' ? '...' : t('guard.intel_test') }}</button>
+                  <button v-if="intelPublic.ipinfoHasKey" class="ui-btn sm ghost danger" :disabled="savingIntel" @click="saveIntelProviders('ipinfo')">{{ t('common.clear') }}</button>
+                </div>
+              </div>
+              <div class="intel-card">
+                <div class="intel-card-top">
+                  <label class="patrol-check-row"><input v-model="intelPublic.ipqsEnabled" type="checkbox" /><strong>IPQualityScore</strong></label>
+                  <span v-if="intelPublic.ipqsHasKey" class="ui-badge ok mono">{{ intelPublic.ipqsMasked }}</span>
+                </div>
+                <input v-model="intelKeyDraft.ipqs" type="password" class="ui-input mono" :placeholder="intelPublic.ipqsHasKey ? t('guard.intel_key_keep_ph') : 'IPQS API Key'" />
+                <div class="intel-card-btns">
+                  <button class="ui-btn sm ghost" :disabled="!intelPublic.ipqsHasKey || testingIntel === 'ipqs'" @click="testIntelProvider('ipqs')">{{ testingIntel === 'ipqs' ? '...' : t('guard.intel_test') }}</button>
+                  <button v-if="intelPublic.ipqsHasKey" class="ui-btn sm ghost danger" :disabled="savingIntel" @click="saveIntelProviders('ipqs')">{{ t('common.clear') }}</button>
+                </div>
+              </div>
+            </div>
+            <div class="intel-drawer-foot">
+              <button class="ui-btn primary sm" :disabled="savingIntel" @click="saveIntelProviders()">
+                <span>{{ savingIntel ? '...' : t('guard.intel_save_btn') }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1219,6 +1537,9 @@ onMounted(() => {
                       <span class="ui-badge neutral">IPv{{ purityData.ipVersion }}</span>
                       <span class="ui-badge" :class="purityData.originType === 'native' ? 'ok' : purityData.originType === 'broadcast' ? 'warn' : 'neutral'">
                         {{ originTypeLabel(purityData.originType) }}
+                      </span>
+                      <span v-if="purityData.fraudScore !== undefined && purityData.fraudScore >= 0" class="ui-badge" :class="purityData.fraudScore >= 60 ? 'err' : purityData.fraudScore >= 25 ? 'warn' : 'ok'">
+                        Fraud {{ purityData.fraudScore }}
                       </span>
                     </div>
                     <div class="purity-kv-grid">
@@ -1454,7 +1775,20 @@ onMounted(() => {
                 <Lock :size="12" />
                 <span>{{ t('guard.btn_lock_best_ai') }}</span>
               </button>
-              <button class="ui-btn primary sm" :disabled="scanningBenchmark" @click="runBenchmarkNow">
+              <button
+                v-if="sortedBenchmarks.length > 0"
+                class="ui-btn sm"
+                :disabled="buildingAIGroup"
+                @click="buildTopCleanAIGroup"
+              >
+                <Layers :size="12" />
+                <span>{{ buildingAIGroup ? '...' : t('guard.btn_build_ai_group') }}</span>
+              </button>
+              <button class="ui-btn sm" :disabled="scanningDeepBench || scanningBenchmark" @click="runDeepBenchmarkNow">
+                <Sparkles :size="13" :class="{ spin: scanningDeepBench }" />
+                <span>{{ scanningDeepBench ? t('guard.deep_bench_running') : t('guard.btn_deep_bench') }}</span>
+              </button>
+              <button class="ui-btn primary sm" :disabled="scanningBenchmark || scanningDeepBench" @click="runBenchmarkNow">
                 <Gauge :size="13" :class="{ spin: scanningBenchmark }" />
                 <span>{{ scanningBenchmark ? t('guard.bench_running') : t('guard.btn_run_bench') }}</span>
               </button>
@@ -1475,6 +1809,7 @@ onMounted(() => {
                   <th>{{ t('guard.col_loss') }}</th>
                   <th>{{ t('guard.col_daily_score') }}</th>
                   <th>{{ t('guard.col_ai_score') }}</th>
+                  <th>{{ t('guard.col_landing') }}</th>
                   <th>{{ t('guard.col_verdict') }}</th>
                   <th>{{ t('common.actions') }}</th>
                 </tr>
@@ -1485,6 +1820,7 @@ onMounted(() => {
                   <td class="t-1">
                     <span v-if="n.flag">{{ n.flag }} </span>{{ n.name }}
                     <span v-if="n.countryCc" class="ui-badge neutral">{{ n.countryCc }}</span>
+                    <span v-if="n.isChain" class="ui-badge info">{{ n.hopsCount }}H</span>
                   </td>
                   <td class="mono t-muted">
                     {{ n.protocol }}
@@ -1502,6 +1838,15 @@ onMounted(() => {
                   </td>
                   <td>
                     <span class="ui-badge" :class="gradeBadgeClass(n.aiGrade)">{{ n.aiGrade }} · {{ n.aiScore }}</span>
+                  </td>
+                  <td class="mono">
+                    <template v-if="n.landingIp">
+                      <span class="t-1">{{ n.landingIp }}</span>
+                      <span v-if="n.landingPurityGrade" class="ui-badge" :class="gradeBadgeClass(n.landingPurityGrade)" style="margin-left: 4px;">
+                        {{ n.landingPurityGrade }} {{ n.landingPurityScore }}
+                      </span>
+                    </template>
+                    <template v-else><span class="t-muted">—</span></template>
                   </td>
                   <td class="t-muted bench-reason">
                     <Lock v-if="n.aiEligible" :size="12" class="inline-ico t-ok" />
@@ -1667,6 +2012,130 @@ onMounted(() => {
                       <span class="ui-badge" :class="statusPillClass(ev.severity)">{{ ev.kind }}</span>
                     </td>
                     <td class="t-small">{{ ev.message }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6: 30-DAY HISTORY, TRENDS & NODE SLA LEADERBOARD -->
+      <div v-if="activeTab === 'history'" class="guard-section-stack">
+        <div class="ui-panel">
+          <div class="ui-panel-head bench-head">
+            <h3>{{ t('guard.history_title', { days: historyDays }) }}</h3>
+            <div class="ui-panel-tools">
+              <div class="ui-seg">
+                <button :class="{ active: historyDays === 7 }" @click="loadGuardHistory(7)">7D</button>
+                <button :class="{ active: historyDays === 30 }" @click="loadGuardHistory(30)">30D</button>
+              </div>
+              <button class="ui-btn sm" @click="exportHistoryCSV">
+                <Download :size="12" />
+                <span>{{ t('guard.btn_export_csv') }}</span>
+              </button>
+              <button class="ui-btn sm ghost" :disabled="loadingHistory" @click="loadGuardHistory(historyDays)">
+                <RefreshCw :size="12" :class="{ spin: loadingHistory }" />
+              </button>
+            </div>
+          </div>
+
+          <div class="ui-panel-body">
+            <div v-if="historyData?.summary" class="history-stat-strip">
+              <div class="hstat"><span class="t-muted t-xs">{{ t('guard.hstat_samples') }}</span><strong class="mono">{{ historyData.summary.totalSnapshots }}</strong></div>
+              <div class="hstat"><span class="t-muted t-xs">{{ t('guard.hstat_unique_ips') }}</span><strong class="mono">{{ historyData.summary.uniqueIps }}</strong></div>
+              <div class="hstat"><span class="t-muted t-xs">{{ t('guard.hstat_ip_changes') }}</span><strong class="mono" :class="historyData.summary.ipChanges > 0 ? 't-warn' : 't-ok'">{{ historyData.summary.ipChanges }}</strong></div>
+              <div class="hstat"><span class="t-muted t-xs">{{ t('guard.hstat_avg_scores') }}</span><strong class="mono">{{ historyData.summary.avgPurity }} / {{ historyData.summary.avgClaude }}</strong></div>
+            </div>
+
+            <!-- 1:1 Responsive SVG Daily Trend Chart -->
+            <div ref="trendWrapEl" class="trend-chart-wrap">
+              <div v-if="!historyData || historyData.dailyTrend.length === 0" class="guard-empty t-muted">
+                {{ t('guard.history_empty') }}
+              </div>
+              <svg v-else :viewBox="`0 0 ${trendPlotPoints.w} ${trendH}`" class="trend-svg">
+                <line :x1="trendPlotPoints.padL" :x2="trendPlotPoints.w - trendPlotPoints.padR" :y1="trendPlotPoints.padT" :y2="trendPlotPoints.padT" class="trend-grid" />
+                <line :x1="trendPlotPoints.padL" :x2="trendPlotPoints.w - trendPlotPoints.padR" :y1="trendPlotPoints.padT + trendPlotPoints.plotH / 2" :y2="trendPlotPoints.padT + trendPlotPoints.plotH / 2" class="trend-grid" />
+                <line :x1="trendPlotPoints.padL" :x2="trendPlotPoints.w - trendPlotPoints.padR" :y1="trendPlotPoints.padT + trendPlotPoints.plotH" :y2="trendPlotPoints.padT + trendPlotPoints.plotH" class="trend-grid" />
+                <text :x="trendPlotPoints.padL - 6" :y="trendPlotPoints.padT + 4" text-anchor="end" class="trend-axis">100</text>
+                <text :x="trendPlotPoints.padL - 6" :y="trendPlotPoints.padT + trendPlotPoints.plotH / 2 + 4" text-anchor="end" class="trend-axis">50</text>
+                <text :x="trendPlotPoints.padL - 6" :y="trendPlotPoints.padT + trendPlotPoints.plotH + 4" text-anchor="end" class="trend-axis">0</text>
+                <path v-if="trendPlotPoints.dots.length > 1" :d="trendPlotPoints.purityPath" class="trend-line-purity" />
+                <path v-if="trendPlotPoints.dots.length > 1" :d="trendPlotPoints.claudePath" class="trend-line-claude" />
+                <g v-for="(pt, idx) in trendPlotPoints.dots" :key="pt.date">
+                  <circle :cx="pt.x" :cy="pt.yP" r="3" class="trend-dot-purity"><title>{{ pt.date }} Purity {{ pt.avgPurity }}</title></circle>
+                  <circle :cx="pt.x" :cy="pt.yC" r="3" class="trend-dot-claude"><title>{{ pt.date }} Claude {{ pt.avgClaude }}</title></circle>
+                  <text v-if="trendPlotPoints.dots.length <= 10 || idx === 0 || idx === trendPlotPoints.dots.length - 1 || idx % Math.ceil(trendPlotPoints.dots.length / 6) === 0" :x="pt.x" :y="trendH - 6" text-anchor="middle" class="trend-axis">{{ pt.date }}</text>
+                </g>
+              </svg>
+              <div v-if="historyData && historyData.dailyTrend.length > 0" class="trend-legend">
+                <span class="leg-item"><i class="leg-dot purity" /> {{ t('guard.kpi_purity') }}</span>
+                <span class="leg-item"><i class="leg-dot claude" /> {{ t('guard.kpi_claude') }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="guard-split">
+          <!-- 30-Day Egress IP Archive -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.egress_archive_title') }}</h3>
+            </div>
+            <div v-if="!historyData || historyData.egressHistory.length === 0" class="ui-panel-body guard-empty t-muted">
+              {{ t('guard.history_empty') }}
+            </div>
+            <div v-else class="ui-table-wrap">
+              <table class="ui-table">
+                <thead>
+                  <tr>
+                    <th>IP</th>
+                    <th>{{ t('guard.field_network') }}</th>
+                    <th>{{ t('guard.hstat_avg_scores') }}</th>
+                    <th>{{ t('guard.col_seen') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="eh in historyData.egressHistory" :key="eh.ip">
+                    <td class="mono t-1">{{ eh.ip }} <span v-if="eh.countryCode" class="ui-badge neutral">{{ eh.countryCode }}</span></td>
+                    <td class="t-small">{{ originTypeLabel(eh.originType) }} · {{ networkTypeLabel(eh.networkType) }}</td>
+                    <td class="mono">{{ eh.avgPurity }} / {{ eh.avgClaude }} <span class="t-muted">({{ eh.appearances }}x)</span></td>
+                    <td class="mono t-caption t-muted">{{ eh.lastSeen }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 30-Day Node SLA Leaderboard -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.sla_title') }}</h3>
+            </div>
+            <div v-if="!historyData || historyData.nodeSla.length === 0" class="ui-panel-body guard-empty t-muted">
+              {{ t('guard.sla_empty') }}
+            </div>
+            <div v-else class="ui-table-wrap">
+              <table class="ui-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('guard.col_node') }}</th>
+                    <th>SLA</th>
+                    <th>Avg / P95</th>
+                    <th>{{ t('guard.col_peak_rtt') }}</th>
+                    <th>AI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="ns in historyData.nodeSla" :key="ns.key">
+                    <td class="t-1">
+                      <span v-if="ns.flag">{{ ns.flag }} </span>{{ ns.name }}
+                      <div v-if="ns.lastLandingIp" class="mono t-caption t-muted">{{ ns.lastLandingIp }} <span v-if="ns.lastPurityGrade">({{ ns.lastPurityGrade }})</span></div>
+                    </td>
+                    <td class="mono" :class="ns.uptimePct >= 95 ? 't-ok' : ns.uptimePct >= 80 ? 't-warn' : 't-err'">{{ ns.uptimePct }}% <span class="t-muted">({{ ns.runs }})</span></td>
+                    <td class="mono">{{ ns.avgMs > 0 ? `${ns.avgMs} / ${ns.p95Ms} ms` : '—' }}</td>
+                    <td class="mono t-muted">{{ ns.peakAvgMs > 0 ? `${ns.peakAvgMs} ms` : '—' }}</td>
+                    <td><span class="ui-badge" :class="ns.avgAiScore >= 80 ? 'ok' : ns.avgAiScore >= 60 ? 'warn' : 'err'">{{ ns.avgAiScore }}</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -1888,6 +2357,140 @@ onMounted(() => {
 .nowrap {
   white-space: nowrap;
 }
+
+.intel-config-drawer {
+  border-top: 1px solid var(--border);
+  padding: 12px 14px;
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intel-drawer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+
+.intel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.intel-card {
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.intel-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.intel-card-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.intel-drawer-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.history-stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.hstat {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-md);
+}
+
+.trend-chart-wrap {
+  width: 100%;
+}
+
+.trend-svg {
+  width: 100%;
+  height: 148px;
+  display: block;
+}
+
+.trend-grid {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+
+.trend-axis {
+  fill: var(--text-3);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+}
+
+.trend-line-purity {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.trend-line-claude {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2;
+}
+
+.trend-dot-purity {
+  fill: var(--accent);
+}
+
+.trend-dot-claude {
+  fill: var(--ok);
+}
+
+.trend-legend {
+  display: flex;
+  gap: 16px;
+  justify-content: flex-end;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.leg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.leg-dot.purity { background: var(--accent); }
+.leg-dot.claude { background: var(--ok); }
 
 .guard-section-stack {
   display: flex;
@@ -2295,7 +2898,9 @@ onMounted(() => {
   .scenario-grid,
   .leak-cards-grid,
   .purity-kv-grid,
-  .patrol-grid {
+  .patrol-grid,
+  .intel-grid,
+  .history-stat-strip {
     grid-template-columns: 1fr;
   }
   .purity-hero {

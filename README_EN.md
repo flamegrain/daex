@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.2.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@ Instant dark/light themes, bilingual UI, WebUI credential management, LAN-Only R
 
 ## 🌟 Key Features
 
+- 📈 **v2.3.0 BYOK Commercial Threat Intel + 30-Day History & SLA Reports + Deep Landing Probe**:
+  - **BYOK Commercial Threat Intelligence (AbuseIPDB / IPInfo / IPQualityScore)**: Optional zero-lock-in connectors storing keys locally (`0600`, masked in UI) to fuse commercial fraud scores, 90-day abuse reports, and ASN privacy flags directly into IP purity scoring with per-provider live testing.
+  - **30-Day Egress IP Archive, Risk Trend & Node SLA Leaderboard (`#/guard` → 30d History & SLA)**: Dependency-free 30-day persistent archive with 7D/30D windowing, dual Purity vs Claude risk SVG trend chart, unique egress IP change history, node uptime/P95/peak-hour SLA leaderboard, and one-click **CSV report export**.
+  - **Deep Landing Egress Probe & Top-3 Clean AI Group Builder**: Pure-Go HTTP/HTTPS/SOCKS5 E2E prober + chain final-hop landing resolver blends real landing IP purity into node AI scores, plus one-click creation/update of a `fixed(0)` Clean AI group from the Top 3 scoring nodes.
 - 🚨 **v2.2.0 Scheduled Egress Patrol + Strict Fail-Closed Kill-Switch + One-Click AI Node Lock**:
   - **Background Egress Patrol & Drift Alerting (`#/guard` → Patrol & Kill-Switch)**: Periodically monitors proxy egress IP/country drift, IP purity threshold drops, DNSBL hits, and Claude risk redlines (5–60 min interval), dispatching Telegram / Feishu / Bark / Webhook alerts with a persisted patrol timeline.
   - **Strict Fail-Closed Kill-Switch & Lossless One-Click Restore**: Mark sensitive AI workstations or cross-border devices from either `#/guard` or `#/devices` (two-way synced); on redline triggers, atomically blocks protected devices and AI core domains, terminates live `conntrack` flows, and preserves an exact pre-trip snapshot for instant one-click recovery.
@@ -221,7 +225,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v2.2.0 .
+docker build -t daex:v2.3.0 .
 
 docker run -d \
   --name daex \
@@ -234,7 +238,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.2.0
+  daex:v2.3.0
 ```
 
 > **Volume Notes**:

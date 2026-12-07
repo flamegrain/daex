@@ -21,7 +21,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v2.2.0"
+var version = "v2.3.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -154,6 +154,7 @@ func main() {
 
 	initTrafficStore(filepath.Dir(o.DaeConfig))
 	initLatencyStore(filepath.Dir(o.DaeConfig))
+	initGuardDataDir(filepath.Dir(o.DaeConfig))
 	startTrafficCollector(ctx)
 	startBackgroundSchedulers(ctx, o)
 	startHealthMonitor(ctx, o)

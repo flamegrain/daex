@@ -769,7 +769,7 @@ func runAIRiskAudit(ctx context.Context, daeConfigPath string, forcePurity bool)
 		}
 	}
 
-	return AIRiskAuditResponse{
+	resp := AIRiskAuditResponse{
 		OK:              true,
 		CheckedAt:       time.Now().Format("15:04:05"),
 		Purity:          purity,
@@ -778,6 +778,10 @@ func runAIRiskAudit(ctx context.Context, daeConfigPath string, forcePurity bool)
 		Platforms:       []AIPlatformCheckItem{claudePlat, openaiPlat, geminiPlat, cursorPlat},
 		AvailableGroups: availGroups,
 	}
+	if daeConfigPath != "" {
+		recordGuardAuditSnapshot(filepath.Dir(daeConfigPath), resp)
+	}
+	return resp
 }
 
 func handleAIRiskAudit(o Options) http.HandlerFunc {

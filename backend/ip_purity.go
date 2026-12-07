@@ -69,10 +69,12 @@ type IPPurityReport struct {
 	PTR          string            `json:"ptr,omitempty"`
 	RPKIStatus   string            `json:"rpkiStatus"` // valid | invalid | not_found | unknown
 	RPKIPrefix   string            `json:"rpkiPrefix,omitempty"`
-	DNSBLChecked int               `json:"dnsblChecked"`
-	DNSBLListed  int               `json:"dnsblListed"`
-	DNSBLResults []DNSBLCheckItem  `json:"dnsblResults"`
-	Factors      []IPPurityFactor  `json:"factors"`
+	DNSBLChecked int                   `json:"dnsblChecked"`
+	DNSBLListed  int                   `json:"dnsblListed"`
+	DNSBLResults []DNSBLCheckItem      `json:"dnsblResults"`
+	FraudScore   int                   `json:"fraudScore"` // -1 when no BYOK fraud provider is configured
+	IntelSignals []IntelProviderSignal `json:"intelSignals,omitempty"`
+	Factors      []IPPurityFactor      `json:"factors"`
 	Scenarios    []ScenarioFit     `json:"scenarios"`
 	Cached       bool              `json:"cached"`
 	CheckedAt    string            `json:"checkedAt"`
@@ -387,6 +389,51 @@ func computeIPPurityScore(rep *IPPurityReport) {
 		}
 	}
 
+	// 6. Optional BYOK Commercial Threat Intelligence Signals (AbuseIPDB / IPInfo / IPQS)
+	maxFraud := -1
+	for _, sig := range rep.IntelSignals {
+		if sig.Status == "error" {
+			continue
+		}
+		if sig.FraudScore > maxFraud {
+			maxFraud = sig.FraudScore
+		}
+		delta := 0
+		sev := "ok"
+		if sig.Provider == "abuseipdb" {
+			if sig.FraudScore >= 60 || sig.IsTor {
+				delta = -25
+				sev = "danger"
+			} else if sig.FraudScore >= 20 {
+				delta = -12
+				sev = "warn"
+			}
+		} else if sig.Provider == "ipqs" {
+			if sig.FraudScore >= 75 || sig.IsTor {
+				delta = -25
+				sev = "danger"
+			} else if sig.FraudScore >= 45 {
+				delta = -12
+				sev = "warn"
+			}
+		} else if sig.Provider == "ipinfo" {
+			if (sig.IsVPN || sig.IsProxy || sig.IsTor) && rep.NetworkType != "vpn_proxy" {
+				delta = -20
+				sev = "danger"
+			}
+		}
+		score += delta
+		factors = append(factors, IPPurityFactor{
+			Key:      "intel_" + sig.Provider,
+			Label:    fmt.Sprintf("商业情报 · %s", sig.Label),
+			Category: "blacklist",
+			Severity: sev,
+			Delta:    delta,
+			Detail:   sig.Detail,
+		})
+	}
+	rep.FraudScore = maxFraud
+
 	if score < 0 {
 		score = 0
 	}
@@ -565,6 +612,7 @@ func inspectIPPurity(ctx context.Context, rawIP string, force bool) IPPurityRepo
 		OriginType:   "unknown",
 		NetworkType:  "unknown",
 		RPKIStatus:   "unknown",
+		FraudScore:   -1,
 		GeoSources:   make(map[string]string),
 		DNSBLResults: []DNSBLCheckItem{},
 		CheckedAt:    time.Now().Format("15:04:05"),
@@ -830,6 +878,30 @@ func inspectIPPurity(ctx context.Context, rawIP string, force bool) IPPurityRepo
 			}
 		}
 	}()
+
+	// 6. Optional BYOK Commercial Intelligence providers (AbuseIPDB / IPInfo / IPQS)
+	if cfgDir := getActiveGuardCfgDir(); cfgDir != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sigs := queryConfiguredIntelProviders(ctx, cfgDir, ipStr)
+			if len(sigs) > 0 {
+				mu.Lock()
+				rep.IntelSignals = sigs
+				for _, s := range sigs {
+					if s.Provider == "ipinfo" && s.Status != "error" {
+						if s.IsVPN || s.IsProxy || s.IsTor {
+							rep.IsProxy = true
+						}
+						if s.IsHosting {
+							rep.IsHosting = true
+						}
+					}
+				}
+				mu.Unlock()
+			}
+		}()
+	}
 
 	wg.Wait()
 

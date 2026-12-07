@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.2.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
   <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" />
@@ -99,6 +99,10 @@
 
 ## 🌟 核心功能特性
 
+- 📈 **v2.3.0 商业威胁情报源 (BYOK) + 30 天历史 SLA 报表 + 深度落地扫描与 Top-3 纯净 AI 组**：
+  - **BYOK 商业威胁情报源（AbuseIPDB / IPInfo / IPQualityScore）**：零强制成本，按需填入自有 API Key（本机 `0600` 权限落盘，界面严格脱敏展示），自动并发融合欺诈分（Fraud Score）、90 天举报记录与 ASN/VPN/Hosting 隐私信号进纯净度评分，并支持单源在线测试。
+  - **30 天出口 IP 变更档案、风控趋势图与节点 SLA 排行榜（`#/guard` → 30天历史与 SLA）**：无外置依赖轻量化 30 天持久化归档，支持 7/30 天切换、纯净度 vs Claude 风险双曲线 SVG 趋势图、独立出口 IP 变更史、节点可用率/P95/晚高峰均延 SLA 榜单与一键 **CSV 报表导出**。
+  - **深度落地真出口扫描 & 一键生成 Top-3 纯净 AI 组**：内置纯 Go 零依赖 HTTP/HTTPS/SOCKS5 端到端拨测与链式代理末跳解析，直接探测节点真实落地 IP 与纯净度并加权修正 AI 评分，支持一键将 Top-3 干净 AI 节点写入目标策略组并锁定 `fixed(0)`。
 - 🚨 **v2.2.0 定时出口巡检 + 严格防封熔断（Strict Kill-Switch）+ 节点一键优选锁定**：
   - **后台定时巡检与变动告警（`#/guard` → 定时巡检与熔断）**：按周期（5–60 分钟）自动监控代理出口 IP / 国家漂移、纯净度跌破阈值、DNSBL 黑名单与 Claude 红线，异常秒推 Telegram / 飞书 / Bark / Webhook 并记录完整事件时间线。
   - **严格防封熔断（Fail-Closed Strict Kill-Switch）与无损一键恢复**：支持在「IP 与 AI 风控」与「设备管理 (`#/devices`)」双向标记受保护的高价值 AI 工作站/跨境运营设备；一旦触发红线，自动阻断受保护设备与 Claude/OpenAI 核心域名并调用 `conntrack` 踢断旧会话，同时保存原策略精确快照，支持随时一键无损解除恢复。
@@ -228,7 +232,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v2.2.0 .
+docker build -t daex:v2.3.0 .
 
 docker run -d \
   --name daex \
@@ -241,7 +245,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.2.0
+  daex:v2.3.0
 ```
 
 > **挂载说明**：

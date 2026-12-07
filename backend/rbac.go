@@ -111,7 +111,8 @@ func isRolePermitted(role, method, path string) bool {
 		case "/api/settings/export-token",
 			"/api/settings/quick-token",
 			"/api/settings/rbac",
-			"/api/system/snapshot/export":
+			"/api/system/snapshot/export",
+			"/api/guard/history/export":
 			return false
 		}
 		return true
@@ -132,6 +133,7 @@ func isRolePermitted(role, method, path string) bool {
 			"/api/nodes/ping",
 			"/api/nodes/inspect",
 			"/api/nodes/benchmark",
+			"/api/nodes/benchmark/deep",
 			"/api/subscriptions/refresh",
 			"/api/subscriptions/auto-refresh-now",
 			"/api/diagnostics/connectivity",

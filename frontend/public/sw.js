@@ -1,4 +1,4 @@
-const CACHE_NAME = 'daex-shell-v220'
+const CACHE_NAME = 'daex-shell-v230'
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/logo.svg', '/logo-256.png']
 
 self.addEventListener('install', (event) => {
