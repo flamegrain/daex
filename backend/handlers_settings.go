@@ -12,12 +12,13 @@ import (
 )
 
 type WebUIUserConfig struct {
-	Username     string    `json:"username"`
-	Password     string    `json:"password,omitempty"`
-	PasswordHash string    `json:"passwordHash,omitempty"`
-	LanOnly      bool      `json:"lanOnly"`
-	TokenVersion int       `json:"tokenVersion,omitempty"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	Username       string    `json:"username"`
+	Password       string    `json:"password,omitempty"`
+	PasswordHash   string    `json:"passwordHash,omitempty"`
+	LanOnly        bool      `json:"lanOnly"`
+	AllowTailscale bool      `json:"allowTailscale,omitempty"`
+	TokenVersion   int       `json:"tokenVersion,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 func getWebUIUserPath(cfgDir string) string {
@@ -209,16 +210,18 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		u := loadWebUIUser(cfgDir)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"username":  u.Username,
-			"role":      "WebUI 管理员",
-			"lanOnly":   u.LanOnly,
-			"updatedAt": u.UpdatedAt,
+			"username":       u.Username,
+			"role":           "WebUI 管理员",
+			"lanOnly":        u.LanOnly,
+			"allowTailscale": u.AllowTailscale,
+			"updatedAt":      u.UpdatedAt,
 		})
 	})
 
 	mux.HandleFunc("POST /api/settings/security", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			LanOnly bool `json:"lanOnly"`
+			LanOnly        bool  `json:"lanOnly"`
+			AllowTailscale *bool `json:"allowTailscale"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效的安全设置参数"})
@@ -227,18 +230,29 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		current := loadWebUIUser(cfgDir)
 		current.LanOnly = req.LanOnly
+		if req.AllowTailscale != nil {
+			current.AllowTailscale = *req.AllowTailscale
+		}
 		if err := saveWebUIUser(cfgDir, current); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "保存安全设置失败: " + err.Error()})
 			return
 		}
 		actor, ip := auditActorFromRequest(r, cfgDir)
-		recordAudit(cfgDir, actor, ip, "security.lan_only", fmt.Sprintf("lanOnly=%v", current.LanOnly), "ok")
+		recordAudit(cfgDir, actor, ip, "security.lan_only", fmt.Sprintf("lanOnly=%v allowTailscale=%v", current.LanOnly, current.AllowTailscale), "ok")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":      true,
-			"lanOnly": current.LanOnly,
-			"message": "访问安全策略已更新",
+			"ok":             true,
+			"lanOnly":        current.LanOnly,
+			"allowTailscale": current.AllowTailscale,
+			"message":        "访问安全策略已更新",
 		})
 	})
+
+	// Tailscale / Headscale Remote Mesh & Safe dae Coexistence
+	mux.HandleFunc("GET /api/tailscale/status", handleTailscaleStatus(o))
+	mux.HandleFunc("POST /api/tailscale/up", handleTailscaleUp(o))
+	mux.HandleFunc("POST /api/tailscale/down", handleTailscaleDown(o))
+	mux.HandleFunc("POST /api/tailscale/dae-guard", handleTailscaleDaeGuard(o))
+	mux.HandleFunc("POST /api/tailscale/prefs", handleTailscalePrefs(o))
 
 	mux.HandleFunc("POST /api/settings/user", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

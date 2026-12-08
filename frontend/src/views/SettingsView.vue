@@ -32,6 +32,7 @@ import {
 import { theme, lang, applyTheme, setLang, t, LOCALE_REGISTRY, type ThemeMode, type LangType } from '../composables/useSettings'
 import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
+import TailscalePanel from '../components/settings/TailscalePanel.vue'
 import { apiFetch } from '../utils/apiClient'
 
 interface WebUIUserInfo {
@@ -70,6 +71,7 @@ const loadingUser = ref(false)
 const savingUser = ref(false)
 const savingSecurity = ref(false)
 const lanOnly = ref(false)
+const allowTailscale = ref(false)
 const securityMessage = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 const userMessage = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 
@@ -325,6 +327,7 @@ async function fetchUserInfo() {
       userInfo.value = data
       editUsername.value = data.username
       lanOnly.value = Boolean(data.lanOnly)
+      allowTailscale.value = Boolean(data.allowTailscale)
     }
   } catch (e) {
     console.error('Failed to fetch user info:', e)
@@ -386,7 +389,7 @@ async function handleToggleLanOnly() {
     const res = await apiFetch('/api/settings/security', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lanOnly: lanOnly.value })
+      body: JSON.stringify({ lanOnly: lanOnly.value, allowTailscale: allowTailscale.value })
     })
     const data = await res.json()
     if (res.ok && data.ok) {
@@ -863,6 +866,9 @@ onMounted(() => {
           </div>
         </div>
       </section>
+
+      <!-- Section 2.5: Tailscale / Headscale Remote Mesh & Safe dae Coexistence -->
+      <TailscalePanel @security-sync="(v) => { allowTailscale = v }" />
 
       <!-- Section 3: Configuration Auto Backup Strategy -->
       <section class="settings-card">

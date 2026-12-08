@@ -189,6 +189,26 @@ func runSystemDoctor(ctx context.Context, o Options) []SysDoctorCheck {
 		})
 	}
 
+	// 9. Tailscale × dae Coexistence Guard (auto-detected when Tailscale or tailscale0 is present)
+	tsStatus := buildTailscaleStatus(ctx, o)
+	if tsStatus.Installed || tsStatus.DaeAudit.Tailscale0InDae || tsStatus.DaeAudit.Tailscale0Exists {
+		docStatus := "ok"
+		if tsStatus.DaeAudit.Status == "danger" {
+			docStatus = "err"
+		} else if tsStatus.DaeAudit.Status == "warn" {
+			docStatus = "warn"
+		}
+		checks = append(checks, SysDoctorCheck{
+			ID:      "tailscale_coexistence",
+			Title:   "Tailscale × dae Coexistence Guard",
+			Status:  docStatus,
+			Value:   fmt.Sprintf("%s (%d/100)", tsStatus.BackendState, tsStatus.DaeAudit.Score),
+			Detail:  tsStatus.DaeAudit.Summary,
+			Fixable: tsStatus.DaeAudit.CanOneClickFix,
+			FixID:   "fix_tailscale_dae",
+		})
+	}
+
 	return checks
 }
 
@@ -334,6 +354,17 @@ func handleSystemDoctorFix(o Options) http.HandlerFunc {
 		case "enable_conntrack_acct":
 			auditTarget = "net.netfilter.nf_conntrack_acct=1"
 			if err := enableConntrackAcct(ctx); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		case "fix_tailscale_dae":
+			auditTarget = "tailscale_dae_guard"
+			ts0Exists, _ := isTailscaleInterfaceUp()
+			prefs := loadTailscalePrefs(filepath.Dir(o.DaeConfig))
+			attach := prefs.ExitNodeProxyViaDae && ts0Exists
+			if _, _, _, err := applyDaeModelSafelyWithRollback(ctx, o, "doctor-ts", func(m *DaeConfigModel) (bool, []string) {
+				return applyTailscaleGuardToModel(m, attach, ts0Exists)
+			}); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}

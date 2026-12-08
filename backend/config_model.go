@@ -616,6 +616,31 @@ func formatDaeScalar(v string) string {
 	return v
 }
 
+// formatDaeGlobalValue formats global block entries. For list-typed keys like lan_interface / wan_interface,
+// multiple comma-separated interfaces must NOT be wrapped in outer quotes so dae parses them as a list.
+func formatDaeGlobalValue(key, v string) string {
+	if key == "lan_interface" || key == "wan_interface" {
+		raw := strings.Trim(strings.TrimSpace(v), "'\"")
+		parts := strings.Split(raw, ",")
+		clean := make([]string, 0, len(parts))
+		for _, p := range parts {
+			item := strings.Trim(strings.TrimSpace(p), "'\"")
+			if item == "" {
+				continue
+			}
+			if strings.ContainsAny(item, " :") {
+				clean = append(clean, fmt.Sprintf("'%s'", item))
+			} else {
+				clean = append(clean, item)
+			}
+		}
+		if len(clean) > 0 {
+			return strings.Join(clean, ", ")
+		}
+	}
+	return formatDaeScalar(v)
+}
+
 func serializeModelToDae(model DaeConfigModel) string {
 	var sb strings.Builder
 
@@ -640,7 +665,7 @@ func serializeModelToDae(model DaeConfigModel) string {
 	writtenGlobals := make(map[string]bool)
 	for _, k := range standardGlobals {
 		if v, ok := model.Globals[k]; ok && v != "" {
-			sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeScalar(v)))
+			sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeGlobalValue(k, v)))
 			writtenGlobals[k] = true
 		}
 	}
@@ -652,7 +677,7 @@ func serializeModelToDae(model DaeConfigModel) string {
 	}
 	sort.Strings(extraKeys)
 	for _, k := range extraKeys {
-		sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeScalar(model.Globals[k])))
+		sb.WriteString(fmt.Sprintf("    %s: %s\n", k, formatDaeGlobalValue(k, model.Globals[k])))
 	}
 	sb.WriteString("}\n\n")
 

@@ -292,8 +292,9 @@ func authMiddleware(o Options, next http.Handler) http.Handler {
 		cfgDir := filepath.Dir(o.DaeConfig)
 		u := loadWebUIUser(cfgDir)
 
-		// Enforce LAN-only access if enabled
-		if u.LanOnly && !isPrivateOrLoopbackIP(r.RemoteAddr) {
+		// Enforce LAN-only access if enabled (optionally permitting Tailscale 100.64.0.0/10 & fd7a:115c:a1e0::/48)
+		allowed := isPrivateOrLoopbackIP(r.RemoteAddr) || (u.AllowTailscale && isTailscaleIP(r.RemoteAddr))
+		if u.LanOnly && !allowed {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeJSON(w, http.StatusForbidden, map[string]any{
 					"error": "已开启仅局域网访问限制，拒绝公网来源请求",
@@ -343,8 +344,9 @@ func handleAuthMe(o Options) http.HandlerFunc {
 		sess, ok := getSessionFromRequest(r, cfgDir, u)
 		if !ok {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"authenticated": false,
-				"lanOnly":       u.LanOnly,
+				"authenticated":  false,
+				"lanOnly":        u.LanOnly,
+				"allowTailscale": u.AllowTailscale,
 			})
 			return
 		}
@@ -354,6 +356,7 @@ func handleAuthMe(o Options) http.HandlerFunc {
 			"role":              sess.Role,
 			"isDefaultPassword": sess.Role == "admin" && verifyPassword(u, "admin123"),
 			"lanOnly":           u.LanOnly,
+			"allowTailscale":    u.AllowTailscale,
 		})
 	}
 }
