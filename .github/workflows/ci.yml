@@ -87,8 +87,12 @@ jobs:
       - name: Dual-Viewport (Mobile 390x844 + Desktop 1440x900) Regression Audit
         run: |
           mkdir -p /tmp/daex-ci
+          cp config.mock.dae /tmp/daex-ci/config.mock.dae
           ./bin/daex -listen 127.0.0.1:19091 -dae-config /tmp/daex-ci/config.mock.dae > /tmp/daex-ci/server.log 2>&1 &
           DAEX_PID=$!
-          trap "kill $DAEX_PID 2>/dev/null || true" EXIT
-          sleep 2
-          TARGET_URL=http://127.0.0.1:19091 node frontend/scripts/ui-regression-audit.mjs
+          trap 'kill $DAEX_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:19091/api/health >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          TARGET_URL=http://127.0.0.1:19091 node frontend/scripts/ui-regression-audit.mjs || { cat /tmp/daex-ci/server.log; exit 1; }

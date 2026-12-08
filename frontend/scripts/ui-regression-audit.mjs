@@ -7,7 +7,8 @@
  *   CHROME_BIN=/usr/bin/chromium OUT_DIR=/tmp/ui-audit
  */
 import { spawn } from 'node:child_process'
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { writeFileSync, mkdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const TARGET = process.env.TARGET_URL || 'http://127.0.0.1:19091'
@@ -24,6 +25,7 @@ function resolveChromeBin() {
 
 const chromeBin = resolveChromeBin()
 const THEMES = (process.env.THEMES || 'dark,light').split(',').map((s) => s.trim()).filter(Boolean)
+const userDataDir = mkdtempSync(join(tmpdir(), 'daex-cdp-'))
 
 if (OUT_DIR) {
   for (const themeName of THEMES) {
@@ -38,28 +40,49 @@ const chrome = spawn(
   [
     '--headless=new',
     '--no-sandbox',
+    '--disable-setuid-sandbox',
     '--disable-gpu',
     '--disable-dev-shm-usage',
-    '--window-size=1440,900',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--user-data-dir=${userDataDir}`,
+    '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${PORT}`,
+    '--window-size=1440,900',
     'about:blank'
   ],
   { stdio: ['ignore', 'ignore', 'pipe'] }
 )
 
+let chromeStderr = ''
+let chromeExited = null
+chrome.stderr?.on('data', (chunk) => {
+  chromeStderr += chunk.toString()
+  if (chromeStderr.length > 4000) chromeStderr = chromeStderr.slice(-4000)
+})
+chrome.on('exit', (code, signal) => {
+  chromeExited = { code, signal }
+})
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function waitForCDP() {
-  for (let i = 0; i < 40; i++) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${PORT}/json`)
-      const pages = await res.json()
-      const page = pages.find((p) => p.type === 'page')
-      if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl
-    } catch (_) {}
-    await sleep(200)
+  for (let i = 0; i < 60; i++) {
+    if (chromeExited) {
+      throw new Error(`Chromium (${chromeBin}) exited prematurely (${JSON.stringify(chromeExited)}):\n${chromeStderr.trim()}`)
+    }
+    for (const endpoint of ['/json/list', '/json']) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${PORT}${endpoint}`)
+        if (!res.ok) continue
+        const pages = await res.json()
+        const page = pages.find((p) => p.type === 'page')
+        if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl
+      } catch (_) {}
+    }
+    await sleep(250)
   }
-  throw new Error('Chromium CDP failed to start')
+  throw new Error(`Chromium CDP failed to start (${chromeBin} on port ${PORT}):\n${chromeStderr.trim()}`)
 }
 
 class CDP {
@@ -248,4 +271,5 @@ try {
   await main()
 } finally {
   chrome.kill('SIGTERM')
+  try { rmSync(userDataDir, { recursive: true, force: true }) } catch (_) {}
 }
