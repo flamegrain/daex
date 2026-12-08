@@ -131,7 +131,7 @@ class CDP {
   }
 }
 
-const PAGES = ['home', 'quick-setup', 'config', 'routing', 'nodes', 'devices', 'logs', 'service', 'update', 'settings']
+const PAGES = ['home', 'quick-setup', 'network', 'devices', 'nodes', 'routing', 'guard', 'config', 'service', 'logs', 'update', 'settings']
 
 const AUDIT_EXPR = `
 (() => {

@@ -1010,7 +1010,7 @@ onMounted(() => {
         </div>
 
         <!-- Backup List Table -->
-        <div class="backup-table-wrapper">
+        <div class="backup-table-wrapper table-wrap">
           <div v-if="systemBackups.length === 0" class="empty-backups">
             <Archive class="empty-icon" :size="36" />
             <p>{{ t('settings.empty_backups') }}</p>

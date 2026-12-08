@@ -194,6 +194,16 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 	})
 
 	mux.HandleFunc("GET /api/os/runtime", handleOSRuntimeInfo(o))
+	mux.HandleFunc("GET /api/os/capabilities", handleOSCapabilities(o))
+	mux.HandleFunc("GET /api/os/network", handleOSNetworkOverview(o))
+	mux.HandleFunc("POST /api/os/network/wan", handleOSNetworkWanUpdate(o))
+	mux.HandleFunc("POST /api/os/network/lan", handleOSNetworkLanUpdate(o))
+	mux.HandleFunc("GET /api/os/wifi/status", handleOSWifiStatus(o))
+	mux.HandleFunc("GET /api/os/wifi/scan", handleOSWifiScan(o))
+	mux.HandleFunc("POST /api/os/wifi/connect", handleOSWifiConnect(o))
+	mux.HandleFunc("POST /api/os/wifi/ap", handleOSWifiAPUpdate(o))
+	mux.HandleFunc("POST /api/os/wifi/captive-bypass", handleOSCaptiveBypass(o))
+	mux.HandleFunc("DELETE /api/os/wifi/captive-bypass", handleOSCaptiveBypass(o))
 	mux.HandleFunc("GET /api/update/geodata-profile", handleGeoDataProfile(o))
 	mux.HandleFunc("POST /api/update/geodata-profile", handleGeoDataProfile(o))
 

@@ -3,13 +3,11 @@ import { ref, watch, computed, onMounted, onUnmounted, defineAsyncComponent } fr
 import { apiFetch } from './utils/apiClient'
 import {
   Home,
-  FileText,
+  FileCode2,
   Activity,
   Server,
-  Terminal,
   Settings,
   RefreshCw,
-  ArrowUpCircle,
   GitFork,
   Wand2,
   LogOut,
@@ -26,20 +24,24 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   Network,
-  Monitor,
-  ShieldCheck
+  MonitorSmartphone,
+  ShieldCheck,
+  Wifi,
+  Globe,
+  Sparkles
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
 const RoutingView = defineAsyncComponent(() => import('./views/RoutingView.vue'))
 const DashboardView = defineAsyncComponent(() => import('./views/DashboardView.vue'))
+const SimpleHomeView = defineAsyncComponent(() => import('./views/SimpleHomeView.vue'))
+const NetworkView = defineAsyncComponent(() => import('./views/NetworkView.vue'))
 const NodesView = defineAsyncComponent(() => import('./views/NodesView.vue'))
 const DevicesView = defineAsyncComponent(() => import('./views/DevicesView.vue'))
 const IpGuardView = defineAsyncComponent(() => import('./views/IpGuardView.vue'))
-const UpdateView = defineAsyncComponent(() => import('./views/UpdateView.vue'))
+const OpsView = defineAsyncComponent(() => import('./views/OpsView.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
-const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'))
-const ServiceView = defineAsyncComponent(() => import('./views/ServiceView.vue'))
+import type { OpsSubTab } from './views/OpsView.vue'
 import { t, theme, lang, applyTheme, toggleTheme, setLang, LOCALE_REGISTRY, isSystemUpdating, hasUnsavedChanges, type LangType } from './composables/useSettings'
 import { askConfirm } from './composables/useToast'
 import { useVisibilityPolling } from './composables/useVisibilityPolling'
@@ -48,23 +50,82 @@ import CommandPalette, { type PaletteItem } from './components/CommandPalette.vu
 import DomainDiagDrawer from './components/DomainDiagDrawer.vue'
 import GatewaySwitcherModal from './components/GatewaySwitcherModal.vue'
 
-type Tab = 'home' | 'quick-setup' | 'config' | 'routing' | 'nodes' | 'devices' | 'guard' | 'logs' | 'service' | 'update' | 'settings'
+type Tab = 'home' | 'quick-setup' | 'network' | 'devices' | 'nodes' | 'routing' | 'guard' | 'config' | 'ops' | 'settings'
+type AnyTabTarget = Tab | 'logs' | 'service' | 'update'
 
-const validTabs: Tab[] = ['home', 'quick-setup', 'config', 'routing', 'nodes', 'devices', 'guard', 'logs', 'service', 'update', 'settings']
-const initialHash = (typeof window !== 'undefined' ? window.location.hash.replace(/^#\/?/, '') : '') as Tab
-const activeTab = ref<Tab>(validTabs.includes(initialHash) ? initialHash : 'home')
+const validTabs: Tab[] = ['home', 'quick-setup', 'network', 'devices', 'nodes', 'routing', 'guard', 'config', 'ops', 'settings']
+const opsSubTab = ref<OpsSubTab>('service')
+
+function resolveHashTarget(raw: string): { tab: Tab; sub?: OpsSubTab } {
+  const clean = raw.replace(/^#\/?/, '')
+  if (clean === 'service' || clean === 'logs' || clean === 'update') {
+    return { tab: 'ops', sub: clean }
+  }
+  if (validTabs.includes(clean as Tab)) {
+    return { tab: clean as Tab }
+  }
+  return { tab: 'home' }
+}
+
+const initialTarget = resolveHashTarget(typeof window !== 'undefined' ? window.location.hash : '')
+const activeTab = ref<Tab>(initialTarget.tab)
+if (initialTarget.sub) opsSubTab.value = initialTarget.sub
+
+// UI Mode: 'pro' (full sidebar console) | 'simple' (consumer 4-card travel-router home)
+const UI_MODE_KEY = 'daex_ui_mode'
+const uiMode = ref<'pro' | 'simple'>(
+  typeof localStorage !== 'undefined' && localStorage.getItem(UI_MODE_KEY) === 'simple' ? 'simple' : 'pro'
+)
+function setUiMode(mode: 'pro' | 'simple') {
+  uiMode.value = mode
+  try {
+    localStorage.setItem(UI_MODE_KEY, mode)
+  } catch (_) {}
+}
+
+// Host OS capabilities for progressive Router / Wi-Fi UI
+const osCaps = ref<{
+  initSystem: string
+  isOpenWrt: boolean
+  hasWifi: boolean
+  canManageWan: boolean
+  deviceRole: string
+}>({
+  initSystem: 'systemd',
+  isOpenWrt: false,
+  hasWifi: false,
+  canManageWan: false,
+  deviceRole: 'gateway'
+})
+
+async function fetchOSCapabilities() {
+  try {
+    const res = await apiFetch('/api/os/capabilities')
+    if (res.ok) {
+      const data = await res.json()
+      if (data.capabilities) {
+        osCaps.value = data.capabilities
+      }
+    }
+  } catch (_) {}
+}
+
+function syncLocationHash() {
+  if (typeof window === 'undefined') return
+  const desired = activeTab.value === 'ops' ? opsSubTab.value : activeTab.value
+  if (window.location.hash.replace(/^#\/?/, '') !== desired) {
+    window.location.hash = `#${desired}`
+  }
+}
 
 if (typeof window !== 'undefined') {
-  watch(activeTab, (tab) => {
-    if (window.location.hash.replace(/^#\/?/, '') !== tab) {
-      window.location.hash = `#${tab}`
-    }
-  })
+  watch([activeTab, opsSubTab], () => syncLocationHash())
 
   window.addEventListener('hashchange', async () => {
-    const h = window.location.hash.replace(/^#\/?/, '') as Tab
-    if (validTabs.includes(h) && activeTab.value !== h) {
-      if (isSystemUpdating.value && activeTab.value === 'update' && h !== 'update') {
+    const next = resolveHashTarget(window.location.hash)
+    const changed = activeTab.value !== next.tab || (next.sub && opsSubTab.value !== next.sub)
+    if (changed) {
+      if (isSystemUpdating.value && activeTab.value === 'ops' && opsSubTab.value === 'update' && !(next.tab === 'ops' && next.sub === 'update')) {
         const confirmed = await askConfirm(t('app.confirm_leave_updating'), t('app.leave_updating_title'))
         if (!confirmed) {
           window.location.hash = '#update'
@@ -72,15 +133,16 @@ if (typeof window !== 'undefined') {
         }
         isSystemUpdating.value = false
       }
-      if (hasUnsavedChanges.value) {
+      if (hasUnsavedChanges.value && activeTab.value !== next.tab) {
         const confirmed = await askConfirm(t('app.confirm_leave_unsaved'), t('app.leave_unsaved_title'))
         if (!confirmed) {
-          window.location.hash = `#${activeTab.value}`
+          syncLocationHash()
           return
         }
         hasUnsavedChanges.value = false
       }
-      activeTab.value = h
+      activeTab.value = next.tab
+      if (next.sub) opsSubTab.value = next.sub
     }
   })
 }
@@ -120,7 +182,7 @@ interface NavEntry {
   icon: any
   labelKey: string
 }
-const navGroups: { titleKey: string; items: NavEntry[] }[] = [
+const navGroups = computed<{ titleKey: string; items: NavEntry[] }[]>(() => [
   {
     titleKey: 'nav.section.overview',
     items: [
@@ -129,31 +191,35 @@ const navGroups: { titleKey: string; items: NavEntry[] }[] = [
     ]
   },
   {
-    titleKey: 'nav.section.core',
+    titleKey: 'nav.section.network',
     items: [
-      { tab: 'config', icon: FileText, labelKey: 'nav.config' },
-      { tab: 'routing', icon: GitFork, labelKey: 'nav.routing' },
+      { tab: 'network', icon: osCaps.value.hasWifi ? Wifi : Globe, labelKey: 'nav.network' },
+      { tab: 'devices', icon: MonitorSmartphone, labelKey: 'nav.devices' }
+    ]
+  },
+  {
+    titleKey: 'nav.section.proxy',
+    items: [
       { tab: 'nodes', icon: Server, labelKey: 'nav.nodes' },
-      { tab: 'devices', icon: Monitor, labelKey: 'nav.devices' },
+      { tab: 'routing', icon: GitFork, labelKey: 'nav.routing' },
       { tab: 'guard', icon: ShieldCheck, labelKey: 'nav.guard' },
-      { tab: 'logs', icon: Terminal, labelKey: 'nav.logs' }
+      { tab: 'config', icon: FileCode2, labelKey: 'nav.config' }
     ]
   },
   {
     titleKey: 'nav.section.system',
     items: [
-      { tab: 'service', icon: Activity, labelKey: 'nav.service' },
-      { tab: 'update', icon: ArrowUpCircle, labelKey: 'nav.update' },
+      { tab: 'ops', icon: Activity, labelKey: 'nav.ops' },
       { tab: 'settings', icon: Settings, labelKey: 'nav.settings' }
     ]
   }
-]
+])
 
 const paletteRef = ref<InstanceType<typeof CommandPalette> | null>(null)
 const gwSwitcherRef = ref<InstanceType<typeof GatewaySwitcherModal> | null>(null)
 const diagDrawerRef = ref<InstanceType<typeof DomainDiagDrawer> | null>(null)
 const paletteItems = computed<PaletteItem[]>(() => [
-  ...navGroups.flatMap((g) =>
+  ...navGroups.value.flatMap((g) =>
     g.items.map((it) => ({
       id: `nav-${it.tab}`,
       label: t(it.labelKey),
@@ -162,6 +228,16 @@ const paletteItems = computed<PaletteItem[]>(() => [
       run: () => selectTab(it.tab)
     }))
   ),
+  { id: 'nav-ops-service', label: t('nav.service'), group: 'pages' as const, keywords: 'service systemd procd doctor', run: () => selectTab('service') },
+  { id: 'nav-ops-logs', label: t('nav.logs'), group: 'pages' as const, keywords: 'logs journal logread', run: () => selectTab('logs') },
+  { id: 'nav-ops-update', label: t('nav.update'), group: 'pages' as const, keywords: 'update upgrade geodata', run: () => selectTab('update') },
+  {
+    id: 'act-simple-mode',
+    label: uiMode.value === 'simple' ? t('nav.switch_pro_mode') : t('nav.switch_simple_mode'),
+    group: 'actions',
+    keywords: 'simple pro mode easy router',
+    run: () => setUiMode(uiMode.value === 'simple' ? 'pro' : 'simple')
+  },
   { id: 'act-diag', label: t('diag.drawer_title'), group: 'actions', keywords: 'domain dns route diag diagnose test', run: () => diagDrawerRef.value?.show() },
   { id: 'act-refresh', label: t('status.refresh'), group: 'actions', keywords: 'refresh status', run: () => refreshDaeStatus() },
   { id: 'act-theme', label: t('app.toggle_theme_tip'), group: 'actions', keywords: 'theme dark light', run: () => toggleTheme() },
@@ -213,26 +289,36 @@ const rollbackStatus = ref<RollbackStatus>({ active: false })
 const rollbackActionBusy = ref(false)
 let rollbackTimer: any = null
 
-async function selectTab(tab: Tab) {
-  if (activeTab.value === tab) {
+async function selectTab(target: AnyTabTarget) {
+  let nextTab: Tab = target === 'service' || target === 'logs' || target === 'update' ? 'ops' : target
+  let nextSub: OpsSubTab | null = target === 'service' || target === 'logs' || target === 'update' ? target : null
+
+  if (uiMode.value === 'simple') {
+    setUiMode('pro')
+  }
+
+  if (activeTab.value === nextTab && (!nextSub || opsSubTab.value === nextSub)) {
     mobileMenuOpen.value = false
     return
   }
-  if (isSystemUpdating.value && activeTab.value === 'update' && tab !== 'update') {
+  if (isSystemUpdating.value && activeTab.value === 'ops' && opsSubTab.value === 'update' && !(nextTab === 'ops' && nextSub === 'update')) {
     const confirmed = await askConfirm(t('app.confirm_leave_updating'), t('app.leave_updating_title'))
     if (!confirmed) {
       return
     }
     isSystemUpdating.value = false
   }
-  if (hasUnsavedChanges.value) {
+  if (hasUnsavedChanges.value && activeTab.value !== nextTab) {
     const confirmed = await askConfirm(t('app.confirm_leave_unsaved'), t('app.leave_unsaved_title'))
     if (!confirmed) {
       return
     }
     hasUnsavedChanges.value = false
   }
-  activeTab.value = tab
+  activeTab.value = nextTab
+  if (nextSub) {
+    opsSubTab.value = nextSub
+  }
   mobileMenuOpen.value = false
 }
 
@@ -425,6 +511,7 @@ function onBeforeUnloadGuard(e: BeforeUnloadEvent) {
 onMounted(() => {
   applyTheme(theme.value)
   checkAuth()
+  fetchOSCapabilities()
   window.addEventListener('daex-rollback-started', onRollbackStartedEvent)
   window.addEventListener('daex-session-expired', onSessionExpiredEvent)
   window.addEventListener('daex-open-domain-diag', onOpenDomainDiagEvent)
@@ -503,7 +590,37 @@ onUnmounted(() => {
   </div>
 
   <!-- Main App Layout -->
-  <div v-else-if="authChecked && authenticated" class="app-layout">
+  <div v-else-if="authChecked && authenticated" class="app-layout" :class="{ 'is-simple-mode': uiMode === 'simple' }">
+    <!-- Simple Mode (Consumer 4-card travel-router home, hides pro sidebar) -->
+    <template v-if="uiMode === 'simple'">
+      <div class="simple-shell">
+        <header class="simple-topbar">
+          <div class="simple-brand">
+            <img src="/logo.svg" alt="daeX" class="rail-logo" />
+            <span class="rail-brand-name">daeX OS</span>
+            <span class="simple-mode-pill">{{ t('nav.simple_mode_badge') }}</span>
+          </div>
+          <div class="simple-top-actions">
+            <button class="ui-btn ghost btn-sm" @click="toggleTheme" :title="t('app.toggle_theme_tip')">
+              <Sun v-if="theme === 'dark'" :size="15" />
+              <Moon v-else :size="15" />
+            </button>
+            <button class="ui-btn secondary btn-sm" @click="setUiMode('pro')">
+              <PanelLeftOpen :size="14" />
+              <span>{{ t('nav.switch_pro_mode') }}</span>
+            </button>
+          </div>
+        </header>
+        <main class="simple-workspace">
+          <SimpleHomeView
+            @open-pro="(tab?: string) => { setUiMode('pro'); if (tab) selectTab(tab as AnyTabTarget) }"
+          />
+        </main>
+      </div>
+    </template>
+
+    <!-- Pro Mode (Full Plan A 4-group 10-item Navigation Rail) -->
+    <template v-else>
     <!-- Mobile Top Header (< 768px) -->
     <div class="mobile-topbar">
       <button class="ui-btn icon ghost" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Toggle menu">
@@ -514,10 +631,15 @@ onUnmounted(() => {
         <img src="/logo.svg" alt="daeX" />
         <span>daeX</span>
       </div>
-      <span class="ui-status t-small">
-        <span class="ui-dot" :class="serviceActive ? 'ok' : 'err'"></span>
-        {{ daeStatus?.ActiveState || 'unknown' }}
-      </span>
+      <div class="mobile-top-right">
+        <button class="ui-btn icon ghost" @click="setUiMode('simple')" :title="t('nav.switch_simple_mode')">
+          <Sparkles :size="15" />
+        </button>
+        <span class="ui-status t-small">
+          <span class="ui-dot" :class="serviceActive ? 'ok' : 'err'"></span>
+          {{ daeStatus?.ActiveState || 'unknown' }}
+        </span>
+      </div>
     </div>
 
     <div v-if="mobileMenuOpen" class="mobile-backdrop" @click="mobileMenuOpen = false"></div>
@@ -567,7 +689,7 @@ onUnmounted(() => {
         >
           <span class="ui-dot" :class="serviceActive ? 'ok' : 'err'"></span>
           <span class="rail-status-text">
-            <span class="rail-status-name">dae.service</span>
+            <span class="rail-status-name">{{ osCaps.initSystem === 'procd' ? 'dae (procd)' : 'dae.service' }}</span>
             <span class="rail-status-state" :class="serviceActive ? 't-ok' : 't-err'">
               {{ daeStatus?.ActiveState || 'unknown' }}
             </span>
@@ -584,6 +706,9 @@ onUnmounted(() => {
         </div>
 
         <div class="rail-tools">
+          <button class="rail-tool" :data-tip="t('nav.switch_simple_mode')" :aria-label="t('nav.switch_simple_mode')" @click="setUiMode('simple')">
+            <Sparkles :size="16" />
+          </button>
           <button class="rail-tool" :data-tip="t('gateways.title')" :aria-label="t('gateways.title')" @click="gwSwitcherRef?.show()">
             <Network :size="16" />
           </button>
@@ -648,18 +773,18 @@ onUnmounted(() => {
         <button class="ui-link" @click="selectTab('settings')">{{ t('auth.goto_change_pwd') }}</button>
       </div>
 
-      <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
-      <QuickSetupView v-else-if="activeTab === 'quick-setup'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
-      <ConfigView v-else-if="activeTab === 'config'" />
-      <RoutingView v-else-if="activeTab === 'routing'" />
-      <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as Tab)" />
+      <DashboardView v-if="activeTab === 'home'" @navigate-tab="(tab: string) => selectTab(tab as AnyTabTarget)" />
+      <QuickSetupView v-else-if="activeTab === 'quick-setup'" @navigate-tab="(tab: string) => selectTab(tab as AnyTabTarget)" />
+      <NetworkView v-else-if="activeTab === 'network'" />
       <DevicesView v-else-if="activeTab === 'devices'" />
+      <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as AnyTabTarget)" />
+      <RoutingView v-else-if="activeTab === 'routing'" />
       <IpGuardView v-else-if="activeTab === 'guard'" />
-      <LogsView v-else-if="activeTab === 'logs'" />
-      <ServiceView v-else-if="activeTab === 'service'" />
-      <UpdateView v-else-if="activeTab === 'update'" />
+      <ConfigView v-else-if="activeTab === 'config'" />
+      <OpsView v-else-if="activeTab === 'ops'" v-model:sub-tab="opsSubTab" />
       <SettingsView v-else-if="activeTab === 'settings'" />
     </main>
+    </template>
 
     <!-- Global Safe Apply 30s Rollback Countdown Modal -->
     <div v-if="rollbackStatus.active" class="ui-modal-backdrop rollback-backdrop">
@@ -1240,5 +1365,58 @@ onUnmounted(() => {
 }
 .lang-pop-item.active .lang-pop-code {
   color: var(--accent);
+}
+
+.mobile-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.simple-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-canvas);
+}
+
+.simple-topbar {
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.simple-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.simple-mode-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.simple-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.simple-workspace {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 </style>
