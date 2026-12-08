@@ -18,7 +18,8 @@ RSYNC_FLAGS ?= -rlptz
 VM_ENV      := . /etc/profile.d/daex-dev.sh 2>/dev/null || . /etc/profile.d/dae-webui-dev.sh 2>/dev/null;
 
 RSYNC_EXCLUDES := --exclude .git/ --exclude node_modules/ --exclude backend/tmp/ --exclude bin/ \
-                  --exclude backend/internal/webui/dist/ --exclude '*.log' --exclude .DS_Store
+                  --exclude backend/internal/webui/dist/ --exclude '*.log' --exclude .DS_Store \
+                  --exclude docs/business/ --exclude '*.pptx'
 
 .PHONY: sync watch dev-setup dev-restart dev-stop logs status deploy ssh pull-lock \
         install uninstall package doctor check vm-deps vm-dev-install vm-build vm-deploy

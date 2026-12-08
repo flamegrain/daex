@@ -27,3 +27,11 @@ webui_user.json
 docs/HANDOVER_CONTEXT.md
 HANDOVER_CONTEXT.md
 *HANDOVER*
+
+# 商业机密 / 商业计划书 / 财务测算 (严禁提交或推送至 GitHub)
+docs/business/
+*.pptx
+*Business-Plan*
+*business-plan*
+*commercial_roadmap*
+*COMMERCIAL*
