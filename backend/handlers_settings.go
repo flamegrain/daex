@@ -193,12 +193,24 @@ func registerSettingsAndUpdateRoutes(mux *http.ServeMux, o Options) {
 		writeJSON(w, http.StatusOK, res)
 	})
 
+	mux.HandleFunc("GET /api/os/runtime", handleOSRuntimeInfo(o))
+	mux.HandleFunc("GET /api/update/geodata-profile", handleGeoDataProfile(o))
+	mux.HandleFunc("POST /api/update/geodata-profile", handleGeoDataProfile(o))
+
 	mux.HandleFunc("POST /api/update/rules", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Types []string `json:"types"`
+			Types   []string `json:"types"`
+			Profile string   `json:"profile"` // optional: "full" | "lite"
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		res := executeRulesUpdate(r.Context(), req.Types)
+		cfgDir := filepath.Dir(o.DaeConfig)
+		profile := strings.ToLower(strings.TrimSpace(req.Profile))
+		if profile == "full" || profile == "lite" {
+			_ = saveGeoDataProfile(cfgDir, profile)
+		} else {
+			profile = loadGeoDataProfile(cfgDir)
+		}
+		res := executeRulesUpdate(r.Context(), req.Types, profile)
 		writeJSON(w, http.StatusOK, res)
 	})
 

@@ -116,13 +116,17 @@ func main() {
 	var o Options
 	var allowSystemConfig bool
 	var showVersion bool
+	var lowMemMode string
+	var memLimitMB int64
 	flag.StringVar(&o.Listen, "listen", envOr("DAE_WEBUI_LISTEN", "0.0.0.0:9091"), "HTTP listen address")
 	flag.StringVar(&o.DaeBin, "dae-bin", envOr("DAE_BIN", "/usr/local/bin/dae"), "path to dae binary")
 	flag.StringVar(&o.DaeConfig, "dae-config", envOr("DAE_CONFIG", ""), "path to dae config (dev/test: config.mock.dae)")
-	flag.StringVar(&o.DaeService, "dae-service", envOr("DAE_SERVICE", "dae"), "systemd unit name of dae")
+	flag.StringVar(&o.DaeService, "dae-service", envOr("DAE_SERVICE", "dae"), "service unit name of dae (systemd / procd)")
 	flag.StringVar(&o.BackupDir, "backup-dir", envOr("DAE_BACKUP_DIR", ""), "directory to store backups (defaults to <config_dir>/backups)")
 	flag.StringVar(&o.TLSCert, "tls-cert", envOr("DAE_TLS_CERT", ""), "optional path to TLS certificate PEM for HTTPS")
 	flag.StringVar(&o.TLSKey, "tls-key", envOr("DAE_TLS_KEY", ""), "optional path to TLS private key PEM for HTTPS")
+	flag.StringVar(&lowMemMode, "low-mem", envOr("DAE_LOW_MEM", "auto"), "low memory mode for 256MB routers: auto | on | off")
+	flag.Int64Var(&memLimitMB, "mem-limit", 0, "optional Go soft memory limit in MiB (overrides default)")
 	flag.BoolVar(&allowSystemConfig, "allow-system-config", false, "allow using a config under "+systemConfigDir+" (production only)")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
@@ -152,6 +156,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	initLowMemRuntime(ctx, lowMemMode, memLimitMB)
 	initTrafficStore(filepath.Dir(o.DaeConfig))
 	initLatencyStore(filepath.Dir(o.DaeConfig))
 	initGuardDataDir(filepath.Dir(o.DaeConfig))

@@ -28,26 +28,25 @@ func getLocalRuleFileInfo(name string) (path string, sizeBytes int64, modTime st
 	return "/usr/local/share/dae/" + name, 0, "-", time.Time{}
 }
 
-func executeRulesUpdate(ctx context.Context, types []string) UpdateExecutionResult {
-	var logs []string
-	addLog := func(msg string) {
-		logs = append(logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg))
+// getGeoDataMirrors returns download URLs and minimum valid size (bytes) for "full" or "lite" GeoData profiles.
+func getGeoDataMirrors(profile string) (mirrors map[string][]string, minBytes int, normalized string) {
+	if strings.EqualFold(strings.TrimSpace(profile), "lite") {
+		return map[string][]string{
+			"geoip": {
+				"https://testingcf.jsdelivr.net/gh/Loyalsoldier/geoip@release/geoip-only-cn-private.dat",
+				"https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/geoip-only-cn-private.dat",
+				"https://fastly.jsdelivr.net/gh/Loyalsoldier/geoip@release/geoip-only-cn-private.dat",
+				"https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip-only-cn-private.dat",
+			},
+			"geosite": {
+				"https://testingcf.jsdelivr.net/gh/v2fly/domain-list-community@release/dlc.dat",
+				"https://cdn.jsdelivr.net/gh/v2fly/domain-list-community@release/dlc.dat",
+				"https://fastly.jsdelivr.net/gh/v2fly/domain-list-community@release/dlc.dat",
+				"https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat",
+			},
+		}, 50 * 1024, "lite"
 	}
-
-	addLog("🚀 开始执行 geosite/geoip 规则库更新任务...")
-	targetTypes := make(map[string]bool)
-	if len(types) == 0 {
-		targetTypes["geoip"] = true
-		targetTypes["geosite"] = true
-	} else {
-		for _, t := range types {
-			targetTypes[strings.ToLower(strings.TrimSpace(t))] = true
-		}
-	}
-
-	targetDirs := []string{"/usr/local/share/dae", "/etc/dae", "/usr/share/dae"}
-
-	downloadMirrors := map[string][]string{
+	return map[string][]string{
 		"geoip": {
 			"https://testingcf.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat",
 			"https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat",
@@ -60,7 +59,33 @@ func executeRulesUpdate(ctx context.Context, types []string) UpdateExecutionResu
 			"https://fastly.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geosite.dat",
 			"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
 		},
+	}, 100 * 1024, "full"
+}
+
+func executeRulesUpdate(ctx context.Context, types []string, profile string) UpdateExecutionResult {
+	var logs []string
+	addLog := func(msg string) {
+		logs = append(logs, fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), msg))
 	}
+
+	downloadMirrors, minBytes, normProfile := getGeoDataMirrors(profile)
+	profileLabel := "完整版 Full (~28MB)"
+	if normProfile == "lite" {
+		profileLabel = "精简低内存版 Lite (~1.5MB)"
+	}
+
+	addLog("🚀 开始执行 geosite/geoip 规则库更新任务 (" + profileLabel + ")...")
+	targetTypes := make(map[string]bool)
+	if len(types) == 0 {
+		targetTypes["geoip"] = true
+		targetTypes["geosite"] = true
+	} else {
+		for _, t := range types {
+			targetTypes[strings.ToLower(strings.TrimSpace(t))] = true
+		}
+	}
+
+	targetDirs := []string{"/usr/local/share/dae", "/etc/dae", "/usr/share/dae"}
 
 	var failedFiles []string
 	var updatedFiles []string
@@ -84,8 +109,8 @@ func executeRulesUpdate(ctx context.Context, types []string) UpdateExecutionResu
 				addLog(fmt.Sprintf("   ⚠️ 源 [%d/%d] 下载失败: %v", idx+1, len(urls), err))
 				continue
 			}
-			if len(d) < 100*1024 {
-				lastErr = fmt.Errorf("返回文件大小异常 (%d bytes)", len(d))
+			if len(d) < minBytes {
+				lastErr = fmt.Errorf("返回文件大小异常 (%d bytes < %d)", len(d), minBytes)
 				addLog(fmt.Sprintf("   ⚠️ 源 [%d/%d] 数据校验未通过: %v", idx+1, len(urls), lastErr))
 				continue
 			}
@@ -146,11 +171,12 @@ func executeRulesUpdate(ctx context.Context, types []string) UpdateExecutionResu
 		}
 	}
 
-	addLog("3. 向 dae 核心发送重载信号 (dae reload / systemctl reload)...")
-	_ = exec.Command("dae", "reload").Run()
-	_ = exec.Command("systemctl", "reload", "dae").Run()
+	clearGeositeMemoryIndex()
+	addLog(fmt.Sprintf("3. 向 dae 核心发送重载信号 (dae reload / %s reload)...", detectInitSystem()))
+	_ = exec.CommandContext(ctx, "dae", "reload").Run()
+	_, _ = osServiceAction(ctx, "dae", "reload")
 
-	msg := fmt.Sprintf("规则库 (%s) 更新完成并已实时生效！", strings.Join(updatedFiles, ", "))
+	msg := fmt.Sprintf("规则库 [%s] (%s) 更新完成并已实时生效！", normProfile, strings.Join(updatedFiles, ", "))
 	addLog("✅ " + msg)
 	return UpdateExecutionResult{
 		Success: true,

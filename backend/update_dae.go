@@ -287,7 +287,9 @@ func installDaeBinaryFromPackage(daeBin string, pkgData []byte, addLog func(stri
 	}
 
 	addLog("正在重启 dae 系统服务使新版本生效...")
-	_ = exec.Command("systemctl", "restart", "dae").Run()
+	bgCtx, bgCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_, _ = osServiceAction(bgCtx, "dae", "restart")
+	bgCancel()
 	newVer := getCurrentDaeVersion(daeBin)
 	addLog(fmt.Sprintf("✅ dae 主程序升级完成并已生效！(当前版本: %s)", newVer))
 
@@ -534,7 +536,9 @@ func executeDaexSelfUpdate(ctx context.Context, downloadURL string) UpdateExecut
 
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
-		_ = exec.Command("systemctl", "restart", "daex").Run()
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer bgCancel()
+		_, _ = osServiceAction(bgCtx, "daex", "restart")
 	}()
 
 	return UpdateExecutionResult{

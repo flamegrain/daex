@@ -281,23 +281,18 @@ func isTailscaleInterfaceUp() (exists bool, up bool) {
 
 func isTailscaledServiceActive(ctx context.Context) bool {
 	if _, err := os.Stat(tailscaleSocketPath); err == nil {
-		// Socket exists; verify via systemd or live LocalAPI ping
-		if out, err := exec.CommandContext(ctx, "systemctl", "is-active", "tailscaled").Output(); err == nil {
-			if strings.TrimSpace(string(out)) == "active" {
-				return true
-			}
+		// Socket exists; verify via init system or live LocalAPI ping
+		if osServiceIsActive(ctx, "tailscaled") {
+			return true
 		}
-		// Non-systemd fallback (e.g. procd/OpenWrt/Docker): check socket connect
+		// Generic / container fallback: check socket connect directly
 		conn, dialErr := net.DialTimeout("unix", tailscaleSocketPath, 500*time.Millisecond)
 		if dialErr == nil {
 			_ = conn.Close()
 			return true
 		}
 	}
-	if out, err := exec.CommandContext(ctx, "systemctl", "is-active", "tailscaled").Output(); err == nil {
-		return strings.TrimSpace(string(out)) == "active"
-	}
-	return false
+	return osServiceIsActive(ctx, "tailscaled")
 }
 
 // queryTailscaleLocalAPI queries tailscaled directly via its Unix domain socket (zero fork overhead).
@@ -1134,11 +1129,11 @@ func handleTailscaleUp(o Options) http.HandlerFunc {
 			}
 		}
 
-		// SAFETY STEP 2: Ensure tailscaled systemd daemon is running
+		// SAFETY STEP 2: Ensure tailscaled daemon is running (systemd / procd)
 		if !isTailscaledServiceActive(ctx) {
-			if out, startErr := exec.CommandContext(ctx, "systemctl", "enable", "--now", "tailscaled").CombinedOutput(); startErr != nil {
+			if out, startErr := osServiceEnableAndStart(ctx, "tailscaled"); startErr != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{
-					"error": "启动 tailscaled 服务失败: " + strings.TrimSpace(string(out)),
+					"error": "启动 tailscaled 服务失败: " + out,
 				})
 				return
 			}
@@ -1301,7 +1296,7 @@ func handleTailscaleDown(o Options) http.HandlerFunc {
 		}
 
 		if req.StopService {
-			_ = exec.CommandContext(ctx, "systemctl", "stop", "tailscaled").Run()
+			_, _ = osServiceAction(ctx, "tailscaled", "stop")
 		}
 
 		actor, clientIP := auditActorFromRequest(r, cfgDir)

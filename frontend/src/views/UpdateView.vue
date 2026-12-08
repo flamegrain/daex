@@ -86,6 +86,9 @@ const uploadingDae = ref(false)
 const daeFileInput = ref<HTMLInputElement | null>(null)
 const updatingRules = ref(false)
 const updatingSingleRule = ref<string | null>(null)
+const geoProfile = ref<'full' | 'lite'>('full')
+const geoLowMemMode = ref(false)
+const savingGeoProfile = ref(false)
 const updatingTemplates = ref(false)
 const showChangelog = ref(true)
 
@@ -354,6 +357,46 @@ async function handleDaeFileUpload(event: Event) {
   }
 }
 
+async function fetchGeoDataProfile() {
+  try {
+    const res = await apiFetch('/api/update/geodata-profile')
+    if (res.ok) {
+      const data = await res.json()
+      geoProfile.value = data.profile === 'lite' ? 'lite' : 'full'
+      geoLowMemMode.value = Boolean(data.lowMemMode)
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+async function selectGeoDataProfile(next: 'full' | 'lite') {
+  if (savingGeoProfile.value || geoProfile.value === next) return
+  savingGeoProfile.value = true
+  try {
+    const res = await apiFetch('/api/update/geodata-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile: next })
+    })
+    if (res.ok) {
+      geoProfile.value = next
+      listUpdateError.value = false
+      listUpdateNotification.value = t('update.rules.profile_saved', {
+        profile: next === 'lite' ? t('update.rules.profile_lite') : t('update.rules.profile_full')
+      })
+      setTimeout(() => {
+        listUpdateNotification.value = null
+      }, 4500)
+    }
+  } catch (e: any) {
+    listUpdateError.value = true
+    listUpdateNotification.value = t('update.log_req_failed', { error: e?.message || e })
+  } finally {
+    savingGeoProfile.value = false
+  }
+}
+
 async function triggerRulesUpdate(types: string[] = []) {
   if (updatingRules.value) return
   updatingRules.value = true
@@ -365,7 +408,7 @@ async function triggerRulesUpdate(types: string[] = []) {
     const res = await apiFetch('/api/update/rules', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ types })
+      body: JSON.stringify({ types, profile: geoProfile.value })
     })
     if (res.ok) {
       const result = await res.json()
@@ -508,6 +551,7 @@ onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   fetchLocalVersions()
   fetchUpdateCheck(false)
+  fetchGeoDataProfile()
   fetchTemplateInfo()
   fetchRuleLists()
   // Resume live progress display if a dae update job is already running on backend
@@ -786,6 +830,37 @@ onUnmounted(() => {
             <DownloadCloud :size="14" :class="{ spin: updatingRules }" />
             <span>{{ updatingRules ? t('update.rules.updating') : t('update.rules.update_all') }}</span>
           </button>
+        </div>
+
+        <!-- GeoData Profile Switcher: Full (~28MB) vs Lite (~1.5MB for 256MB-512MB routers) -->
+        <div class="geodata-profile-bar">
+          <div class="geodata-profile-info">
+            <span class="geodata-profile-label">{{ t('update.rules.profile_label') }}</span>
+            <span class="geodata-profile-hint">
+              {{ t('update.rules.profile_hint') }}
+              <span v-if="geoLowMemMode" class="geodata-lowmem-tag">{{ t('update.rules.profile_low_mem_rec') }}</span>
+            </span>
+          </div>
+          <div class="geodata-profile-seg" role="radiogroup">
+            <button
+              type="button"
+              class="geodata-seg-btn"
+              :class="{ active: geoProfile === 'full' }"
+              :disabled="savingGeoProfile || updatingRules"
+              @click="selectGeoDataProfile('full')"
+            >
+              {{ t('update.rules.profile_full') }}
+            </button>
+            <button
+              type="button"
+              class="geodata-seg-btn"
+              :class="{ active: geoProfile === 'lite' }"
+              :disabled="savingGeoProfile || updatingRules"
+              @click="selectGeoDataProfile('lite')"
+            >
+              {{ t('update.rules.profile_lite') }}
+            </button>
+          </div>
         </div>
 
         <!-- Rules Table -->
@@ -1653,6 +1728,86 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.geodata-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+}
+
+.geodata-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.geodata-profile-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-1);
+}
+
+.geodata-profile-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.geodata-lowmem-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-weight: var(--fw-medium);
+}
+
+.geodata-profile-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.geodata-seg-btn {
+  padding: 5px 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.geodata-seg-btn:hover:not(:disabled) {
+  color: var(--text-1);
+}
+
+.geodata-seg-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+
+.geodata-seg-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 @media (max-width: 768px) {

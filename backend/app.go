@@ -119,10 +119,9 @@ func (a *AppCache) getDaeStatusCached(ctx context.Context, o Options) map[string
 		}
 	}
 
-	out, _ := exec.CommandContext(ctx, "systemctl", "show", o.DaeService,
-		"--property=ActiveState,SubState,MainPID,ActiveEnterTimestamp").Output()
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
+	for k, v := range osServiceProps(ctx, o.DaeService) {
+		switch k {
+		case "ActiveState", "SubState", "MainPID", "ActiveEnterTimestamp":
 			res[k] = v
 		}
 	}

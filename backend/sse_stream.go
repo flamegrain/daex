@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -31,19 +29,16 @@ func writeSSEEvent(w http.ResponseWriter, flusher http.Flusher, eventName string
 	return nil
 }
 
-// startJournalStream launches `journalctl -u <service> -n <lines> -f --no-pager` tied to ctx.
+// startJournalStream launches `journalctl -f` (systemd) or `logread -f` (OpenWrt procd) tied to ctx.
 // When ctx is canceled, exec.CommandContext terminates the child process cleanly.
-func startJournalStream(ctx context.Context, serviceName string, initialLines int) (<-chan string, func(), error) {
-	if initialLines <= 0 || initialLines > 1000 {
-		initialLines = 150
-	}
-	cmd := exec.CommandContext(ctx, "journalctl", "-u", serviceName, "-n", strconv.Itoa(initialLines), "-f", "--no-pager")
+func startJournalStream(ctx context.Context, serviceName string, initialLines int) (<-chan string, string, func(), error) {
+	cmd, source := osBuildLogStreamCommand(ctx, serviceName, initialLines)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, nil, err
+		return nil, source, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, nil, err
+		return nil, source, nil, err
 	}
 
 	lineCh := make(chan string, 128)
@@ -70,7 +65,7 @@ func startJournalStream(ctx context.Context, serviceName string, initialLines in
 		_ = cmd.Wait()
 		<-done
 	}
-	return lineCh, cleanup, nil
+	return lineCh, source, cleanup, nil
 }
 
 // handleStreamLogs streams real-time dae logs via Server-Sent Events (SSE).
@@ -92,9 +87,9 @@ func handleStreamLogs(opts Options) http.HandlerFunc {
 		flusher.Flush()
 
 		ctx := r.Context()
-		lineCh, cleanup, err := startJournalStream(ctx, serviceName, 200)
+		lineCh, streamSource, cleanup, err := startJournalStream(ctx, serviceName, 200)
 		if err != nil {
-			// Fallback to one-shot snapshot if journalctl is unavailable
+			// Fallback to one-shot snapshot if log stream is unavailable
 			entries, source := getDaeLogs(serviceName, 200)
 			_ = writeSSEEvent(w, flusher, "meta", map[string]any{
 				"source": source,
@@ -111,7 +106,7 @@ func handleStreamLogs(opts Options) http.HandlerFunc {
 		defer cleanup()
 
 		_ = writeSSEEvent(w, flusher, "meta", map[string]any{
-			"source": "journalctl SSE (" + serviceName + ")",
+			"source": streamSource,
 			"mode":   "sse",
 			"time":   time.Now().Format("15:04:05"),
 		})
@@ -160,7 +155,7 @@ func handleStreamConnectionsAudit(opts Options) http.HandlerFunc {
 		flusher.Flush()
 
 		ctx := r.Context()
-		lineCh, cleanup, err := startJournalStream(ctx, serviceName, 400)
+		lineCh, _, cleanup, err := startJournalStream(ctx, serviceName, 400)
 		if err != nil {
 			items := parseConnectionEventsFromLogs(serviceName, 200)
 			_ = writeSSEEvent(w, flusher, "meta", map[string]any{

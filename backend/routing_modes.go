@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -373,7 +372,8 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 func runReloadDae(ctx context.Context, o Options) error {
 	c, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	return exec.CommandContext(c, "systemctl", "reload", o.DaeService).Run()
+	_, err := osServiceAction(c, o.DaeService, "reload")
+	return err
 }
 
 func handleApplyRoutingMode(o Options) http.HandlerFunc {

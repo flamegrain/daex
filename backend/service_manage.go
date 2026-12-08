@@ -45,21 +45,7 @@ type ServicesOverviewResponse struct {
 }
 
 func getSystemdServiceProps(ctx context.Context, serviceName string) map[string]string {
-	res := make(map[string]string)
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-
-	out, err := exec.CommandContext(ctx, "systemctl", "show", serviceName,
-		"--property=ActiveState,SubState,MainPID,ActiveEnterTimestamp,UnitFileState,MemoryCurrent,CPUUsageNSec").Output()
-	if err != nil {
-		return res
-	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			res[k] = v
-		}
-	}
-	return res
+	return osServiceProps(ctx, serviceName)
 }
 
 func parseUptime(ts string) (string, int64) {
@@ -131,21 +117,12 @@ func detectWebuiServiceName() string {
 		}
 	}
 
-	out, err := exec.Command("systemctl", "is-active", "daex").Output()
-	if err == nil && strings.TrimSpace(string(out)) == "active" {
-		return "daex"
-	}
-	out, err = exec.Command("systemctl", "is-active", "daex-dev-api").Output()
-	if err == nil && strings.TrimSpace(string(out)) == "active" {
-		return "daex-dev-api"
-	}
-	out, err = exec.Command("systemctl", "is-active", "dae-webui").Output()
-	if err == nil && strings.TrimSpace(string(out)) == "active" {
-		return "dae-webui"
-	}
-	out, err = exec.Command("systemctl", "is-active", "dae-webui-dev-api").Output()
-	if err == nil && strings.TrimSpace(string(out)) == "active" {
-		return "dae-webui-dev-api"
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, cand := range []string{"daex", "daex-dev-api", "dae-webui", "dae-webui-dev-api"} {
+		if osServiceIsActive(ctx, cand) {
+			return cand
+		}
 	}
 	return "daex"
 }
@@ -295,6 +272,7 @@ func handleGetServicesOverview(o Options) http.HandlerFunc {
 		webuiDetail := getWebuiServiceDetail(ctx, o)
 
 		host, _ := os.Hostname()
+		platformInfo := collectOSPlatformInfo()
 		sysInfo := map[string]any{
 			"hostname":    host,
 			"serverTime":  time.Now().Format("2006-01-02 15:04:05"),
@@ -302,6 +280,7 @@ func handleGetServicesOverview(o Options) http.HandlerFunc {
 			"goVersion":   runtime.Version(),
 			"os":          runtime.GOOS,
 			"arch":        runtime.GOARCH,
+			"platform":    platformInfo,
 		}
 
 		writeJSON(w, http.StatusOK, ServicesOverviewResponse{
@@ -361,26 +340,27 @@ func handleServiceAction(o Options) http.HandlerFunc {
 			})
 			go func() {
 				time.Sleep(200 * time.Millisecond)
-				_ = exec.Command("systemctl", "restart", serviceName).Run()
+				bgCtx, bgCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer bgCancel()
+				_, _ = osServiceAction(bgCtx, serviceName, "restart")
 			}()
 			return
 		}
 
-		// Execute systemctl command
-		out, err := exec.CommandContext(ctx, "systemctl", req.Action, serviceName).CombinedOutput()
-		outStr := strings.TrimSpace(string(out))
+		// Execute service action via detected init system (systemd / procd)
+		outStr, err := osServiceAction(ctx, serviceName, req.Action)
 		if err != nil {
 			recordAudit(cfgDir, actor, ip, "service."+req.Action, serviceName+": "+err.Error(), "error")
-			log.Printf("[ServiceAction] systemctl %s %s failed: %v, output: %s", req.Action, serviceName, err, outStr)
+			log.Printf("[ServiceAction] %s %s %s failed: %v, output: %s", detectInitSystem(), req.Action, serviceName, err, outStr)
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error":   fmt.Sprintf("执行 systemctl %s %s 失败: %v", req.Action, serviceName, err),
+				"error":   fmt.Sprintf("执行 %s %s %s 失败: %v", detectInitSystem(), req.Action, serviceName, err),
 				"details": outStr,
 			})
 			return
 		}
 
 		recordAudit(cfgDir, actor, ip, "service."+req.Action, serviceName, "ok")
-		log.Printf("[ServiceAction] successfully executed systemctl %s %s", req.Action, serviceName)
+		log.Printf("[ServiceAction] successfully executed %s %s %s", detectInitSystem(), req.Action, serviceName)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"target":  req.Target,
@@ -410,7 +390,7 @@ func handleGetServiceLogs(o Options) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 
-		out, err := exec.CommandContext(ctx, "journalctl", "-u", serviceName, "-n", strconv.Itoa(lines), "--no-pager").CombinedOutput()
+		out, _, err := osReadServiceLogs(ctx, serviceName, lines)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
 				"error":   fmt.Sprintf("读取服务日志失败: %v", err),
@@ -505,11 +485,14 @@ func handleGetSystemDoctor(o Options) http.HandlerFunc {
 				fmt.Sprintf("非 Linux 环境 (%s/%s)，dae 仅支持 Linux 内核", runtime.GOOS, runtime.GOARCH), "")
 		}
 
-		// 2. systemd
-		if _, err := os.Stat("/run/systemd/system"); err == nil {
-			addCheck("systemd", "systemd 服务管理器", "pass", "systemd 守护进程正常活跃运行", "")
-		} else {
-			addCheck("systemd", "systemd 服务管理器", "warn", "未检测到 /run/systemd/system 守护进程目录", "后台守护功能可能受限")
+		// 2. Service manager (systemd or OpenWrt procd)
+		switch detectInitSystem() {
+		case InitSystemd:
+			addCheck("systemd", "系统服务管理器 (systemd)", "pass", "systemd 守护进程正常活跃运行", "")
+		case InitProcd:
+			addCheck("systemd", "系统服务管理器 (OpenWrt procd)", "pass", "OpenWrt procd 服务管理器运行正常", "/etc/init.d")
+		default:
+			addCheck("systemd", "系统服务管理器", "warn", "未检测到 systemd 或 procd 守护进程", "后台守护与重启功能可能受限")
 		}
 
 		// 3. dae Core
@@ -518,10 +501,7 @@ func handleGetSystemDoctor(o Options) http.HandlerFunc {
 			if out, err := exec.CommandContext(ctx, o.DaeBin, "--version").Output(); err == nil {
 				daeVer = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 			}
-			daeActive := false
-			if out, err := exec.CommandContext(ctx, "systemctl", "is-active", o.DaeService).Output(); err == nil {
-				daeActive = strings.TrimSpace(string(out)) == "active"
-			}
+			daeActive := osServiceIsActive(ctx, o.DaeService)
 			if daeActive {
 				addCheck("dae_core", "dae 核心程序与服务", "pass",
 					fmt.Sprintf("%s (运行中 active/running)", daeVer), o.DaeBin)

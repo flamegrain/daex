@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -157,9 +156,9 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 		var reloadMsg string
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).CombinedOutput()
+		out, err := osServiceAction(ctx, o.DaeService, "reload")
 		if err != nil {
-			reloadMsg = fmt.Sprintf("reload failed: %s", strings.TrimSpace(string(out)))
+			reloadMsg = fmt.Sprintf("reload failed: %s", out)
 		} else {
 			reloaded = true
 		}
@@ -384,9 +383,9 @@ func registerConfigRoutes(mux *http.ServeMux, o Options) {
 		if req.ReloadConfig && isActive {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
-			out, err := exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).CombinedOutput()
+			out, err := osServiceAction(ctx, o.DaeService, "reload")
 			if err != nil {
-				reloadMsg = fmt.Sprintf("reload failed: %s", strings.TrimSpace(string(out)))
+				reloadMsg = fmt.Sprintf("reload failed: %s", out)
 			} else {
 				reloaded = true
 			}

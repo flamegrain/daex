@@ -62,7 +62,7 @@ func handleGetKernelNodeMetrics(o Options) http.HandlerFunc {
 		defer cancel()
 
 		var lines []string
-		if out, err := exec.CommandContext(ctx, "journalctl", "-u", o.DaeService, "-n", "400", "--no-pager").Output(); err == nil {
+		if out, _, err := osReadServiceLogs(ctx, o.DaeService, 400); err == nil {
 			lines = strings.Split(string(out), "\n")
 		}
 		metrics := parseKernelMetricsFromLines(lines)

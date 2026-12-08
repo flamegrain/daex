@@ -375,6 +375,39 @@ onUnmounted(() => {
 
     <!-- Main Content Area: Cards Stack -->
     <main class="service-content">
+      <!-- OS Runtime & Memory Posture Strip (systemd / OpenWrt procd + Low-Mem Engine) -->
+      <section v-if="servicesData?.system?.platform" class="os-runtime-strip">
+        <div class="os-strip-title">
+          <Cpu :size="14" class="os-strip-icon" />
+          <span>{{ t('service.os_runtime_label') }}</span>
+        </div>
+        <div class="os-strip-chips">
+          <span class="os-chip os-chip-init mono">
+            {{ t('service.os_init_label') }}:
+            <strong>{{ servicesData.system.platform.initSystem === 'procd' ? 'OpenWrt procd' : servicesData.system.platform.initSystem }}</strong>
+          </span>
+          <span v-if="servicesData.system.platform.distro" class="os-chip">
+            {{ servicesData.system.platform.distro }} · <span class="mono">{{ servicesData.system.platform.arch }}</span>
+          </span>
+          <span v-if="servicesData.system.platform.totalMemMb > 0" class="os-chip mono">
+            {{ t('service.os_ram_label') }}: {{ servicesData.system.platform.availMemMb }} / {{ servicesData.system.platform.totalMemMb }} MB
+          </span>
+          <span
+            class="os-chip"
+            :class="servicesData.system.platform.lowMemMode ? 'os-chip-lowmem' : 'os-chip-std'"
+          >
+            {{ servicesData.system.platform.lowMemMode ? t('service.os_mem_low') : t('service.os_mem_std') }}
+            <span class="mono">({{ servicesData.system.platform.memLimitMb }} MiB)</span>
+          </span>
+          <span v-if="servicesData.system.platform.zramTotalMb > 0" class="os-chip mono">
+            {{ t('service.os_zram_label') }}: {{ servicesData.system.platform.zramTotalMb }} MB
+          </span>
+          <span v-if="servicesData.system.platform.isReadOnlyRoot" class="os-chip os-chip-warn">
+            {{ t('service.os_ro_root') }}
+          </span>
+        </div>
+      </section>
+
       <!-- 1. dae Core Service Card -->
       <section class="service-card dae-card">
         <div class="card-header">
@@ -1601,6 +1634,76 @@ onUnmounted(() => {
 .footer-left {
   display: flex;
   gap: 8px;
+}
+
+.os-runtime-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.os-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.os-strip-icon {
+  color: var(--accent);
+}
+
+.os-strip-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  max-width: 100%;
+}
+
+.os-chip-init strong {
+  color: var(--text-1);
+  font-weight: var(--fw-semibold);
+}
+
+.os-chip-lowmem {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  color: var(--ok);
+}
+
+.os-chip-std {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+}
+
+.os-chip-warn {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--warn);
 }
 
 @media (max-width: 768px) {

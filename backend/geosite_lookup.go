@@ -343,7 +343,20 @@ func extractGeoSiteCode(buf []byte) string {
 	return ""
 }
 
+// clearGeositeMemoryIndex releases the in-memory geosite.dat index under low-memory mode.
+func clearGeositeMemoryIndex() {
+	geositeCacheMu.Lock()
+	geositeSiteIndex = nil
+	geositeIndexPath = ""
+	geositeIndexSize = 0
+	if len(geositeCache) > 256 {
+		geositeCache = make(map[string]geositeCacheEntry)
+	}
+	geositeCacheMu.Unlock()
+}
+
 // matchGeositeLocal queries local geosite.dat with an mtime-keyed site index + domain result cache.
+// In low-memory mode (256MB routers), it streams without retaining the full multi-MB index in RAM.
 // Returns (available, matched).
 func matchGeositeLocal(site, domain string) (bool, bool) {
 	var datPath string
@@ -371,6 +384,35 @@ func matchGeositeLocal(site, domain string) (bool, bool) {
 
 	cacheKey := strings.ToLower(strings.TrimSpace(site)) + "|" + d
 	now := time.Now()
+
+	// Fast path for low-memory mode: check tiny result cache, otherwise zero-retention single-pass scan
+	if isLowMemMode() {
+		geositeCacheMu.RLock()
+		if modTime.Equal(geositeModTime) && geositeIndexPath == datPath {
+			if entry, ok := geositeCache[cacheKey]; ok && now.Before(entry.expiresAt) {
+				geositeCacheMu.RUnlock()
+				return true, entry.matched
+			}
+		}
+		geositeCacheMu.RUnlock()
+
+		data, err := os.ReadFile(datPath)
+		if err != nil || len(data) == 0 {
+			return false, false
+		}
+		found, matched := matchGeositeInBytes(data, site, domain)
+		geositeCacheMu.Lock()
+		if !modTime.Equal(geositeModTime) || geositeIndexPath != datPath || len(geositeCache) > 256 {
+			geositeCache = make(map[string]geositeCacheEntry)
+			geositeModTime = modTime
+			geositeIndexPath = datPath
+		}
+		if found {
+			geositeCache[cacheKey] = geositeCacheEntry{matched: matched, expiresAt: now.Add(5 * time.Minute)}
+		}
+		geositeCacheMu.Unlock()
+		return found, matched
+	}
 
 	geositeCacheMu.RLock()
 	indexFresh := geositeSiteIndex != nil && geositeIndexPath == datPath && geositeIndexSize == fileSize && modTime.Equal(geositeModTime)

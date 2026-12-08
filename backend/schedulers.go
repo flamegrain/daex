@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -223,7 +222,7 @@ func handleRefreshSubscriptions(o Options) http.HandlerFunc {
 		}
 		if anyOK {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			_ = exec.CommandContext(ctx, "systemctl", "reload", o.DaeService).Run()
+			_, _ = osServiceAction(ctx, o.DaeService, "reload")
 			cancel()
 		}
 
@@ -432,7 +431,7 @@ func startBackgroundSchedulers(ctx context.Context, o Options) {
 					go func(ts time.Time) {
 						ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 						defer cancel()
-						res := executeRulesUpdate(ctx, []string{"geoip", "geosite"})
+						res := executeRulesUpdate(ctx, []string{"geoip", "geosite"}, loadGeoDataProfile(cfgDir))
 						latest := loadAutomationConfig(cfgDir)
 						latest.RulesLastRunAt = ts.Format("2006-01-02 15:04:05")
 						if res.Success {

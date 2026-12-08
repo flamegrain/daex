@@ -1,0 +1,43 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt / ImmortalWrt native procd service script for dae eBPF core
+# Install:
+#   cp deploy/procd/dae /etc/init.d/dae
+#   chmod +x /etc/init.d/dae
+#   /etc/init.d/dae enable
+#   /etc/init.d/dae start
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/local/bin/dae
+[ -x "$PROG" ] || PROG=/usr/bin/dae
+CONF=/etc/dae/config.dae
+
+start_service() {
+	[ -f "$CONF" ] || return 1
+	chmod 600 "$CONF" 2>/dev/null || true
+
+	# Ensure bpffs is mounted for eBPF maps
+	if ! mount | grep -q 'type bpf'; then
+		mkdir -p /sys/fs/bpf
+		mount -t bpf bpf /sys/fs/bpf 2>/dev/null || true
+	fi
+
+	procd_open_instance dae
+	procd_set_param command "$PROG" run --disable-timestamp -c "$CONF"
+	# Cap Go GC headroom on low-RAM routers so GeoData reload does not trigger OOM
+	procd_set_param env GOGC=40
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits nofile="65535 65535" memlock="unlimited unlimited"
+	procd_close_instance
+}
+
+reload_service() {
+	"$PROG" reload 2>/dev/null || {
+		stop
+		start
+	}
+}

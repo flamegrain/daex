@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -54,7 +53,7 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// reloadOrRestartDae attempts systemctl reload first and falls back to restart if reload fails.
+// reloadOrRestartDae attempts reload first and falls back to restart across systemd/procd.
 func reloadOrRestartDae(ctx context.Context, serviceName string) error {
 	defer appState.invalidateStatusCache()
 	defer invalidateEgressCache()
@@ -62,14 +61,13 @@ func reloadOrRestartDae(ctx context.Context, serviceName string) error {
 	if svc == "" {
 		svc = "dae"
 	}
-	out, err := exec.CommandContext(ctx, "systemctl", "reload", svc).CombinedOutput()
+	out, err := osServiceAction(ctx, svc, "reload")
 	if err == nil {
 		return nil
 	}
-	out2, err2 := exec.CommandContext(ctx, "systemctl", "restart", svc).CombinedOutput()
+	out2, err2 := osServiceAction(ctx, svc, "restart")
 	if err2 == nil {
 		return nil
 	}
-	return fmt.Errorf("reload failed (%v: %s); restart failed (%v: %s)",
-		err, strings.TrimSpace(string(out)), err2, strings.TrimSpace(string(out2)))
+	return fmt.Errorf("reload failed (%v: %s); restart failed (%v: %s)", err, out, err2, out2)
 }

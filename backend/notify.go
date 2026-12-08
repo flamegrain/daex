@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -251,20 +250,21 @@ func startHealthMonitor(ctx context.Context, o Options) {
 				continue
 			}
 
-			// 1. Check dae.service liveness
+			// 1. Check dae service liveness across systemd / procd
 			if cfg.Events.OnServiceDown {
-				ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-				out, _ := exec.CommandContext(ctx, "systemctl", "is-active", svc).Output()
+				checkCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+				active := osServiceIsActive(checkCtx, svc)
 				cancel()
-				state := strings.TrimSpace(string(out))
-				if lastDaeActiveState == "active" && state != "active" && state != "" {
+				state := "inactive"
+				if active {
+					state = "active"
+				}
+				if lastDaeActiveState == "active" && state != "active" {
 					emitAlert(cfgDir, "service_down", "dae_service_down",
 						fmt.Sprintf("核心服务 %s 异常停止", svc),
 						fmt.Sprintf("检测到 %s 状态由 active 变为 %s，请尽快登录 daeX 控制台排查。", svc, state))
 				}
-				if state != "" {
-					lastDaeActiveState = state
-				}
+				lastDaeActiveState = state
 			}
 
 			// 2. Check subscription expiry / low traffic

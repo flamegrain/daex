@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -101,14 +100,11 @@ func getDaeLogs(serviceName string, limit int) ([]LogEntry, string) {
 		limit = 500
 	}
 
-	cmd := exec.Command("journalctl", "-u", serviceName, "-n", fmt.Sprintf("%d", limit), "--no-pager")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	if err == nil && stdout.Len() > 0 {
-		lines := strings.Split(stdout.String(), "\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, source, err := osReadServiceLogs(ctx, serviceName, limit)
+	if err == nil && len(out) > 0 {
+		lines := strings.Split(string(out), "\n")
 		var entries []LogEntry
 		for _, l := range lines {
 			if strings.TrimSpace(l) == "" {
@@ -117,14 +113,14 @@ func getDaeLogs(serviceName string, limit int) ([]LogEntry, string) {
 			entries = append(entries, parseLogLine(l))
 		}
 		if len(entries) > 0 {
-			return entries, "journalctl (" + serviceName + ")"
+			return entries, source
 		}
 	}
 
 	if err != nil {
-		return []LogEntry{}, "journalctl (" + serviceName + " unavailable)"
+		return []LogEntry{}, source + " unavailable"
 	}
-	return []LogEntry{}, "journalctl (" + serviceName + ")"
+	return []LogEntry{}, source
 }
 
 func getLogBackupDir(opts Options) string {
