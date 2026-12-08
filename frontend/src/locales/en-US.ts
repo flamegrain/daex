@@ -1793,6 +1793,7 @@ const enUS: Record<string, string> = {
     'guard.subtitle': 'IP Purity Score · Full-Stack Leak Check · Claude / AI Risk Audit · Node Benchmark',
     'guard.btn_full_scan': 'Run Full Audit',
     'guard.scanning': 'Scanning…',
+    'guard.checking': 'Checking…',
     'guard.kpi_purity': 'Egress IP Purity',
     'guard.kpi_purity_hint': 'Click to inspect Native/Broadcast, DNSBL & RPKI',
     'guard.kpi_claude': 'Claude / AI Risk Score',

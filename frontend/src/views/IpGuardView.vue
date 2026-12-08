@@ -347,6 +347,106 @@ const killSwitchBusy = ref(false)
 const scanningDeepBench = ref(false)
 const buildingAIGroup = ref(false)
 
+// Smooth slowly-scrolling progress (0 -> ~92% while scanning, snaps to 100% on finish)
+const scanProgress = ref(0)
+let scanProgressTimer: ReturnType<typeof setInterval> | null = null
+
+function startScanProgress() {
+  if (scanProgressTimer) clearInterval(scanProgressTimer)
+  scanProgress.value = 10
+  scanProgressTimer = setInterval(() => {
+    if (scanProgress.value < 92) {
+      const step = Math.max(0.7, (92 - scanProgress.value) * 0.065)
+      scanProgress.value = Math.min(92, Number((scanProgress.value + step).toFixed(1)))
+    }
+  }, 180)
+}
+
+function finishScanProgress() {
+  if (scanProgressTimer) {
+    clearInterval(scanProgressTimer)
+    scanProgressTimer = null
+  }
+  scanProgress.value = 100
+}
+
+function rollingPct(seedIdx: number): number {
+  const factor = 0.85 + (seedIdx % 4) * 0.05
+  return Math.min(95, Math.max(10, Math.round(scanProgress.value * factor)))
+}
+
+const isPurityBusy = computed(() => scanningAll.value || scanningPurity.value)
+const isLeakBusy = computed(() => scanningAll.value || scanningLeak.value)
+
+const DEFAULT_PLATFORMS: AIPlatformCheckItem[] = [
+  { platform: 'claude', name: 'Claude / Anthropic', status: 'ok', score: 0, latencyMs: 0, detail: '' },
+  { platform: 'openai', name: 'ChatGPT / OpenAI', status: 'ok', score: 0, latencyMs: 0, detail: '' },
+  { platform: 'gemini', name: 'Google Gemini / AI Studio', status: 'ok', score: 0, latencyMs: 0, detail: '' },
+  { platform: 'cursor', name: 'Cursor / GitHub Copilot', status: 'ok', score: 0, latencyMs: 0, detail: '' }
+]
+
+const DEFAULT_DIMENSIONS: ClaudeRiskDimension[] = [
+  { key: 'jurisdiction', label: '司法管辖区合规性（红线）', score: 0, maxScore: 0, status: 'ok', detail: '' },
+  { key: 'domain_consistency', label: '全域名出口一致性 (Claude Code)', score: 0, maxScore: 25, status: 'ok', detail: '' },
+  { key: 'ip_purity', label: '出口 IP 纯净度与原生血统', score: 0, maxScore: 30, status: 'ok', detail: '' },
+  { key: 'group_stability', label: '策略组防 IP 漂移审计', score: 0, maxScore: 15, status: 'ok', detail: '' },
+  { key: 'transport_cf', label: '传输健康、CF 质询与 QUIC 防断流', score: 0, maxScore: 15, status: 'ok', detail: '' },
+  { key: 'leak_safety', label: 'DNS 与 IPv6 防泄漏评估', score: 0, maxScore: 15, status: 'ok', detail: '' }
+]
+
+const DEFAULT_FIXES: AIRiskFixOption[] = [
+  { id: 'fix_claude_domains', title: '补全 Claude / Claude Code 全域名防分叉规则', description: '', applied: false, recommended: false },
+  { id: 'fix_group_fixed', title: '锁定 AI 策略组为固定单节点 (fixed)', description: '', applied: false, recommended: false },
+  { id: 'fix_block_quic', title: '禁用 Anthropic UDP 443 (QUIC)', description: '', applied: false, recommended: false },
+  { id: 'fix_ai_dns', title: '强制 AI 核心域名走境外加密 DNS', description: '', applied: false, recommended: false }
+]
+
+const DEFAULT_DOMAIN_AUDITS: ClaudeDomainAudit[] = [
+  { domain: 'claude.ai', role: 'Web 主站与会话入口', routeTarget: '', consistent: true, status: 'ok' },
+  { domain: 'api.anthropic.com', role: 'Claude API / Claude Code 推理接口', routeTarget: '', consistent: true, status: 'ok' },
+  { domain: 'platform.claude.com', role: 'Claude Code OAuth 令牌刷新（关键防分叉）', routeTarget: '', consistent: true, status: 'ok' },
+  { domain: 'claude.com', role: '官方认证与文档域', routeTarget: '', consistent: true, status: 'ok' },
+  { domain: 'console.anthropic.com', role: '开发者控制台', routeTarget: '', consistent: true, status: 'ok' },
+  { domain: 'statsig.anthropic.com', role: '功能开关与遥测接口', routeTarget: '', consistent: true, status: 'ok' }
+]
+
+const DEFAULT_SCENARIOS: ScenarioFit[] = [
+  { scenario: 'claude', label: 'Claude / Claude Code', level: 'recommended', reason: '' },
+  { scenario: 'openai', label: 'ChatGPT / OpenAI', level: 'recommended', reason: '' },
+  { scenario: 'gemini', label: 'Google Gemini / AI Studio', level: 'recommended', reason: '' },
+  { scenario: 'cursor', label: 'Cursor / GitHub Copilot', level: 'recommended', reason: '' },
+  { scenario: 'streaming', label: '流媒体 (Netflix / YouTube)', level: 'recommended', reason: '' },
+  { scenario: 'ecommerce', label: '跨境电商 / 支付账号', level: 'recommended', reason: '' }
+]
+
+const DEFAULT_DNSBLS: DNSBLCheckItem[] = [
+  { list: 'Spamhaus ZEN', zone: 'zen.spamhaus.org', category: 'abuse', listed: false, latencyMs: 0 },
+  { list: 'Barracuda', zone: 'b.barracudacentral.org', category: 'abuse', listed: false, latencyMs: 0 },
+  { list: 'SpamCop', zone: 'bl.spamcop.net', category: 'spam', listed: false, latencyMs: 0 },
+  { list: 'DroneBL', zone: 'dnsbl.dronebl.org', category: 'proxy', listed: false, latencyMs: 0 },
+  { list: 'S5H Blocklist', zone: 'all.s5h.net', category: 'proxy', listed: false, latencyMs: 0 },
+  { list: 'UCEPROTECT L1', zone: 'dnsbl-1.uceprotect.net', category: 'blocklist', listed: false, latencyMs: 0 }
+]
+
+const displayPlatforms = computed(() =>
+  auditData.value?.platforms?.length ? auditData.value.platforms : DEFAULT_PLATFORMS
+)
+const displayDimensions = computed(() =>
+  auditData.value?.claude?.dimensions?.length ? auditData.value.claude.dimensions : DEFAULT_DIMENSIONS
+)
+const displayFixes = computed(() =>
+  auditData.value?.claude?.availableFixes?.length ? auditData.value.claude.availableFixes : DEFAULT_FIXES
+)
+const displayDomainAudits = computed(() =>
+  auditData.value?.claude?.domainAudits?.length ? auditData.value.claude.domainAudits : DEFAULT_DOMAIN_AUDITS
+)
+const displayScenarios = computed(() =>
+  purityData.value?.scenarios?.length ? purityData.value.scenarios : DEFAULT_SCENARIOS
+)
+const displayDnsblResults = computed(() =>
+  purityData.value?.dnsblResults?.length ? purityData.value.dnsblResults : DEFAULT_DNSBLS
+)
+
 // BYOK Commercial Threat Intelligence state
 const showIntelPanel = ref(false)
 const intelPublic = ref<{
@@ -521,6 +621,7 @@ function scenarioLevelLabel(level: string): string {
 
 async function runFullAudit(force = false) {
   scanningAll.value = true
+  startScanProgress()
   try {
     const res = await apiFetch('/api/diagnostics/ai-risk-audit', {
       method: 'POST',
@@ -543,6 +644,7 @@ async function runFullAudit(force = false) {
   } catch (e: any) {
     toast.error(e?.message || t('guard.audit_failed'))
   } finally {
+    finishScanProgress()
     scanningAll.value = false
   }
   void runWebRTCCheck()
@@ -550,6 +652,7 @@ async function runFullAudit(force = false) {
 
 async function inspectCustomIP(ip = '', force = true) {
   scanningPurity.value = true
+  startScanProgress()
   try {
     const res = await apiFetch('/api/diagnostics/ip-purity', {
       method: 'POST',
@@ -569,12 +672,14 @@ async function inspectCustomIP(ip = '', force = true) {
   } catch (e: any) {
     toast.error(e?.message || String(e))
   } finally {
+    finishScanProgress()
     scanningPurity.value = false
   }
 }
 
 async function runLeakOnly() {
   scanningLeak.value = true
+  startScanProgress()
   try {
     const res = await apiFetch('/api/diagnostics/dns-leak', { method: 'POST' })
     const data = await res.json()
@@ -584,6 +689,7 @@ async function runLeakOnly() {
   } catch (e: any) {
     toast.error(e?.message || String(e))
   } finally {
+    finishScanProgress()
     scanningLeak.value = false
   }
   void runWebRTCCheck()
@@ -1125,6 +1231,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (scanProgressTimer) clearInterval(scanProgressTimer)
   trendRO?.disconnect()
 })
 </script>
@@ -1164,61 +1271,94 @@ onUnmounted(() => {
         <div class="ui-panel kpi-card" @click="activeTab = 'ip-purity'">
           <div class="kpi-top">
             <span class="kpi-label">{{ t('guard.kpi_purity') }}</span>
-            <span v-if="purityData" class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
+            <span v-if="isPurityBusy" class="ui-badge info">{{ t('guard.checking') }}</span>
+            <span v-else-if="purityData" class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
               {{ purityData.grade }} · {{ purityData.score }}
             </span>
+            <span v-else class="ui-badge neutral">—</span>
           </div>
-          <div class="kpi-main mono" :class="scoreColorClass(purityData?.score)">
-            <template v-if="purityData?.ip">{{ purityData.flag }} {{ purityData.ip }}</template>
-            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+          <div class="kpi-main mono" :class="isPurityBusy ? 't-muted' : scoreColorClass(purityData?.score)">
+            <template v-if="isPurityBusy">{{ t('guard.checking') }}</template>
+            <template v-else-if="purityData?.ip">{{ purityData.flag }} {{ purityData.ip }}</template>
+            <template v-else>—</template>
           </div>
           <div class="kpi-sub">
-            <template v-if="purityData?.ip">
+            <template v-if="isPurityBusy">{{ t('guard.kpi_purity_hint') }}</template>
+            <template v-else-if="purityData?.ip">
               {{ originTypeLabel(purityData.originType) }} · {{ networkTypeLabel(purityData.networkType) }}
               <span v-if="purityData.dnsblListed > 0" class="t-err"> · DNSBL {{ purityData.dnsblListed }}</span>
             </template>
             <template v-else>{{ t('guard.kpi_purity_hint') }}</template>
+          </div>
+          <div class="dim-bar-track kpi-bar-track">
+            <div
+              class="dim-bar-fill"
+              :class="isPurityBusy ? 'scanning' : statusPillClass(purityData && purityData.score >= 80 ? 'ok' : purityData && purityData.score >= 60 ? 'warn' : 'err')"
+              :style="{ width: `${isPurityBusy ? rollingPct(0) : (purityData?.score ?? 0)}%` }"
+            />
           </div>
         </div>
 
         <div class="ui-panel kpi-card" @click="activeTab = 'ai-risk'">
           <div class="kpi-top">
             <span class="kpi-label">{{ t('guard.kpi_claude') }}</span>
-            <span v-if="auditData?.claude" class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
+            <span v-if="scanningAll" class="ui-badge info">{{ t('guard.checking') }}</span>
+            <span v-else-if="auditData?.claude" class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
               {{ auditData.claude.grade }} · {{ auditData.claude.score }}
             </span>
+            <span v-else class="ui-badge neutral">—</span>
           </div>
-          <div class="kpi-main" :class="scoreColorClass(auditData?.claude?.score)">
-            <template v-if="auditData?.claude">
+          <div class="kpi-main" :class="scanningAll ? 't-muted' : scoreColorClass(auditData?.claude?.score)">
+            <template v-if="scanningAll">{{ t('guard.checking') }}</template>
+            <template v-else-if="auditData?.claude">
               {{ auditData.claude.vetoed ? t('guard.risk_critical') : `${auditData.claude.score} / 100` }}
             </template>
-            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+            <template v-else>—</template>
           </div>
           <div class="kpi-sub">
-            <template v-if="auditData?.claude">
+            <template v-if="scanningAll">{{ t('guard.kpi_claude_hint') }}</template>
+            <template v-else-if="auditData?.claude">
               <span class="mono">{{ auditData.claude.targetGroup || '—' }}</span>
               <span> · {{ auditData.claude.targetGroupPolicy || 'default' }}</span>
               <span v-if="recommendedFixCount > 0" class="t-warn"> · {{ t('guard.fix_pending_count', { n: recommendedFixCount }) }}</span>
             </template>
             <template v-else>{{ t('guard.kpi_claude_hint') }}</template>
           </div>
+          <div class="dim-bar-track kpi-bar-track">
+            <div
+              class="dim-bar-fill"
+              :class="scanningAll ? 'scanning' : statusPillClass(auditData?.claude && !auditData.claude.vetoed && auditData.claude.score >= 80 ? 'ok' : auditData?.claude && auditData.claude.score >= 60 ? 'warn' : 'err')"
+              :style="{ width: `${scanningAll ? rollingPct(1) : (auditData?.claude?.score ?? 0)}%` }"
+            />
+          </div>
         </div>
 
         <div class="ui-panel kpi-card" @click="activeTab = 'leak'">
           <div class="kpi-top">
             <span class="kpi-label">{{ t('guard.kpi_leak') }}</span>
-            <span v-if="leakData" class="ui-badge" :class="statusPillClass(leakData.verdict)">
+            <span v-if="isLeakBusy" class="ui-badge info">{{ t('guard.checking') }}</span>
+            <span v-else-if="leakData" class="ui-badge" :class="statusPillClass(leakData.verdict)">
               {{ leakData.score }} / 100
             </span>
+            <span v-else class="ui-badge neutral">—</span>
           </div>
-          <div class="kpi-main" :class="scoreColorClass(leakData?.score)">
-            <template v-if="leakData">
+          <div class="kpi-main" :class="isLeakBusy ? 't-muted' : scoreColorClass(leakData?.score)">
+            <template v-if="isLeakBusy">{{ t('guard.checking') }}</template>
+            <template v-else-if="leakData">
               {{ leakData.verdict === 'possible_leak' ? t('guard.leak_found') : t('guard.leak_clean') }}
             </template>
-            <template v-else>{{ scanningAll ? t('guard.scanning') : '—' }}</template>
+            <template v-else>—</template>
           </div>
           <div class="kpi-sub">
-            DNS: {{ leakData?.resolverGeo || '—' }} · IPv6: {{ leakData?.ipv6LeakStatus || '—' }}
+            <template v-if="isLeakBusy">DNS: {{ t('guard.checking') }} · IPv6: {{ t('guard.checking') }}</template>
+            <template v-else>DNS: {{ leakData?.resolverGeo || '—' }} · IPv6: {{ leakData?.ipv6LeakStatus || '—' }}</template>
+          </div>
+          <div class="dim-bar-track kpi-bar-track">
+            <div
+              class="dim-bar-fill"
+              :class="isLeakBusy ? 'scanning' : statusPillClass(leakData?.verdict)"
+              :style="{ width: `${isLeakBusy ? rollingPct(2) : (leakData?.score ?? 0)}%` }"
+            />
           </div>
         </div>
 
@@ -1238,6 +1378,13 @@ onUnmounted(() => {
               AI {{ benchmarkList[0].aiGrade }} ({{ benchmarkList[0].aiScore }}) · {{ benchmarkList[0].avgMs }} ms
             </template>
             <template v-else>{{ t('guard.kpi_bench_hint') }}</template>
+          </div>
+          <div class="dim-bar-track kpi-bar-track">
+            <div
+              class="dim-bar-fill"
+              :class="scanningBenchmark || scanningDeepBench ? 'scanning' : (benchmarkList.length > 0 ? 'ok' : '')"
+              :style="{ width: `${scanningBenchmark || scanningDeepBench ? rollingPct(3) : (benchmarkList[0]?.aiScore ?? 0)}%` }"
+            />
           </div>
         </div>
       </section>
@@ -1285,16 +1432,24 @@ onUnmounted(() => {
 
         <!-- 4 AI Platform Cards -->
         <div class="platform-grid">
-          <div v-for="p in (auditData?.platforms || [])" :key="p.platform" class="ui-panel plat-card">
+          <div v-for="(p, idx) in displayPlatforms" :key="p.platform" class="ui-panel plat-card">
             <div class="plat-head">
               <strong class="plat-name">{{ p.name }}</strong>
-              <span class="ui-badge" :class="statusPillClass(p.status)">{{ p.score }}</span>
+              <span v-if="scanningAll || !auditData" class="ui-badge info">{{ t('guard.checking') }}</span>
+              <span v-else class="ui-badge" :class="statusPillClass(p.status)">{{ p.score }}</span>
+            </div>
+            <div class="dim-bar-track">
+              <div
+                class="dim-bar-fill"
+                :class="scanningAll || !auditData ? 'scanning' : statusPillClass(p.status)"
+                :style="{ width: `${scanningAll || !auditData ? rollingPct(idx) : Math.min(100, p.score)}%` }"
+              />
             </div>
             <div class="plat-meta mono">
-              <span>{{ p.region || '—' }}</span>
-              <span v-if="p.latencyMs > 0">{{ p.latencyMs }} ms</span>
+              <span>{{ scanningAll || !auditData ? t('guard.checking') : (p.region || '—') }}</span>
+              <span v-if="!scanningAll && auditData && p.latencyMs > 0">{{ p.latencyMs }} ms</span>
             </div>
-            <div class="plat-detail t-muted">{{ p.detail }}</div>
+            <div class="plat-detail t-muted">{{ scanningAll || !auditData ? t('guard.checking') : p.detail }}</div>
           </div>
         </div>
 
@@ -1303,44 +1458,50 @@ onUnmounted(() => {
           <div class="ui-panel">
             <div class="ui-panel-head">
               <h3>{{ t('guard.claude_dims_title') }}</h3>
-              <span v-if="auditData?.claude" class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
+              <span v-if="scanningAll || !auditData?.claude" class="ui-badge info">{{ t('guard.checking') }}</span>
+              <span v-else class="ui-badge" :class="gradeBadgeClass(auditData.claude.grade)">
                 {{ auditData.claude.grade }} · {{ auditData.claude.score }}/100
               </span>
             </div>
             <div class="ui-panel-body dim-list">
-              <div v-if="!auditData" class="guard-empty t-muted">{{ scanningAll ? t('guard.scanning') : t('guard.click_scan_hint') }}</div>
-              <div v-for="dim in (auditData?.claude?.dimensions || [])" :key="dim.key" class="dim-row">
+              <div v-for="(dim, idx) in displayDimensions" :key="dim.key" class="dim-row">
                 <div class="dim-head">
                   <div class="dim-title-wrap">
-                    <CheckCircle2 v-if="dim.status === 'ok'" :size="14" class="t-ok" />
+                    <RefreshCw v-if="scanningAll || !auditData" :size="13" class="spin t-muted" />
+                    <CheckCircle2 v-else-if="dim.status === 'ok'" :size="14" class="t-ok" />
                     <AlertTriangle v-else-if="dim.status === 'warn'" :size="14" class="t-warn" />
                     <XCircle v-else :size="14" class="t-err" />
                     <span class="dim-label">{{ dim.label }}</span>
                   </div>
                   <div class="dim-right">
-                    <span v-if="dim.maxScore > 0" class="mono dim-score">{{ dim.score }} / {{ dim.maxScore }}</span>
-                    <span v-else class="ui-badge" :class="statusPillClass(dim.status)">
-                      {{ dim.status === 'ok' ? t('guard.pass') : t('guard.veto') }}
-                    </span>
-                    <button
-                      v-if="dim.fixAction"
-                      class="ui-btn sm ghost"
-                      :disabled="applyingFix"
-                      @click="applyHardening([dim.fixAction])"
-                    >
-                      <Wrench :size="12" />
-                      <span>{{ t('guard.btn_quick_fix') }}</span>
-                    </button>
+                    <span v-if="scanningAll || !auditData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                    <template v-else>
+                      <span v-if="dim.maxScore > 0" class="mono dim-score">{{ dim.score }} / {{ dim.maxScore }}</span>
+                      <span v-else class="ui-badge" :class="statusPillClass(dim.status)">
+                        {{ dim.status === 'ok' ? t('guard.pass') : t('guard.veto') }}
+                      </span>
+                      <button
+                        v-if="dim.fixAction"
+                        class="ui-btn sm ghost"
+                        :disabled="applyingFix"
+                        @click="applyHardening([dim.fixAction])"
+                      >
+                        <Wrench :size="12" />
+                        <span>{{ t('guard.btn_quick_fix') }}</span>
+                      </button>
+                    </template>
                   </div>
                 </div>
-                <div v-if="dim.maxScore > 0" class="dim-bar-track">
+                <div v-if="dim.maxScore > 0 || scanningAll || !auditData" class="dim-bar-track">
                   <div
                     class="dim-bar-fill"
-                    :class="statusPillClass(dim.status)"
-                    :style="{ width: `${Math.min(100, Math.round((dim.score / dim.maxScore) * 100))}%` }"
+                    :class="scanningAll || !auditData ? 'scanning' : statusPillClass(dim.status)"
+                    :style="{
+                      width: `${scanningAll || !auditData ? rollingPct(idx) : (dim.maxScore > 0 ? Math.min(100, Math.round((dim.score / dim.maxScore) * 100)) : 100)}%`
+                    }"
                   />
                 </div>
-                <div class="dim-detail t-muted">{{ dim.detail }}</div>
+                <div class="dim-detail t-muted">{{ scanningAll || !auditData ? t('guard.checking') : dim.detail }}</div>
               </div>
             </div>
           </div>
@@ -1361,33 +1522,34 @@ onUnmounted(() => {
             </div>
             <div class="ui-panel-body fix-list">
               <div
-                v-for="fx in (auditData?.claude?.availableFixes || [])"
+                v-for="fx in displayFixes"
                 :key="fx.id"
                 class="fix-card"
-                :class="{ applied: fx.applied, selected: selectedFixIds.includes(fx.id) }"
-                @click="!fx.applied && toggleFixSelection(fx.id)"
+                :class="{ applied: !scanningAll && auditData && fx.applied, selected: !scanningAll && auditData && selectedFixIds.includes(fx.id) }"
+                @click="!scanningAll && auditData && !fx.applied && toggleFixSelection(fx.id)"
               >
                 <div class="fix-head">
                   <label class="fix-check-label" @click.stop>
                     <input
                       type="checkbox"
-                      :checked="fx.applied || selectedFixIds.includes(fx.id)"
-                      :disabled="fx.applied"
+                      :checked="!scanningAll && !!auditData && (fx.applied || selectedFixIds.includes(fx.id))"
+                      :disabled="scanningAll || !auditData || fx.applied"
                       @change="toggleFixSelection(fx.id)"
                     />
                     <span class="fix-title">{{ fx.title }}</span>
                   </label>
-                  <span class="ui-badge" :class="fx.applied ? 'ok' : 'warn'">
+                  <span v-if="scanningAll || !auditData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                  <span v-else class="ui-badge" :class="fx.applied ? 'ok' : 'warn'">
                     {{ fx.applied ? t('guard.fix_applied') : t('guard.fix_needed') }}
                   </span>
                 </div>
-                <div class="fix-desc t-muted">{{ fx.description }}</div>
+                <div class="fix-desc t-muted">{{ scanningAll || !auditData ? t('guard.checking') : fx.description }}</div>
               </div>
 
               <div class="fix-footer">
                 <button
                   class="ui-btn primary sm"
-                  :disabled="applyingFix || selectedFixIds.length === 0"
+                  :disabled="scanningAll || !auditData || applyingFix || selectedFixIds.length === 0"
                   @click="applyHardening(selectedFixIds)"
                 >
                   <Sparkles :size="13" />
@@ -1417,18 +1579,20 @@ onUnmounted(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="d in (auditData?.claude?.domainAudits || [])" :key="d.domain">
+                <tr v-for="d in displayDomainAudits" :key="d.domain">
                   <td class="mono t-1">{{ d.domain }}</td>
                   <td class="t-muted">{{ d.role }}</td>
-                  <td class="mono">{{ d.routeTarget || '—' }}</td>
-                  <td class="mono">{{ d.dnsUpstream || '—' }}</td>
+                  <td class="mono">{{ scanningAll || !auditData ? t('guard.checking') : (d.routeTarget || '—') }}</td>
+                  <td class="mono">{{ scanningAll || !auditData ? t('guard.checking') : (d.dnsUpstream || '—') }}</td>
                   <td class="mono">
-                    <template v-if="d.liveIp">{{ d.liveIp }} <span v-if="d.liveLoc" class="t-muted">({{ d.liveLoc }}/{{ d.liveColo }})</span></template>
+                    <template v-if="scanningAll || !auditData">{{ t('guard.checking') }}</template>
+                    <template v-else-if="d.liveIp">{{ d.liveIp }} <span v-if="d.liveLoc" class="t-muted">({{ d.liveLoc }}/{{ d.liveColo }})</span></template>
                     <template v-else-if="d.latencyMs">{{ d.latencyMs }} ms</template>
                     <template v-else>—</template>
                   </td>
                   <td>
-                    <span class="ui-badge" :class="statusPillClass(d.status)" :title="d.detail">
+                    <span v-if="scanningAll || !auditData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                    <span v-else class="ui-badge" :class="statusPillClass(d.status)" :title="d.detail">
                       {{ d.consistent && d.status === 'ok' ? t('guard.consistent_ok') : (d.detail || d.status) }}
                     </span>
                   </td>
@@ -1515,24 +1679,35 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <template v-if="purityData">
-          <div class="guard-split">
-            <!-- Identity & Score Profile -->
-            <div class="ui-panel">
-              <div class="ui-panel-head">
-                <h3>{{ t('guard.ip_profile_title') }}</h3>
-                <span class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
-                  {{ purityData.grade }} · {{ purityData.score }} / 100
-                </span>
+        <div class="guard-split">
+          <!-- Identity & Score Profile -->
+          <div class="ui-panel">
+            <div class="ui-panel-head">
+              <h3>{{ t('guard.ip_profile_title') }}</h3>
+              <span v-if="isPurityBusy || !purityData" class="ui-badge info">{{ t('guard.checking') }}</span>
+              <span v-else class="ui-badge" :class="gradeBadgeClass(purityData.grade)">
+                {{ purityData.grade }} · {{ purityData.score }} / 100
+              </span>
+            </div>
+            <div class="ui-panel-body">
+              <div class="dim-bar-track purity-scan-track">
+                <div
+                  class="dim-bar-fill"
+                  :class="isPurityBusy || !purityData ? 'scanning' : statusPillClass(purityData.score >= 80 ? 'ok' : purityData.score >= 60 ? 'warn' : 'err')"
+                  :style="{ width: `${isPurityBusy || !purityData ? rollingPct(0) : purityData.score}%` }"
+                />
               </div>
-              <div class="ui-panel-body">
-                <div class="purity-hero">
-                  <div class="purity-ring-box" :class="gradeBadgeClass(purityData.grade)">
-                    <div class="ring-grade">{{ purityData.grade }}</div>
-                    <div class="ring-score mono">{{ purityData.score }}</div>
-                  </div>
-                  <div class="purity-meta-col">
-                    <div class="purity-ip-line mono">
+              <div class="purity-hero">
+                <div class="purity-ring-box" :class="isPurityBusy || !purityData ? 'info' : gradeBadgeClass(purityData.grade)">
+                  <div class="ring-grade">{{ isPurityBusy || !purityData ? '…' : purityData.grade }}</div>
+                  <div class="ring-score mono">{{ isPurityBusy || !purityData ? t('guard.checking') : purityData.score }}</div>
+                </div>
+                <div class="purity-meta-col">
+                  <div class="purity-ip-line mono">
+                    <template v-if="isPurityBusy || !purityData">
+                      {{ t('guard.checking') }}
+                    </template>
+                    <template v-else>
                       {{ purityData.flag }} {{ purityData.ip }}
                       <span class="ui-badge neutral">IPv{{ purityData.ipVersion }}</span>
                       <span class="ui-badge" :class="purityData.originType === 'native' ? 'ok' : purityData.originType === 'broadcast' ? 'warn' : 'neutral'">
@@ -1541,84 +1716,100 @@ onUnmounted(() => {
                       <span v-if="purityData.fraudScore !== undefined && purityData.fraudScore >= 0" class="ui-badge" :class="purityData.fraudScore >= 60 ? 'err' : purityData.fraudScore >= 25 ? 'warn' : 'ok'">
                         Fraud {{ purityData.fraudScore }}
                       </span>
-                    </div>
-                    <div class="purity-kv-grid">
-                      <div><span class="t-muted">{{ t('guard.field_geo') }}:</span> {{ purityData.country || '—' }} {{ purityData.region }} {{ purityData.city }}</div>
-                      <div><span class="t-muted">{{ t('guard.field_reg_country') }}:</span> <span class="mono">{{ purityData.regCountry || '—' }}</span> (Geo: <span class="mono">{{ purityData.countryCode || '—' }}</span>)</div>
-                      <div><span class="t-muted">{{ t('guard.field_network') }}:</span> {{ networkTypeLabel(purityData.networkType) }}</div>
-                      <div><span class="t-muted">{{ t('guard.field_asn') }}:</span> <span class="mono">{{ purityData.asn || '—' }}</span> {{ purityData.isp }}</div>
-                      <div><span class="t-muted">{{ t('guard.field_rpki') }}:</span> <span class="ui-badge" :class="statusPillClass(purityData.rpkiStatus)">{{ purityData.rpkiStatus }}</span> <span class="mono t-muted">{{ purityData.rpkiPrefix }}</span></div>
-                      <div><span class="t-muted">{{ t('guard.field_tz') }}:</span> <span class="mono">{{ purityData.timezone || '—' }}</span></div>
-                      <div v-if="purityData.ptr" class="kv-full"><span class="t-muted">PTR:</span> <span class="mono">{{ purityData.ptr }}</span></div>
-                    </div>
+                    </template>
                   </div>
-                </div>
-
-                <!-- Scoring Factors -->
-                <div class="factor-list">
-                  <div v-for="f in (purityData.factors || [])" :key="f.key" class="factor-row">
-                    <div class="factor-main">
-                      <span class="ui-badge" :class="statusPillClass(f.severity)">{{ f.delta === 0 ? '+0' : f.delta }}</span>
-                      <span class="factor-label">{{ f.label }}</span>
+                  <div class="purity-kv-grid">
+                    <div><span class="t-muted">{{ t('guard.field_geo') }}:</span> {{ isPurityBusy || !purityData ? t('guard.checking') : `${purityData.country || '—'} ${purityData.region || ''} ${purityData.city || ''}` }}</div>
+                    <div><span class="t-muted">{{ t('guard.field_reg_country') }}:</span> <span class="mono">{{ isPurityBusy || !purityData ? t('guard.checking') : (purityData.regCountry || '—') }}</span></div>
+                    <div><span class="t-muted">{{ t('guard.field_network') }}:</span> {{ isPurityBusy || !purityData ? t('guard.checking') : networkTypeLabel(purityData.networkType) }}</div>
+                    <div><span class="t-muted">{{ t('guard.field_asn') }}:</span> <span class="mono">{{ isPurityBusy || !purityData ? t('guard.checking') : `${purityData.asn || '—'} ${purityData.isp || ''}` }}</span></div>
+                    <div>
+                      <span class="t-muted">{{ t('guard.field_rpki') }}:</span>
+                      <span v-if="isPurityBusy || !purityData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                      <template v-else>
+                        <span class="ui-badge" :class="statusPillClass(purityData.rpkiStatus)">{{ purityData.rpkiStatus }}</span>
+                        <span class="mono t-muted">{{ purityData.rpkiPrefix }}</span>
+                      </template>
                     </div>
-                    <span class="factor-detail t-muted">{{ f.detail }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Scenario Suitability Matrix + DNSBL -->
-            <div class="guard-section-stack">
-              <div class="ui-panel">
-                <div class="ui-panel-head">
-                  <h3>{{ t('guard.scenarios_title') }}</h3>
-                </div>
-                <div class="ui-panel-body scenario-grid">
-                  <div v-for="sc in (purityData.scenarios || [])" :key="sc.scenario" class="scenario-card">
-                    <div class="scenario-head">
-                      <strong>{{ sc.label }}</strong>
-                      <span class="ui-badge" :class="statusPillClass(sc.level)">{{ scenarioLevelLabel(sc.level) }}</span>
-                    </div>
-                    <div class="scenario-reason t-muted">{{ sc.reason }}</div>
+                    <div><span class="t-muted">{{ t('guard.field_tz') }}:</span> <span class="mono">{{ isPurityBusy || !purityData ? t('guard.checking') : (purityData.timezone || '—') }}</span></div>
+                    <div v-if="!isPurityBusy && purityData?.ptr" class="kv-full"><span class="t-muted">PTR:</span> <span class="mono">{{ purityData.ptr }}</span></div>
                   </div>
                 </div>
               </div>
 
-              <div class="ui-panel">
-                <div class="ui-panel-head">
-                  <h3>{{ t('guard.dnsbl_title') }}</h3>
-                  <span class="ui-badge" :class="purityData.dnsblListed === 0 ? 'ok' : 'err'">
-                    {{ purityData.dnsblListed === 0 ? t('guard.dnsbl_all_clean', { n: purityData.dnsblChecked }) : t('guard.dnsbl_hits', { hits: purityData.dnsblListed, total: purityData.dnsblChecked }) }}
-                  </span>
+              <!-- Scoring Factors -->
+              <div class="factor-list">
+                <div v-if="isPurityBusy || !purityData" class="factor-row">
+                  <div class="factor-main">
+                    <span class="ui-badge info">{{ t('guard.checking') }}</span>
+                    <span class="factor-label t-muted">{{ t('guard.kpi_purity_hint') }}</span>
+                  </div>
                 </div>
-                <div class="ui-table-wrap">
-                  <table class="ui-table">
-                    <thead>
-                      <tr>
-                        <th>{{ t('guard.col_list') }}</th>
-                        <th>{{ t('guard.col_category') }}</th>
-                        <th>{{ t('guard.col_status') }}</th>
-                        <th>{{ t('guard.col_latency') }}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="bl in (purityData.dnsblResults || [])" :key="bl.zone">
-                        <td class="t-1">{{ bl.list }}</td>
-                        <td class="mono t-muted">{{ bl.category }}</td>
-                        <td>
-                          <span class="ui-badge" :class="bl.listed ? 'err' : 'ok'">
-                            {{ bl.listed ? `${t('guard.dnsbl_listed')} (${bl.response})` : t('guard.dnsbl_clean') }}
-                          </span>
-                        </td>
-                        <td class="mono t-muted">{{ bl.latencyMs }} ms</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div v-else v-for="f in (purityData.factors || [])" :key="f.key" class="factor-row">
+                  <div class="factor-main">
+                    <span class="ui-badge" :class="statusPillClass(f.severity)">{{ f.delta === 0 ? '+0' : f.delta }}</span>
+                    <span class="factor-label">{{ f.label }}</span>
+                  </div>
+                  <span class="factor-detail t-muted">{{ f.detail }}</span>
                 </div>
               </div>
             </div>
           </div>
-        </template>
+
+          <!-- Scenario Suitability Matrix + DNSBL -->
+          <div class="guard-section-stack">
+            <div class="ui-panel">
+              <div class="ui-panel-head">
+                <h3>{{ t('guard.scenarios_title') }}</h3>
+              </div>
+              <div class="ui-panel-body scenario-grid">
+                <div v-for="sc in displayScenarios" :key="sc.scenario" class="scenario-card">
+                  <div class="scenario-head">
+                    <strong>{{ sc.label }}</strong>
+                    <span v-if="isPurityBusy || !purityData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                    <span v-else class="ui-badge" :class="statusPillClass(sc.level)">{{ scenarioLevelLabel(sc.level) }}</span>
+                  </div>
+                  <div class="scenario-reason t-muted">{{ isPurityBusy || !purityData ? t('guard.checking') : sc.reason }}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ui-panel">
+              <div class="ui-panel-head">
+                <h3>{{ t('guard.dnsbl_title') }}</h3>
+                <span v-if="isPurityBusy || !purityData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                <span v-else class="ui-badge" :class="purityData.dnsblListed === 0 ? 'ok' : 'err'">
+                  {{ purityData.dnsblListed === 0 ? t('guard.dnsbl_all_clean', { n: purityData.dnsblChecked }) : t('guard.dnsbl_hits', { hits: purityData.dnsblListed, total: purityData.dnsblChecked }) }}
+                </span>
+              </div>
+              <div class="ui-table-wrap">
+                <table class="ui-table">
+                  <thead>
+                    <tr>
+                      <th>{{ t('guard.col_list') }}</th>
+                      <th>{{ t('guard.col_category') }}</th>
+                      <th>{{ t('guard.col_status') }}</th>
+                      <th>{{ t('guard.col_latency') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="bl in displayDnsblResults" :key="bl.zone">
+                      <td class="t-1">{{ bl.list }}</td>
+                      <td class="mono t-muted">{{ bl.category }}</td>
+                      <td>
+                        <span v-if="isPurityBusy || !purityData" class="ui-badge info">{{ t('guard.checking') }}</span>
+                        <span v-else class="ui-badge" :class="bl.listed ? 'err' : 'ok'">
+                          {{ bl.listed ? `${t('guard.dnsbl_listed')} (${bl.response})` : t('guard.dnsbl_clean') }}
+                        </span>
+                      </td>
+                      <td class="mono t-muted">{{ isPurityBusy || !purityData ? t('guard.checking') : `${bl.latencyMs} ms` }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- TAB 3: FULL-STACK LEAK DIAGNOSTICS -->
@@ -1632,7 +1823,16 @@ onUnmounted(() => {
             </button>
           </div>
           <div class="ui-panel-body">
-            <div v-if="leakData" class="ui-alert" :class="leakData.verdict === 'possible_leak' ? 'err' : 'ok'">
+            <div v-if="isLeakBusy || !leakData" class="leak-scan-banner">
+              <div class="leak-scan-row">
+                <RefreshCw :size="14" class="spin t-accent" />
+                <span>{{ t('guard.checking') }}</span>
+              </div>
+              <div class="dim-bar-track">
+                <div class="dim-bar-fill scanning" :style="{ width: `${rollingPct(2)}%` }" />
+              </div>
+            </div>
+            <div v-else class="ui-alert" :class="leakData.verdict === 'possible_leak' ? 'err' : 'ok'">
               <ShieldAlert v-if="leakData.verdict === 'possible_leak'" :size="15" />
               <ShieldCheck v-else :size="15" />
               <div>
@@ -1646,16 +1846,16 @@ onUnmounted(() => {
             <div class="leak-cards-grid">
               <div class="leak-box">
                 <div class="leak-box-title">{{ t('guard.leak_ipv4_title') }}</div>
-                <div class="mono t-1">{{ t('dashboard.egress_proxy') }}: {{ leakData?.proxyEgressIp || '—' }} ({{ leakData?.proxyCountry || '—' }})</div>
-                <div class="mono t-muted">{{ t('dashboard.egress_direct') }}: {{ leakData?.directEgressIp || '—' }} ({{ leakData?.directCountry || '—' }})</div>
+                <div class="mono t-1">{{ t('dashboard.egress_proxy') }}: {{ isLeakBusy || !leakData ? t('guard.checking') : `${leakData.proxyEgressIp || '—'} (${leakData.proxyCountry || '—'})` }}</div>
+                <div class="mono t-muted">{{ t('dashboard.egress_direct') }}: {{ isLeakBusy || !leakData ? t('guard.checking') : `${leakData.directEgressIp || '—'} (${leakData.directCountry || '—'})` }}</div>
               </div>
               <div class="leak-box">
                 <div class="leak-box-title">
                   <span>{{ t('guard.leak_ipv6_title') }}</span>
-                  <span class="ui-badge" :class="statusPillClass(leakData?.ipv6LeakStatus)">{{ leakData?.ipv6LeakStatus || '—' }}</span>
+                  <span class="ui-badge" :class="isLeakBusy || !leakData ? 'info' : statusPillClass(leakData?.ipv6LeakStatus)">{{ isLeakBusy || !leakData ? t('guard.checking') : (leakData?.ipv6LeakStatus || '—') }}</span>
                 </div>
-                <div class="mono t-1">{{ leakData?.proxyIpv6 || t('guard.ipv6_none') }}</div>
-                <div class="t-muted t-small">{{ leakData?.ipv6Summary || '—' }}</div>
+                <div class="mono t-1">{{ isLeakBusy || !leakData ? t('guard.checking') : (leakData?.proxyIpv6 || t('guard.ipv6_none')) }}</div>
+                <div class="t-muted t-small">{{ isLeakBusy || !leakData ? t('guard.checking') : (leakData?.ipv6Summary || '—') }}</div>
               </div>
               <div class="leak-box">
                 <div class="leak-box-title">
@@ -2604,11 +2804,57 @@ onUnmounted(() => {
   height: 100%;
   border-radius: 99px;
   background: var(--accent);
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
 }
 
 .dim-bar-fill.ok { background: var(--ok); }
 .dim-bar-fill.warn { background: var(--warn); }
 .dim-bar-fill.err { background: var(--err); }
+
+.dim-bar-fill.scanning {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 0%,
+    var(--accent) 45%,
+    color-mix(in srgb, var(--ok) 75%, var(--accent)) 70%,
+    color-mix(in srgb, var(--accent) 55%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: guardBarRoll 1.8s linear infinite;
+}
+
+@keyframes guardBarRoll {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.kpi-bar-track {
+  margin-top: 8px;
+}
+
+.purity-scan-track {
+  margin-bottom: 12px;
+}
+
+.leak-scan-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+}
+
+.leak-scan-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-weight: var(--fw-medium);
+}
 
 .dim-detail {
   font-size: var(--fs-xs);

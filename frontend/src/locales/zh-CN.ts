@@ -1793,6 +1793,7 @@ const zhCN: Record<string, string> = {
     'guard.subtitle': '纯净 IP 评分 · 全栈防泄漏 · Claude / AI 风控体检 · 节点多维打分',
     'guard.btn_full_scan': '一键全面体检',
     'guard.scanning': '体检扫描中…',
+    'guard.checking': '检测中',
     'guard.kpi_purity': '出口 IP 纯净度',
     'guard.kpi_purity_hint': '点击查看 IP 血统、DNSBL 与 RPKI 详情',
     'guard.kpi_claude': 'Claude / AI 风控分',

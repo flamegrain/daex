@@ -1793,6 +1793,7 @@ const zhTW: Record<string, string> = {
     'guard.subtitle': '純淨 IP 評分 · 全端防洩漏 · Claude / AI 風控體檢 · 節點多維打分',
     'guard.btn_full_scan': '一鍵全面體檢',
     'guard.scanning': '體檢掃描中…',
+    'guard.checking': '檢測中',
     'guard.kpi_purity': '出口 IP 純淨度',
     'guard.kpi_purity_hint': '點擊檢視 IP 血統、DNSBL 與 RPKI 詳情',
     'guard.kpi_claude': 'Claude / AI 風控分',

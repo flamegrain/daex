@@ -1793,6 +1793,7 @@ const ruRU: Record<string, string> = {
     'guard.subtitle': 'Оценка чистоты IP · Проверка утечек · Аудит рисков Claude / AI · Бенчмарк узлов',
     'guard.btn_full_scan': 'Полный аудит',
     'guard.scanning': 'Сканирование…',
+    'guard.checking': 'Проверка…',
     'guard.kpi_purity': 'Чистота выходного IP',
     'guard.kpi_purity_hint': 'Нажмите для просмотра Native/Broadcast, DNSBL и RPKI',
     'guard.kpi_claude': 'Рейтинг Claude / AI',

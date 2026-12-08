@@ -1793,6 +1793,7 @@ const koKR: Record<string, string> = {
     'guard.subtitle': 'IP 순수도 점수 · 전 계층 누출 검사 · Claude / AI 리스크 감사 · 노드 다차원 채점',
     'guard.btn_full_scan': '원클릭 전체 점검',
     'guard.scanning': '검사 중…',
+    'guard.checking': '검사 중',
     'guard.kpi_purity': '출구 IP 순수도',
     'guard.kpi_purity_hint': '클릭하여 네이티브/브로드캐스트, DNSBL, RPKI 확인',
     'guard.kpi_claude': 'Claude / AI 리스크 점수',

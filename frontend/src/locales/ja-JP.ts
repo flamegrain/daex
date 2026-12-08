@@ -1793,6 +1793,7 @@ const jaJP: Record<string, string> = {
     'guard.subtitle': 'IP純度スコア · 全層リーク検査 · Claude / AIリスク評価 · ノード多角採点',
     'guard.btn_full_scan': '一括フル診断',
     'guard.scanning': 'スキャン中…',
+    'guard.checking': '検出中',
     'guard.kpi_purity': '出口IP純度',
     'guard.kpi_purity_hint': 'クリックしてネイティブ判定・DNSBL・RPKIを確認',
     'guard.kpi_claude': 'Claude / AIリスク点',
