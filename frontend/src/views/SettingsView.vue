@@ -33,6 +33,7 @@ import { theme, lang, applyTheme, setLang, t, LOCALE_REGISTRY, type ThemeMode, t
 import { toast, askConfirm } from '../composables/useToast'
 import ConfigDiffModal from '../components/ConfigDiffModal.vue'
 import TailscalePanel from '../components/settings/TailscalePanel.vue'
+import HardwareVaultPanel from '../components/settings/HardwareVaultPanel.vue'
 import { apiFetch } from '../utils/apiClient'
 
 interface WebUIUserInfo {
@@ -869,6 +870,9 @@ onMounted(() => {
 
       <!-- Section 2.5: Tailscale / Headscale Remote Mesh & Safe dae Coexistence -->
       <TailscalePanel @security-sync="(v) => { allowTailscale = v }" />
+
+      <!-- Section 2.6: Phase 3 Anti-Loss PIN Vault, E2E Cloud Sync & Hardware Switch/LED -->
+      <HardwareVaultPanel />
 
       <!-- Section 3: Configuration Auto Backup Strategy -->
       <section class="settings-card">

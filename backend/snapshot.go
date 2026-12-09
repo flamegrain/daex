@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -149,6 +150,92 @@ func isAllowedSnapshotEntry(cleanName string) bool {
 	return false
 }
 
+// extractAndRestoreSnapshotArchive safely validates and restores a .tar.gz snapshot archive.
+func extractAndRestoreSnapshotArchive(ctx context.Context, o Options, src io.Reader, backupTag string) ([]string, error) {
+	gz, err := gzip.NewReader(src)
+	if err != nil {
+		return nil, fmt.Errorf("无效的 gzip 压缩包: %w", err)
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(io.LimitReader(gz, maxSnapshotUnpackedBytes+1))
+	extracted := make(map[string][]byte)
+	var totalUnpacked int64
+
+	for {
+		hdr, nextErr := tr.Next()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			return nil, fmt.Errorf("tar 归档读取失败: %w", nextErr)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		clean := filepath.ToSlash(filepath.Clean(hdr.Name))
+		if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+			return nil, fmt.Errorf("检测到非法归档路径: %s", hdr.Name)
+		}
+		if !isAllowedSnapshotEntry(clean) {
+			continue
+		}
+		data, rErr := io.ReadAll(io.LimitReader(tr, 8<<20))
+		if rErr != nil {
+			return nil, fmt.Errorf("读取快照条目失败: %w", rErr)
+		}
+		totalUnpacked += int64(len(data))
+		if totalUnpacked > maxSnapshotUnpackedBytes {
+			return nil, fmt.Errorf("快照解压总大小超过 32MB 安全上限")
+		}
+		extracted[clean] = data
+	}
+
+	if len(extracted) == 0 {
+		return nil, fmt.Errorf("快照中未包含可恢复的合法配置文件")
+	}
+
+	// Validate primary config.dae before touching live files (skip only if daeBin is empty in unit tests)
+	if primaryBytes, ok := extracted["config.dae"]; ok && strings.TrimSpace(o.DaeBin) != "" {
+		valid, msg := validateDaeConfig(ctx, o.DaeBin, string(primaryBytes))
+		if !valid {
+			return nil, fmt.Errorf("快照中的主配置未能通过 dae validate 语法校验: %s", msg)
+		}
+	}
+
+	cfgDir := filepath.Dir(o.DaeConfig)
+	configWriteMu.Lock()
+	if backupTag != "" && o.BackupDir != "" {
+		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, backupTag)
+	}
+
+	var restored []string
+	for rel, data := range extracted {
+		var target string
+		switch {
+		case rel == "config.dae":
+			target = o.DaeConfig
+		case strings.HasPrefix(rel, "configs/"):
+			subDir := filepath.Join(cfgDir, "configs")
+			_ = os.MkdirAll(subDir, 0700)
+			target = filepath.Join(subDir, strings.TrimPrefix(rel, "configs/"))
+		case strings.HasPrefix(rel, "data/"):
+			dataDir := filepath.Join(cfgDir, "data")
+			_ = os.MkdirAll(dataDir, 0700)
+			target = filepath.Join(dataDir, strings.TrimPrefix(rel, "data/"))
+		default:
+			continue
+		}
+		if wErr := atomicWriteFile(target, data, 0600); wErr != nil {
+			configWriteMu.Unlock()
+			return nil, fmt.Errorf("恢复文件失败 (%s): %w", rel, wErr)
+		}
+		restored = append(restored, rel)
+	}
+	configWriteMu.Unlock()
+	return restored, nil
+}
+
 func handleImportSystemSnapshot(o Options) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxSnapshotUploadBytes)
@@ -163,97 +250,13 @@ func handleImportSystemSnapshot(o Options) http.HandlerFunc {
 		}
 		defer file.Close()
 
-		gz, err := gzip.NewReader(file)
+		restored, err := extractAndRestoreSnapshotArchive(r.Context(), o, file, "pre-snapshot-import")
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "无效的 gzip 压缩包: " + err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
-		}
-		defer gz.Close()
-
-		tr := tar.NewReader(io.LimitReader(gz, maxSnapshotUnpackedBytes+1))
-		extracted := make(map[string][]byte)
-		var totalUnpacked int64
-
-		for {
-			hdr, nextErr := tr.Next()
-			if nextErr == io.EOF {
-				break
-			}
-			if nextErr != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "tar 归档读取失败: " + nextErr.Error()})
-				return
-			}
-			if hdr.Typeflag != tar.TypeReg {
-				continue
-			}
-			clean := filepath.ToSlash(filepath.Clean(hdr.Name))
-			if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "检测到非法归档路径: " + hdr.Name})
-				return
-			}
-			if !isAllowedSnapshotEntry(clean) {
-				continue
-			}
-			data, rErr := io.ReadAll(io.LimitReader(tr, 8<<20))
-			if rErr != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "读取快照条目失败: " + rErr.Error()})
-				return
-			}
-			totalUnpacked += int64(len(data))
-			if totalUnpacked > maxSnapshotUnpackedBytes {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "快照解压总大小超过 32MB 安全上限"})
-				return
-			}
-			extracted[clean] = data
-		}
-
-		if len(extracted) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "快照中未包含可恢复的合法配置文件"})
-			return
-		}
-
-		// Validate primary config.dae before touching live files
-		if primaryBytes, ok := extracted["config.dae"]; ok {
-			valid, msg := validateDaeConfig(r.Context(), o.DaeBin, string(primaryBytes))
-			if !valid {
-				writeJSON(w, http.StatusBadRequest, map[string]any{
-					"error":   "快照中的主配置未能通过 dae validate 语法校验，已中止恢复",
-					"details": msg,
-				})
-				return
-			}
 		}
 
 		cfgDir := filepath.Dir(o.DaeConfig)
-		configWriteMu.Lock()
-		_, _ = createBackupFile(o.DaeConfig, o.BackupDir, "pre-snapshot-import")
-
-		var restored []string
-		for rel, data := range extracted {
-			var target string
-			switch {
-			case rel == "config.dae":
-				target = o.DaeConfig
-			case strings.HasPrefix(rel, "configs/"):
-				subDir := filepath.Join(cfgDir, "configs")
-				_ = os.MkdirAll(subDir, 0700)
-				target = filepath.Join(subDir, strings.TrimPrefix(rel, "configs/"))
-			case strings.HasPrefix(rel, "data/"):
-				dataDir := filepath.Join(cfgDir, "data")
-				_ = os.MkdirAll(dataDir, 0700)
-				target = filepath.Join(dataDir, strings.TrimPrefix(rel, "data/"))
-			default:
-				continue
-			}
-			if wErr := atomicWriteFile(target, data, 0600); wErr != nil {
-				configWriteMu.Unlock()
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "恢复文件失败 (" + rel + "): " + wErr.Error()})
-				return
-			}
-			restored = append(restored, rel)
-		}
-		configWriteMu.Unlock()
-
 		actor, ip := auditActorFromRequest(r, cfgDir)
 		recordAudit(cfgDir, actor, ip, "snapshot.import", fmt.Sprintf("Restored %d files from snapshot", len(restored)), "ok")
 

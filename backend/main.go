@@ -169,6 +169,8 @@ func main() {
 	startRoutingScheduleWatcher(ctx, o)
 	startAIGuardPatrolWatcher(ctx, o)
 	startTailscaleGuardWatcher(ctx, o)
+	applyVaultColdStartGuard(ctx, o)
+	startHardwareDaemon(ctx, o)
 	if isConntrackAcctEnabled() {
 		go func() {
 			ctCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
