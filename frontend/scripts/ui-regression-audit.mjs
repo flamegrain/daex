@@ -35,6 +35,10 @@ if (OUT_DIR) {
   }
 }
 
+const chromeEnv = { ...process.env }
+delete chromeEnv.DBUS_SESSION_BUS_ADDRESS
+delete chromeEnv.DBUS_SYSTEM_BUS_ADDRESS
+
 const chrome = spawn(
   chromeBin,
   [
@@ -45,13 +49,23 @@ const chrome = spawn(
     '--disable-dev-shm-usage',
     '--no-first-run',
     '--no-default-browser-check',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-default-apps',
+    '--disable-extensions',
+    '--disable-sync',
+    '--disable-features=MediaRouter,Translate,OptimizationHints',
+    '--metrics-recording-only',
+    '--mute-audio',
+    '--password-store=basic',
+    '--use-mock-keychain',
     `--user-data-dir=${userDataDir}`,
     '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${PORT}`,
     '--window-size=1440,900',
     'about:blank'
   ],
-  { stdio: ['ignore', 'ignore', 'pipe'] }
+  { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv }
 )
 
 let chromeStderr = ''
@@ -67,22 +81,39 @@ chrome.on('exit', (code, signal) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function waitForCDP() {
-  for (let i = 0; i < 60; i++) {
+  const timeoutMs = Number(process.env.CDP_TIMEOUT_MS || 45000)
+  const deadline = Date.now() + timeoutMs
+  let cdpHttpReady = false
+  while (Date.now() < deadline) {
     if (chromeExited) {
       throw new Error(`Chromium (${chromeBin}) exited prematurely (${JSON.stringify(chromeExited)}):\n${chromeStderr.trim()}`)
     }
     for (const endpoint of ['/json/list', '/json']) {
       try {
-        const res = await fetch(`http://127.0.0.1:${PORT}${endpoint}`)
+        const res = await fetch(`http://127.0.0.1:${PORT}${endpoint}`, { signal: AbortSignal.timeout(1500) })
         if (!res.ok) continue
+        cdpHttpReady = true
         const pages = await res.json()
         const page = pages.find((p) => p.type === 'page')
         if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl
       } catch (_) {}
     }
+    // In newer --headless=new builds, CDP HTTP may be ready before a blank page target exists
+    if (cdpHttpReady) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, {
+          method: 'PUT',
+          signal: AbortSignal.timeout(1500)
+        })
+        if (res.ok) {
+          const page = await res.json()
+          if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl
+        }
+      } catch (_) {}
+    }
     await sleep(250)
   }
-  throw new Error(`Chromium CDP failed to start (${chromeBin} on port ${PORT}):\n${chromeStderr.trim()}`)
+  throw new Error(`Chromium CDP failed to start after ${timeoutMs}ms (${chromeBin} on port ${PORT}):\n${chromeStderr.trim()}`)
 }
 
 class CDP {
