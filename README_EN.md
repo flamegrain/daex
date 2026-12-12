@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.4.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/RAM-~6.8MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
@@ -120,6 +120,12 @@ Hardware MAC-based per-device routing (`Proxy Group` / `Force Direct` / `Block` 
 
 ## 🌟 Key Features
 
+- 🚀 **v2.4.0 daeX OS Platform Evolution (Dual-Runtime, Simple Mode, Network Hub, Anti-Loss Vault & Interactive Wizard)**:
+  - **Dual-Runtime & 256MB Low-Memory Engine (Phase 1)**: Auto-detects `systemd` and OpenWrt `procd` / `ubus` / `logread`; adds `-low-mem auto` (streaming GeoSite lookup + `GOMEMLIMIT=48MiB`) and online switching between **Lite GeoData (~1.5MB)** and Full GeoData (~28MB).
+  - **Router Network Hub, Simple Mode & Streamlined Navigation (Phase 2)**: New **Network Center (`#/network`)** for WAN, Hotel WISP with 3-minute Captive Portal Bypass, local Wi-Fi AP with QR code, and LAN/DHCP; global **Simple / Pro Mode** switcher; compact 4-group sidebar IA; instant full-form Exit Guard layout with smooth rolling progress bars.
+  - **Anti-Loss PIN Vault, E2E WebDAV Cloud Sync & Hardware Switch/LED (Phase 3)**: Pure-Go PBKDF2-SHA256 + AES-256-GCM credential vault with cold-start auto-lock (scrubbing plaintext nodes into safe direct mode), encrypted WebDAV cloud snapshot push/pull, and native router GPIO switch / sysfs LED integration.
+  - **Tailscale / Headscale Mesh & Anti-Outage Guard**: One-click Tailscale/Headscale orchestration with automatic `dae` bypass rules for `tailscale0` and DERP/STUN traffic.
+  - **5-Step Interactive TUI Installer (`install.sh`)**: Works seamlessly via `curl | sudo bash` (dual `systemd`/`procd` detection, role, port, low-memory engine, GeoData profile, and optional `dae` core install), auto-entering a 7-item maintenance menu on existing installations while supporting `--dry-run` and `-y` unattended deployments.
 - 📈 **v2.3.0 BYOK Commercial Threat Intel + 30-Day History & SLA Reports + Deep Landing Probe**:
   - **BYOK Commercial Threat Intelligence (AbuseIPDB / IPInfo / IPQualityScore)**: Optional zero-lock-in connectors storing keys locally (`0600`, masked in UI) to fuse commercial fraud scores, 90-day abuse reports, and ASN privacy flags directly into IP purity scoring with per-provider live testing.
   - **30-Day Egress IP Archive, Risk Trend & Node SLA Leaderboard (`#/guard` → 30d History & SLA)**: Dependency-free 30-day persistent archive with 7D/30D windowing, dual Purity vs Claude risk SVG trend chart, unique egress IP change history, node uptime/P95/peak-hour SLA leaderboard, and one-click **CSV report export**.
@@ -204,20 +210,22 @@ Hardware MAC-based per-device routing (`Proxy Group` / `Force Direct` / `Block` 
 
 ## ⚡ Automated Installation
 
-### 1. One-Line Online Install (Recommended)
+### 1. Interactive One-Line Online Install (Recommended)
 
-Run the following command on your Linux server (root privileges required):
+Run the following command on your Linux server or OpenWrt router (root privileges required) to launch the **5-step interactive setup wizard** (auto-detects `systemd` / OpenWrt `procd`, arch, NICs, and RAM; opens a 7-item maintenance menu if already installed):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
 ```
 
-### 2. Custom Parameters Install
+> **Tip**: Append `-s -- -y` for unattended installs, or `-s -- --dry-run -y` to preview the plan without modifying the host.
 
-Customize listen port or specify an existing dae configuration path:
+### 2. Custom / Unattended Parameters Install
+
+Customize port, gateway role, low-memory mode, or GeoData profile non-interactively:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash -s -- -y --port 9091 --role bypass --low-mem auto --geodata lite
 ```
 
 ### 3. Install from Source Clone
@@ -246,7 +254,7 @@ docker compose logs -f daex
 Or run directly with `docker run`:
 
 ```bash
-docker build -t daex:v2.3.0 .
+docker build -t daex:v2.4.0 .
 
 docker run -d \
   --name daex \
@@ -259,7 +267,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.3.0
+  daex:v2.4.0
 ```
 
 > **Volume Notes**:
@@ -301,7 +309,12 @@ sudo ./install.sh [command] [options]
 | `--host <HOST>` | `0.0.0.0` | WebUI bind address |
 | `--config <PATH>` | *Auto-detected* | Path to dae configuration file |
 | `--bin <PATH>` | `/usr/local/bin/dae` | Path to dae binary |
-| `--service <NAME>` | `dae` | Name of underlying dae systemd service |
+| `--service <NAME>` | `dae` | Name of underlying dae service (`systemd` / `procd`) |
+| `--role <ROLE>` | `bypass` | Deployment role (`bypass` / `router` / `host`) |
+| `--low-mem <MODE>` | `auto` | Low-memory mode (`auto` / `on` / `off`; auto when RAM ≤ 384MB) |
+| `--geodata <PROFILE>` | `auto` | GeoData bundle (`auto` / `lite` ~1.5MB / `full` ~28MB) |
+| `--install-dae` | `false` | Also download and install latest `dae` core & GeoData |
+| `--dry-run` | `false` | Preview detection & install plan without making changes |
 | `--no-start` | `false` | Do not immediately start service after installation |
 | `-y, --yes` | `false` | Non-interactive silent installation |
 

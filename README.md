@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.3.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.4.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/RAM-~6.8MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Language-Go%20%7C%20Vue3%20%7C%20TypeScript-blue.svg" alt="Language" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
@@ -120,6 +120,12 @@
 
 ## 🌟 核心功能特性
 
+- 🚀 **v2.4.0 daeX OS 底座演进（双运行时 + 极简模式 + 联网中心 + 防丢保险箱 + 交互式向导）**：
+  - **双运行时与 256MB 低内存引擎（Phase 1）**：自动识别 `systemd` 与 OpenWrt `procd` / `ubus` / `logread` 双运行时；内置 `-low-mem auto`（低内存自动流式查 GeoSite + `GOMEMLIMIT=48MiB`）及 **Lite 轻量规则库（~1.5MB）** / Full 全量规则库在线切换。
+  - **路由器联网底座、极简模式与四字导航重构（Phase 2）**：新增 **联网中心（`#/network`）**（WAN / 酒店 WISP 3 分钟认证穿透 / 本地 Wi-Fi AP 与扫码连网 / LAN & DHCP）；支持 **极简模式 / 专业模式** 一键切换；侧边栏收敛为 4 组 10 项规范四字导航；出口风控（`#/guard`）升级为秒出完整表单与平滑滚动进度条体验。
+  - **防丢 PIN 保险箱、WebDAV 端到端云同步与物理开关/LED（Phase 3）**：纯 Go 标准库 PBKDF2-SHA256 + AES-256-GCM 节点保险箱（冷启动自动上锁并抹除明文节点回退安全直连）、加密快照 WebDAV 一键云推送/拉取，以及路由器物理拨动开关与 LED 状态灯原生联动。
+  - **Tailscale / Headscale 异地组网与防断网守护**：一键安装编排 Tailscale / Headscale，自动在 `dae` 侧放行 `tailscale0` 与 DERP/STUN 流量避免透明代理断联。
+  - **5 步交互式终端安装向导（`install.sh`）**：支持 `curl | sudo bash` 交互式引导（配置角色、端口、低内存模式、GeoData 规格与 `dae` 核心安装），已安装主机自动进入 7 项维护菜单，完整支持 `--dry-run` 与 `-y` 静默部署。
 - 📈 **v2.3.0 商业威胁情报源 (BYOK) + 30 天历史 SLA 报表 + 深度落地扫描与 Top-3 纯净 AI 组**：
   - **BYOK 商业威胁情报源（AbuseIPDB / IPInfo / IPQualityScore）**：零强制成本，按需填入自有 API Key（本机 `0600` 权限落盘，界面严格脱敏展示），自动并发融合欺诈分（Fraud Score）、90 天举报记录与 ASN/VPN/Hosting 隐私信号进纯净度评分，并支持单源在线测试。
   - **30 天出口 IP 变更档案、风控趋势图与节点 SLA 排行榜（`#/guard` → 30天历史与 SLA）**：无外置依赖轻量化 30 天持久化归档，支持 7/30 天切换、纯净度 vs Claude 风险双曲线 SVG 趋势图、独立出口 IP 变更史、节点可用率/P95/晚高峰均延 SLA 榜单与一键 **CSV 报表导出**。
@@ -204,23 +210,23 @@
 
 ## ⚡ 自动化安装与部署 (一键安装)
 
-### 1. 在线一键安装 (推荐)
+### 1. 在线交互式一键安装 (推荐)
 
-在 Linux 服务器（需 root 权限）上执行以下单行命令，脚本将自动识别硬件架构并配置 systemd 守护进程：
+在 Linux 服务器或 OpenWrt 路由器（需 root 权限）上执行以下单行命令，将自动启动 **5 步交互式配置向导**（自动识别 `systemd` / OpenWrt `procd`、架构、网卡与内存，并可一并安装 `dae` 核心与 Lite/Full 规则库；已安装主机自动进入 7 项维护菜单）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
 ```
 
-> **提示**：如果中国大陆地区访问 GitHub 较慢，可通过 Git 镜像或克隆源码执行。
+> **提示**：如需非交互式静默部署，可追加 `-s -- -y`；先预演检查可追加 `-s -- --dry-run -y`。
 
-### 2. 自定义参数安装
+### 2. 自定义参数 / 静默安装
 
-支持在安装命令后追加自定义参数（例如自定义端口、指定 dae 配置文件路径）：
+支持在安装命令后追加自定义参数（例如自定义端口、角色、低内存模式、规则库规格）：
 
 ```bash
-# 自定义监听端口 9091 并指定 dae 配置文件
-curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | bash -s -- --port 9091 --config /usr/local/etc/dae/config.dae
+# 静默安装：自定义端口 9091、旁路由模式、自动低内存优化、Lite 轻量规则库
+curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash -s -- -y --port 9091 --role bypass --low-mem auto --geodata lite
 ```
 
 ### 3. 从源码目录就地安装
@@ -253,7 +259,7 @@ docker compose logs -f daex
 或使用 `docker run` 手动运行：
 
 ```bash
-docker build -t daex:v2.3.0 .
+docker build -t daex:v2.4.0 .
 
 docker run -d \
   --name daex \
@@ -266,7 +272,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.3.0
+  daex:v2.4.0
 ```
 
 > **挂载说明**：
@@ -308,7 +314,12 @@ sudo ./install.sh [命令] [选项]
 | `--host <HOST>` | `0.0.0.0` | WebUI 监听地址 |
 | `--config <PATH>` | *自动探测* | dae 配置文件路径（如未指定则自动检测已有系统配置） |
 | `--bin <PATH>` | `/usr/local/bin/dae` | dae 核心程序绝对路径 |
-| `--service <NAME>` | `dae` | 底层管理的 dae systemd 服务名称 |
+| `--service <NAME>` | `dae` | 底层管理的 dae 服务名称（兼容 systemd / procd） |
+| `--role <ROLE>` | `bypass` | 部署角色（`bypass` 旁路由 / `router` 主路由 / `host` 本机） |
+| `--low-mem <MODE>` | `auto` | 低内存模式（`auto` / `on` / `off`，内存 ≤ 384MB 自动开启） |
+| `--geodata <PROFILE>` | `auto` | 规则库规格（`auto` / `lite` ~1.5MB / `full` ~28MB） |
+| `--install-dae` | `false` | 同步下载并安装最新版 `dae` 核心与 GeoData |
+| `--dry-run` | `false` | 仅预演探测与输出计划，不修改系统文件 |
 | `--no-start` | `false` | 安装完成后不立即拉起服务 |
 | `-y, --yes` | `false` | 非交互式静默安装 |
 
