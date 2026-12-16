@@ -10,7 +10,7 @@
 
 <p align="center">
   A single-binary Web console that turns <code>dae</code> into a plug-and-play transparent gateway.<br />
-  Zero runtime dependencies, ~5 MB startup RAM, runs from 256MB travel routers to N100 mini-PCs—with built-in <b>IP Purity checks</b>, <b>Claude Anti-Ban Kill-Switch</b>, <b>30s auto-rollback</b>, and <b>per-MAC device routing</b>.
+  Zero runtime dependencies, ~5 MB startup RAM, runs from 256MB travel routers to N100 mini-PCs—with built-in <b>MosDNS v5 Management</b>, <b>IP Purity checks</b>, <b>Claude Anti-Ban Kill-Switch</b>, <b>30s auto-rollback</b>, and <b>per-MAC device routing</b>.
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.4.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.5.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Startup%20RAM-~5MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Stack-Go%20%7C%20Vue3-blue.svg" alt="Stack" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
@@ -27,7 +27,7 @@
 </p>
 
 ```bash
-# Linux / Armbian / OpenWrt — launches a 5-step interactive installer (can install dae core too)
+# Linux / Armbian / OpenWrt — launches a 5-step interactive installer (can install dae core & MosDNS too)
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
 ```
 
@@ -44,6 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 | Real-World Pain | What daeX Does |
 | :--- | :--- |
 | **One typo in `config.dae` locks you out** | Visual editor + line-by-line diff + `dae validate` pre-check, plus a **30-second Safe Apply** countdown that rolls back automatically if you lose access. |
+| **DNS pollution, ad spam & DNS loops when pairing MosDNS with `dae`** | Full visual **MosDNS v5 Manager**: supports `dae_upstream` (auto-links `config.dae` upstream with `pname(mosdns) && l4proto(udp) && dport(53) -> must_direct` anti-loop guard) and `dae_frontend` local cache frontend; ships with 8 rule lists, 215k+ adblock & GeoData auto-updates, Prometheus + Top-10 live stats, and automatic rollback on bad YAML. |
 | **Claude / OpenAI accounts get flagged out of nowhere** | Catches split OAuth refreshes (`platform.claude.com`), silent node switching, and blacklisted datacenter IPs. One click pins `fixed(0)`, blocks QUIC/UDP 443, forces remote encrypted DNS, and trips a Fail-Closed Kill-Switch on redlines. |
 | **Everyone on the LAN wants different routing** | Assign rules per hardware MAC (clean AI group for work laptops, direct for TVs, 30-min temp bypass for guests) and flip into **Simple Mode** when non-technical users open it on their phone. |
 | **256MB travel routers & hotel Wi-Fi** | Works on both `systemd` and OpenWrt `procd`. Auto-enables low-memory mode + **1.5 MB Lite GeoData** under 384MB RAM, handles hotel captive portals with a 3-min bypass, and locks plaintext nodes behind a cold-start **PIN Vault** + encrypted WebDAV sync. |
@@ -52,6 +53,25 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 ---
 
 ## Screenshots
+
+### MosDNS v5 Smart DNS & Deep `dae` Integration (`#/mosdns`, New in v2.5.0)
+Skip hand-writing hundreds of lines of YAML or fighting DNS loops between MosDNS and `dae`. `daeX` ships a complete visual **MosDNS v5 control plane** (dual `systemd` + OpenWrt `procd` support):
+- **3 `dae` Integration Modes + 6-Point One-Click Verification**: Choose **As `dae` DNS Upstream** (auto-updates `config.dae` and injects a UDP/53 anti-loop guard), **Local Cache Frontend -> `dae` Transparent Split**, or **Standalone**. Verify service health, `dae` linkage, domestic/foreign resolution, 0 ms lazy cache hits, and Prometheus metrics in one click.
+- **Full Preset Controls & Auto-Rollback**: Configure basic/advanced options (lazy cache persistence, TTL clamping, Type 65/AAAA/DoH canary blocking, Apple CN optimization, Cloudflare preferred IPs, and HTTP API on `127.0.0.1:8338`) or edit custom YAML directly—with automatic rollback if MosDNS fails startup validation.
+- **Live Stats Dashboard, 8 Rule Lists & Scheduled GeoData**: Track live QPS, block rate, cache hit rate, and latency sparklines, Top-10 queried/blocked/client leaderboards, and filterable live query logs; edit Whitelist, Blocklist, Greylist, DDNS, Hosts, Redirect, PTR Blocklist, and Streaming rules online; schedule automatic GeoIP, GeoSite, and 215k+ adblock database updates.
+
+<p align="center">
+  <img src="docs/screenshots/en/mosdns-settings.png" width="100%" alt="MosDNS v5 Settings & 6-Point dae Integration Report" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/mosdns-stats.png" width="100%" alt="MosDNS Live Statistics, Top-10 Leaderboards & Query Logs" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/mosdns-rules.png" width="100%" alt="MosDNS 8 Custom Rule Lists Editor" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/en/mosdns-geodata.png" width="100%" alt="MosDNS GeoIP, GeoSite & Adblock Auto-Updater" />
+</p>
 
 ### IP Purity & Claude Anti-Ban Guard (`#/guard`)
 Scores your current egress or any public IP from 0 to 100 (Native vs Broadcast RIR check, 6 public DNSBL lists, BGP RPKI, plus optional BYOK keys for AbuseIPDB / IPInfo / IPQualityScore). Runs a 6-point audit tailored for Claude / Claude Code and lets you apply every fix in one click.
@@ -143,6 +163,13 @@ No need to hand-write `mac('...')` rules. See live per-device traffic, active co
 - **Rule / Global / Direct Mode Switch**: Flip runtime modes from the header bar; switching back to Rule mode restores your exact original ruleset.
 - **Simple / Pro View Toggle**: Clean 4-card overview for everyday use, full power-user UI one click away, plus installable mobile PWA support.
 
+### MosDNS v5 Smart DNS & `dae` Integration (New in v2.5.0)
+- **One-Click Install & Dual-Runtime Lifecycle**: Install official MosDNS v5 (`amd64` / `arm64` / `armv7`) directly from `install.sh` (`--install-mosdns`) or inside the WebUI, managed natively via `systemd` or OpenWrt `procd`.
+- **Loop-Free `dae` Linkage**: Switch between `dae_upstream` (auto-synced `config.dae` + UDP/53 anti-loop guard), `dae_frontend` (local cache/adblock frontend passing misses to `dae`), and `standalone`, with a built-in 6-point integration verifier.
+- **Preset + Custom YAML & 8 Custom Rule Lists**: Dynamic domestic/remote DoH/DoT/UDP upstreams, lazy cache persistence, Apple CN optimization, Cloudflare preferred IPs, Type 65/AAAA/DoH canary blocking, plus online editors for Whitelist, Blocklist, Greylist, DDNS, Hosts, Redirect, PTR Blocklist, and Streaming lists.
+- **Prometheus Telemetry & Real-Time Query Audit**: Scrapes `/metrics` and tails `query_summary` logs for live QPS/block/cache/latency sparklines, Top-10 leaderboards, searchable query logs, one-click live cache flush, and automatic log size rotation.
+- **Scheduled GeoIP / GeoSite / Adblock Updates**: Daily/weekly automated updates for `geoip_cn.txt`, `geosite_cn.txt`, `geosite_geolocation-!cn.txt`, `geosite_apple_cn.txt`, and `geosite_category-ads-all.txt` with optional GitHub proxy mirrors.
+
 ### Egress Guard & Node Ranking
 - **IP Purity Engine**: Cross-checks multi-source GeoIP, RIR/RDAP Native vs Broadcast status, 6 DNSBL blacklists, and BGP RPKI, with optional BYOK AbuseIPDB / IPInfo / IPQualityScore keys stored locally (`0600`).
 - **Claude / AI Risk Audit & Hardening**: Checks region redlines, full-domain consistency (including `platform.claude.com`), group pinning (`fixed`), Anthropic UDP/443 QUIC blocking, and DNS/IPv6/WebRTC leaks, then fixes them atomically.
@@ -162,7 +189,7 @@ No need to hand-write `mac('...')` rules. See live per-device traffic, active co
 
 ### Security & Localization
 - **Locked Down by Default**: HttpOnly session cookies, salted iterative password hashing, one-click **LAN-Only (RFC1918)** guard, native `-tls-cert` / `-tls-key` HTTPS, admin audit log, RBAC sub-accounts (`viewer` / `operator`), and multi-gateway switching.
-- **6 Built-In Languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Русский (2,175 keys with 100% CI-enforced parity), lazy-loaded per locale.
+- **6 Built-In Languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Русский (2,372 keys with 100% CI-enforced parity), lazy-loaded per locale.
 
 ---
 
@@ -170,7 +197,7 @@ No need to hand-write `mac('...')` rules. See live per-device traffic, active co
 
 ### 1. Interactive One-Line Install (Recommended)
 
-Requires `root`. First run launches the **5-step setup wizard** (role, port, low-memory mode, GeoData bundle, and optional `dae` core installation); re-running on an existing host opens a **7-item maintenance menu**:
+Requires `root`. First run launches the **5-step setup wizard** (role, port, low-memory mode, GeoData bundle, and optional `dae` core + **MosDNS v5** installation); re-running on an existing host opens an **8-item maintenance menu**:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
@@ -185,9 +212,9 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 ### 2. Unattended Install
 
 ```bash
-# Bypass gateway, port 9091, auto low-memory engine, Lite GeoData
+# Bypass gateway, port 9091, auto low-memory engine, Lite GeoData + MosDNS v5 linked to dae
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash -s -- \
-  -y --port 9091 --role bypass --low-mem auto --geodata lite
+  -y --port 9091 --role gateway --low-mem auto --geodata lite --install-mosdns --mosdns-mode dae_upstream --mosdns-port 5335
 ```
 
 ### 3. Install from Source Clone
@@ -209,7 +236,7 @@ docker compose up -d --build
 Or run with `docker run`:
 
 ```bash
-docker build -t daex:v2.4.0 .
+docker build -t daex:v2.5.0 .
 
 docker run -d \
   --name daex \
@@ -222,7 +249,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.4.0
+  daex:v2.5.0
 ```
 
 > For full host `systemd` lifecycle control (`reload` / `restart` of `dae`), the native single-binary install (Method 1) is simpler.
@@ -272,6 +299,9 @@ sudo ./install.sh [command] [options]
 | `--low-mem <MODE>` | `auto` | Low-memory mode: `auto` / `on` / `off` (auto at ≤ 384MB RAM) |
 | `--geodata <PROFILE>` | `auto` | GeoData bundle: `auto` / `lite` (~1.5MB) / `full` (~28MB) |
 | `--install-dae` | `false` | Also download and install latest `dae` core & GeoData |
+| `--install-mosdns` | `false` | Also download, install & configure MosDNS v5 (`systemd` / `procd`) |
+| `--mosdns-port <PORT>` | `5335` | MosDNS listen port (defaults to `53` in `dae_frontend` mode) |
+| `--mosdns-mode <MODE>` | `dae_upstream` | MosDNS & `dae` integration mode: `dae_upstream` / `dae_frontend` / `standalone` |
 | `--dry-run` | `false` | Print detection and install plan without modifying files |
 | `--no-start` | `false` | Skip starting the service after install |
 | `-y, --yes` | `false` | Non-interactive unattended install |

@@ -10,7 +10,7 @@
 
 <p align="center">
   把 <code>dae</code> 变成插电即用的透明网关：单个二进制、零外置依赖、启动仅占 ~5 MB 内存。<br />
-  256MB 小路由到 N100 软路由都能跑——内置 <b>IP 纯净度体检</b>、<b>Claude 防封熔断</b>、<b>30 秒防失联回滚</b> 与 <b>按设备 MAC 分流</b>。
+  256MB 小路由到 N100 软路由都能跑——内置 <b>MosDNS v5 深度联动管理</b>、<b>IP 纯净度体检</b>、<b>Claude 防封熔断</b>、<b>30 秒防失联回滚</b> 与 <b>按设备 MAC 分流</b>。
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.4.0-006fff.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.5.0-006fff.svg" alt="Version" />
   <img src="https://img.shields.io/badge/Startup%20RAM-~5MB-2ec27e.svg" alt="RAM" />
   <img src="https://img.shields.io/badge/Stack-Go%20%7C%20Vue3-blue.svg" alt="Stack" />
   <img src="https://img.shields.io/badge/Core-Linux%20eBPF-orange.svg" alt="Kernel" />
@@ -27,7 +27,7 @@
 </p>
 
 ```bash
-# Linux / Armbian / OpenWrt 一行启动 5 步交互式安装向导（可一并装好 dae 核心）
+# Linux / Armbian / OpenWrt 一行启动 5 步交互式安装向导（可一并装好 dae 核心与 MosDNS 服务）
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
 ```
 
@@ -44,6 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 | 常见痛点 | daeX 的做法 |
 | :--- | :--- |
 | **手写 `config.dae` 容易改炸断网** | 可视化编辑 + 修改前红绿 Diff + 自动跑 `dae validate`；应用时开 **30 秒确认倒计时**，断联没点确认自动回滚上一版。 |
+| **DNS 污染、广告泛滥、缓存缺失，手配 MosDNS + `dae` 极易回环** | 全可视化 **MosDNS v5 管理中心**：支持 `dae_upstream`（自动接管 `dae` DNS 上游并注入 `pname(mosdns) && l4proto(udp) && dport(53) -> must_direct` 防回环）与 `dae_frontend` 本地缓存前端双模式；内置 8 大规则列表、21 万条广告库自动更新、Prometheus + Top-10 实时统计大盘，配置失败自动回滚。 |
 | **Claude / OpenAI 账号无预警风控封号** | 盯着 `platform.claude.com` 等 OAuth 域名有没有走偏、节点是不是在偷偷飘 IP、落地 IP 有没有进黑名单；一键锁死 `fixed(0)` + 禁 QUIC + 强制远程加密 DNS，触红线直接熔断并踢断旧会话。 |
 | **家里人共用一个网关，需求互相打架** | 按硬件 MAC 给每台设备单独设规则（工作机走干净 AI 组、电视走直连、访客给 30 分钟临时直连），还能一键切 **极简模式**，手机打开谁都能看懂。 |
 | **256MB 小路由内存不够 / 酒店出差怕丢配置** | 同时支持 `systemd` 和 OpenWrt `procd`；内存 ≤ 384MB 自动开启低内存引擎 + **1.5 MB Lite 规则库**；支持酒店 Wi-Fi 3 分钟认证放行、防丢 PIN 保险箱（重启自动清空明文节点）和 WebDAV 加密备份。 |
@@ -52,6 +53,25 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 ---
 
 ## 界面实拍
+
+### MosDNS v5 智能 DNS 管理与 `dae` 深度联动（`#/mosdns`，v2.5.0 重磅新增）
+不用再折腾手写数百行 YAML 或担心与 `dae` 互相劫持产生 DNS 回环。`daeX` 原生内置完整的 **MosDNS v5 可视化管理中心**（支持 `systemd` 与 OpenWrt `procd` 双底座），提供：
+- **三种 `dae` 整合模式 + 6 项一键联动自检**：支持「作为 `dae` DNS 上游」（自动改写 `config.dae` 上游并注入 UDP/53 防回环规则）、「本地缓存前端 → `dae` 透明分流」与「独立运行」；一键验证服务状态、联动关系、国内/海外解析、0 ms 乐观缓存命中与 Prometheus 指标连通性。
+- **全套精细控制与安全回滚**：覆盖基本选项、高级缓存/TTL/Type65/AAAA/DoH 逃逸屏蔽、Cloudflare 优选 IP 与 HTTP API（默认 `127.0.0.1:8338` 防端口冲突），保存并应用时自动验证进程健康，异常秒级回滚上一份可用配置。
+- **实时统计大盘、8 大自定义规则列表与数据库自动更新**：内置 QPS / 拦截率 / 缓存命中 / 平均延迟 4 项实时趋势卡片、查询域名 / 拦截域名 / 活跃客户端 Top-10 榜单与可筛选实时查询日志；支持白名单、黑名单、灰名单、DDNS、Hosts、重定向、PTR 黑名单、流媒体 8 类规则在线编辑，以及 GeoIP / GeoSite / 21 万+ 广告过滤规则库的定时自动更新。
+
+<p align="center">
+  <img src="docs/screenshots/mosdns-settings.png" width="100%" alt="MosDNS v5 基本设置与 dae 6 项一键联动自检" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mosdns-stats.png" width="100%" alt="MosDNS 实时统计大盘、Top-10 榜单与查询日志" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mosdns-rules.png" width="100%" alt="MosDNS 8 大自定义规则列表在线编辑" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/mosdns-geodata.png" width="100%" alt="MosDNS GeoIP、GeoSite 与广告过滤数据库定时更新" />
+</p>
 
 ### 出口风控与 Claude 防封体检（`#/guard`）
 查当前出口或任意公网 IP 的 0–100 纯净度（原生/广播血统、6 个公开 DNSBL 黑名单、BGP RPKI，支持自带 AbuseIPDB / IPInfo / IPQualityScore Key）。针对 Claude / Claude Code 做 6 项硬检查，发现分叉、飘 IP 或 QUIC 漏流，直接点「一键加固」。
@@ -143,6 +163,13 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 - **规则 / 全局 / 直连三态切换**：首页顶栏一键切模式，切回规则模式时原样恢复旧规则。
 - **极简 / 专业双模式**：日常只看 4 张核心卡片，需要改规则、看日志或调内核参数时一键切专业模式；手机浏览器支持 PWA 添加到主屏幕。
 
+### MosDNS v5 智能 DNS 与 `dae` 深度联动（v2.5.0 新增）
+- **一键安装与双底座托管**：`install.sh` 交互向导与 `--install-mosdns` 参数可同步部署 MosDNS v5（`amd64` / `arm64` / `armv7`），面板内也支持一键在线安装与启停/重启管理。
+- **无缝整合 `dae` 防回环**：内置 `dae_upstream`（自动同步 `config.dae` 上游与防回环规则）、`dae_frontend`（本地缓存与广告过滤前端 → `dae` 透明分流）与 `standalone` 三种模式，点击「检测 dae 联动」即可完成 6 项端到端验证。
+- **完整策略与 8 大规则列表**：支持内置预设与自定义 YAML 双模式；包含国内/远程 DoH/DoT/UDP 动态上游、乐观缓存持久化、Apple CN 优化、Cloudflare 优选 IP、Type65/AAAA/DoH 逃逸拦截，以及白名单/黑名单/灰名单/DDNS/Hosts/重定向/PTR 黑名单/流媒体 8 类自定义规则。
+- **Prometheus 统计大盘 + 实时查询审计**：采集 `/metrics` 与 `query_summary` 日志，展示 QPS/拦截/缓存/延迟趋势曲线、Top-10 三栏排行与可搜索筛选的实时查询记录，支持在线一键清空内存缓存与日志大小自动轮转。
+- **GeoIP / GeoSite / 广告规则库自动更新**：按日/周定时拉取 `geoip_cn.txt`、`geosite_cn.txt`、`geosite_geolocation-!cn.txt`、`geosite_apple_cn.txt` 与 `geosite_category-ads-all.txt`（支持自定义 GitHub 反代），更新后自动重载生效。
+
 ### 出口风控与节点优选
 - **IP 纯净度引擎**：并发交叉核对多源 GeoIP、RIR/RDAP 原生与广播判定、6 个 DNSBL 黑名单、BGP RPKI 校验；可选接入自有 AbuseIPDB / IPInfo / IPQS Key（本地 `0600` 权限保存，不经任何第三方中转）。
 - **Claude / AI 防封体检与加固**：检查地区红线、全域名出口一致性（含 `platform.claude.com`）、策略组是否锁定固定节点、Anthropic UDP/443 QUIC 与 DNS/IPv6/WebRTC 泄漏；一键补全规则并重载。
@@ -162,7 +189,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 
 ### 安全与多语言
 - **默认防裸奔**：HttpOnly Session Cookie 登录鉴权、加盐迭代哈希存密码、一键开启 **仅允许局域网访问（RFC1918）**、原生 `-tls-cert` / `-tls-key` HTTPS、操作审计日志、RBAC 多角色子账号（`viewer` / `operator`）以及多网关切换。
-- **原生 6 语种**：简体中文、繁體中文、English、日本語、한국어、Русский（2,175 条词条 100% 对齐），按需懒加载不拖慢首屏。
+- **原生 6 语种**：简体中文、繁體中文、English、日本語、한국어、Русский（2,372 条词条 100% 对齐），按需懒加载不拖慢首屏。
 
 ---
 
@@ -170,7 +197,7 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 
 ### 1. 一行交互式安装（推荐）
 
-需要 `root` 权限。首次运行自动进入 **5 步交互式向导**（选角色、端口、低内存模式、规则库规格、是否同步安装 `dae` 核心）；已安装的主机再次运行会自动打开 **7 项维护菜单**（更新 / 重启 / 看日志 / 自检 / 卸载等）：
+需要 `root` 权限。首次运行自动进入 **5 步交互式向导**（选角色、端口、低内存模式、规则库规格、是否同步安装 `dae` 核心与 **MosDNS v5 服务**）；已安装的主机再次运行会自动打开 **8 项维护菜单**（更新 / 重启 / 安装配置 MosDNS / 看日志 / 自检 / 卸载等）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash
@@ -185,9 +212,9 @@ curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh |
 ### 2. 非交互式静默安装
 
 ```bash
-# 旁路由模式、端口 9091、自动低内存优化、Lite 轻量规则库
+# 旁路由模式、端口 9091、自动低内存优化、Lite 轻量规则库，并一并安装 MosDNS 联动 dae
 curl -fsSL https://raw.githubusercontent.com/flamegrain/daex/master/install.sh | sudo bash -s -- \
-  -y --port 9091 --role bypass --low-mem auto --geodata lite
+  -y --port 9091 --role gateway --low-mem auto --geodata lite --install-mosdns --mosdns-mode dae_upstream --mosdns-port 5335
 ```
 
 ### 3. 从源码目录安装
@@ -209,7 +236,7 @@ docker compose up -d --build
 或直接 `docker run`：
 
 ```bash
-docker build -t daex:v2.4.0 .
+docker build -t daex:v2.5.0 .
 
 docker run -d \
   --name daex \
@@ -222,7 +249,7 @@ docker run -d \
   -v /usr/local/share/dae:/usr/local/share/dae \
   -v /usr/local/bin/dae:/usr/local/bin/dae:ro \
   -v /var/log/daex:/var/log/daex \
-  daex:v2.4.0
+  daex:v2.5.0
 ```
 
 > 容器内默认不接管宿主机 `systemd`；需要完整控制宿主机 `dae` 服务启停与热重载，直接用宿主机单二进制安装（方式 1）最省心。
@@ -272,6 +299,9 @@ sudo ./install.sh [命令] [选项]
 | `--low-mem <MODE>` | `auto` | 低内存模式：`auto` / `on` / `off`（内存 ≤ 384MB 自动开启） |
 | `--geodata <PROFILE>` | `auto` | 规则库规格：`auto` / `lite`（~1.5MB）/ `full`（~28MB） |
 | `--install-dae` | `false` | 同步下载并安装最新版 `dae` 核心与 GeoData |
+| `--install-mosdns` | `false` | 同步下载安装并配置 MosDNS v5 服务（支持 `systemd` / `procd`） |
+| `--mosdns-port <PORT>` | `5335` | 指定 MosDNS 监听端口（`dae_frontend` 模式默认 `53`） |
+| `--mosdns-mode <MODE>` | `dae_upstream` | MosDNS 与 `dae` 联动模式：`dae_upstream` / `dae_frontend` / `standalone` |
 | `--dry-run` | `false` | 仅预演探测与输出计划，不写盘 |
 | `--no-start` | `false` | 安装完不立即启动服务 |
 | `-y, --yes` | `false` | 跳过交互提示静默安装 |
