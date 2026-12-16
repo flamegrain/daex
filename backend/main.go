@@ -21,7 +21,7 @@ import (
 	"daex/internal/webui"
 )
 
-var version = "v2.4.0"
+var version = "v2.5.0"
 
 const defaultBlankDaeConfig = `# dae 配置文件方案
 global {
@@ -169,6 +169,8 @@ func main() {
 	startRoutingScheduleWatcher(ctx, o)
 	startAIGuardPatrolWatcher(ctx, o)
 	startTailscaleGuardWatcher(ctx, o)
+	startMosDNSCollector(ctx, o)
+	startMosDNSGeoScheduler(ctx, o)
 	applyVaultColdStartGuard(ctx, o)
 	startHardwareDaemon(ctx, o)
 	if isConntrackAcctEnabled() {
@@ -190,6 +192,7 @@ func main() {
 	registerDashboardRoutes(mux, o)
 	registerConfigRoutes(mux, o)
 	registerSettingsAndUpdateRoutes(mux, o)
+	registerMosDNSRoutes(mux, o)
 
 	mux.Handle("/", spaHandler())
 

@@ -28,7 +28,8 @@ import {
   ShieldCheck,
   Wifi,
   Globe,
-  Sparkles
+  Sparkles,
+  Database
 } from 'lucide-vue-next'
 const QuickSetupView = defineAsyncComponent(() => import('./views/QuickSetupView.vue'))
 const ConfigView = defineAsyncComponent(() => import('./views/ConfigView.vue'))
@@ -38,6 +39,7 @@ const SimpleHomeView = defineAsyncComponent(() => import('./views/SimpleHomeView
 const NetworkView = defineAsyncComponent(() => import('./views/NetworkView.vue'))
 const NodesView = defineAsyncComponent(() => import('./views/NodesView.vue'))
 const DevicesView = defineAsyncComponent(() => import('./views/DevicesView.vue'))
+const MosDNSView = defineAsyncComponent(() => import('./views/MosDNSView.vue'))
 const IpGuardView = defineAsyncComponent(() => import('./views/IpGuardView.vue'))
 const OpsView = defineAsyncComponent(() => import('./views/OpsView.vue'))
 const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'))
@@ -50,10 +52,10 @@ import CommandPalette, { type PaletteItem } from './components/CommandPalette.vu
 import DomainDiagDrawer from './components/DomainDiagDrawer.vue'
 import GatewaySwitcherModal from './components/GatewaySwitcherModal.vue'
 
-type Tab = 'home' | 'quick-setup' | 'network' | 'devices' | 'nodes' | 'routing' | 'guard' | 'config' | 'ops' | 'settings'
+type Tab = 'home' | 'quick-setup' | 'network' | 'devices' | 'mosdns' | 'nodes' | 'routing' | 'guard' | 'config' | 'ops' | 'settings'
 type AnyTabTarget = Tab | 'logs' | 'service' | 'update'
 
-const validTabs: Tab[] = ['home', 'quick-setup', 'network', 'devices', 'nodes', 'routing', 'guard', 'config', 'ops', 'settings']
+const validTabs: Tab[] = ['home', 'quick-setup', 'network', 'devices', 'mosdns', 'nodes', 'routing', 'guard', 'config', 'ops', 'settings']
 const opsSubTab = ref<OpsSubTab>('service')
 
 function resolveHashTarget(raw: string): { tab: Tab; sub?: OpsSubTab } {
@@ -194,7 +196,8 @@ const navGroups = computed<{ titleKey: string; items: NavEntry[] }[]>(() => [
     titleKey: 'nav.section.network',
     items: [
       { tab: 'network', icon: osCaps.value.hasWifi ? Wifi : Globe, labelKey: 'nav.network' },
-      { tab: 'devices', icon: MonitorSmartphone, labelKey: 'nav.devices' }
+      { tab: 'devices', icon: MonitorSmartphone, labelKey: 'nav.devices' },
+      { tab: 'mosdns', icon: Database, labelKey: 'nav.mosdns' }
     ]
   },
   {
@@ -777,6 +780,7 @@ onUnmounted(() => {
       <QuickSetupView v-else-if="activeTab === 'quick-setup'" @navigate-tab="(tab: string) => selectTab(tab as AnyTabTarget)" />
       <NetworkView v-else-if="activeTab === 'network'" />
       <DevicesView v-else-if="activeTab === 'devices'" />
+      <MosDNSView v-else-if="activeTab === 'mosdns'" />
       <NodesView v-else-if="activeTab === 'nodes'" @navigate-tab="(tab: string) => selectTab(tab as AnyTabTarget)" />
       <RoutingView v-else-if="activeTab === 'routing'" />
       <IpGuardView v-else-if="activeTab === 'guard'" />

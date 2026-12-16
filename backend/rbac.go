@@ -101,7 +101,8 @@ func isRolePermitted(role, method, path string) bool {
 				"/api/nodes/inspect",
 				"/api/nodes/benchmark",
 				"/api/routing/trace",
-				"/api/routing/lint":
+				"/api/routing/lint",
+				"/api/mosdns/test-integration":
 				return true
 			}
 			return false

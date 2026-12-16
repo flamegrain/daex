@@ -19,9 +19,14 @@ DEFAULT_PORT="9091"
 DEFAULT_HOST="0.0.0.0"
 DEFAULT_DAE_BIN="/usr/local/bin/dae"
 DEFAULT_DAE_SERVICE="dae"
+DEFAULT_MOSDNS_BIN="/usr/local/bin/mosdns"
+DEFAULT_MOSDNS_SERVICE="mosdns"
+DEFAULT_MOSDNS_PORT="5335"
+DEFAULT_MOSDNS_API="127.0.0.1:8338"
 BACKUP_BASE_DIR="/var/log/daex/backups"
 GITHUB_REPO="flamegrain/daex"
 DAE_REPO="daeuniverse/dae"
+MOSDNS_REPO="IrineSistiana/mosdns"
 
 # 配色定义
 RED='\033[0;31m'
@@ -149,9 +154,9 @@ detect_arch() {
     local raw_arch
     raw_arch="$(uname -m)"
     case "${raw_arch}" in
-        x86_64|amd64)   ARCH="amd64"; DAE_ARCH="x86_64" ;;
-        aarch64|arm64)  ARCH="arm64"; DAE_ARCH="arm64" ;;
-        armv7*|armhf)   ARCH="armv7"; DAE_ARCH="armv7" ;;
+        x86_64|amd64)   ARCH="amd64"; DAE_ARCH="x86_64"; MOSDNS_ARCH="amd64" ;;
+        aarch64|arm64)  ARCH="arm64"; DAE_ARCH="arm64";  MOSDNS_ARCH="arm64" ;;
+        armv7*|armhf)   ARCH="armv7"; DAE_ARCH="armv7";  MOSDNS_ARCH="arm-7" ;;
         *)              fatal "暂不支持的 CPU 架构: ${raw_arch} (仅支持 amd64 / arm64 / armv7)" ;;
     esac
     RAW_ARCH="${raw_arch}"
@@ -270,6 +275,14 @@ probe_host_environment() {
 
     DAEX_INSTALLED="false"
     if [[ -x "${TARGET_BIN}" ]]; then DAEX_INSTALLED="true"; fi
+
+    MOSDNS_INSTALLED="false"
+    if [[ -x "${DEFAULT_MOSDNS_BIN}" ]]; then
+        MOSDNS_INSTALLED="true"
+    elif command -v mosdns &>/dev/null; then
+        MOSDNS_INSTALLED="true"
+        DEFAULT_MOSDNS_BIN="$(command -v mosdns)"
+    fi
 }
 
 print_probe_card() {
@@ -284,6 +297,13 @@ print_probe_card() {
         local cur_ver
         cur_ver="$("${TARGET_BIN}" -version 2>/dev/null | head -n1 || echo "installed")"
         daex_badge="${GREEN}已安装 (${cur_ver})${NC}"
+    fi
+
+    local mosdns_badge="${DIM}未安装（可在向导中选择安装）${NC}"
+    if [[ "${MOSDNS_INSTALLED}" == "true" ]]; then
+        local mos_ver
+        mos_ver="$("${DEFAULT_MOSDNS_BIN}" version 2>/dev/null | head -n1 || echo "installed")"
+        mosdns_badge="${GREEN}已安装 (${mos_ver})${NC}"
     fi
 
     local mem_hint="${GREEN}标准模式${NC}"
@@ -305,6 +325,7 @@ print_probe_card() {
     echo -e "  • 服务引擎 : ${BOLD}${INIT_SYSTEM}${NC}"
     echo -e "  • 物理网卡 : ${BOLD}${nics_str}${NC} (默认出口: ${DEFAULT_NIC})"
     echo -e "  • dae 核心 : ${dae_badge}"
+    echo -e "  • MosDNS   : ${mosdns_badge}"
     echo -e "  • daeX 面板: ${daex_badge}"
     echo -e "${CYAN}└──────────────────────────────────────────────────────────────┘${NC}"
     echo ""
@@ -343,6 +364,12 @@ apply_smart_defaults() {
     SELECTED_CONFIG="${CUSTOM_CONFIG:-$DETECTED_CONFIG}"
     SELECTED_LAN_NIC="${DEFAULT_NIC}"
     WANT_INSTALL_DAE="${INSTALL_DAE_FLAG:-false}"
+    WANT_INSTALL_MOSDNS="${INSTALL_MOSDNS_FLAG:-false}"
+    SELECTED_MOSDNS_MODE="${CUSTOM_MOSDNS_MODE:-dae_upstream}"
+    SELECTED_MOSDNS_PORT="${CUSTOM_MOSDNS_PORT:-$DEFAULT_MOSDNS_PORT}"
+    if [[ "${SELECTED_MOSDNS_MODE}" == "dae_frontend" && -z "${CUSTOM_MOSDNS_PORT}" ]]; then
+        SELECTED_MOSDNS_PORT="53"
+    fi
     WANT_FETCH_GEODATA="false"
 }
 
@@ -369,14 +396,42 @@ run_interactive_wizard() {
     esac
     echo ""
 
-    # Step 2: dae 核心与 GeoData 规则库
-    echo -e "${BOLD}[2/5] 底层 dae 核心与 GeoData 规则库${NC}"
+    # Step 2: dae 核心、MosDNS 服务与 GeoData 规则库
+    echo -e "${BOLD}[2/5] 底层 dae 核心、MosDNS 服务与 GeoData 规则库${NC}"
     if [[ "${DAE_INSTALLED}" != "true" ]]; then
         if ask_yesno "当前未检测到 dae 核心，是否自动下载并安装官方最新 dae?" "y"; then
             WANT_INSTALL_DAE="true"
         fi
     else
         info "已检测到 dae 核心，跳过重复安装"
+    fi
+
+    if [[ "${MOSDNS_INSTALLED}" != "true" ]]; then
+        if ask_yesno "是否同时安装并配置 MosDNS v5 DNS 分流与缓存服务?" "n"; then
+            WANT_INSTALL_MOSDNS="true"
+        fi
+    else
+        info "已检测到 MosDNS 服务 (${DEFAULT_MOSDNS_BIN})"
+        if ask_yesno "是否重新生成/更新 MosDNS 系统服务配置?" "n"; then
+            WANT_INSTALL_MOSDNS="true"
+        fi
+    fi
+
+    if [[ "${WANT_INSTALL_MOSDNS}" == "true" ]]; then
+        echo -e "  1) 作为 dae DNS 上游 ${DIM}(监听 5335，由 MosDNS 统一分流并自动防回环)${NC}"
+        echo -e "  2) 本地 :53 缓存前端 ${DIM}(监听 53，未命中交由 dae 内核透明分流)${NC}"
+        echo -e "  3) 独立运行模式      ${DIM}(仅部署 MosDNS，不修改 config.dae)${NC}"
+        local def_mos_mode=1
+        if [[ "${SELECTED_MOSDNS_MODE}" == "dae_frontend" ]]; then def_mos_mode=2; fi
+        if [[ "${SELECTED_MOSDNS_MODE}" == "standalone" ]]; then def_mos_mode=3; fi
+        local mos_mode_choice=""
+        ask_choice "选择 MosDNS 与 dae 整合模式" "${def_mos_mode}" 3 mos_mode_choice
+        case "${mos_mode_choice}" in
+            1) SELECTED_MOSDNS_MODE="dae_upstream"; SELECTED_MOSDNS_PORT="5335" ;;
+            2) SELECTED_MOSDNS_MODE="dae_frontend"; SELECTED_MOSDNS_PORT="53" ;;
+            3) SELECTED_MOSDNS_MODE="standalone";   SELECTED_MOSDNS_PORT="5335" ;;
+        esac
+        ask_input "MosDNS 监听端口" "${SELECTED_MOSDNS_PORT}" SELECTED_MOSDNS_PORT
     fi
 
     echo -e "  1) 完整版 Full ${DIM}(~28 MB，全量规则，适合 ≥1GB 内存设备)${NC}"
@@ -477,6 +532,7 @@ run_interactive_wizard() {
     echo -e "  • 内存策略   : ${BOLD}-low-mem ${SELECTED_LOW_MEM}${NC}"
     echo -e "  • 规则库规格 : ${BOLD}${SELECTED_GEODATA}${NC} (立即拉取: ${WANT_FETCH_GEODATA})"
     echo -e "  • 自动装 dae : ${BOLD}${WANT_INSTALL_DAE}${NC}"
+    echo -e "  • MosDNS 服务: ${BOLD}${WANT_INSTALL_MOSDNS}${NC} ${DIM}(模式: ${SELECTED_MOSDNS_MODE}, 端口: ${SELECTED_MOSDNS_PORT})${NC}"
     echo -e "  • 配置文件   : ${BOLD}${SELECTED_CONFIG}${NC} (LAN: ${SELECTED_LAN_NIC})"
     echo -e "${CYAN}└──────────────────────────────────────────────────────────────┘${NC}"
     echo ""
@@ -495,10 +551,11 @@ run_installed_menu() {
     echo -e "  3) 一键切换 GeoData 规则库 ${DIM}(Full ~28MB ↔ Lite ~1.5MB)${NC}"
     echo -e "  4) 运行系统环境自检 ${DIM}(doctor)${NC}"
     echo -e "  5) 重启 daeX 服务并查看状态"
-    echo -e "  6) 卸载 daeX"
-    echo -e "  7) 退出"
+    echo -e "  6) 安装 / 配置 MosDNS 服务 ${DIM}(v5 分流与缓存，联动 dae)${NC}"
+    echo -e "  7) 卸载 daeX"
+    echo -e "  8) 退出"
     local choice=""
-    ask_choice "请选择维护操作" 1 7 choice
+    ask_choice "请选择维护操作" 1 8 choice
     case "${choice}" in
         1)
             COMMAND="update"
@@ -528,10 +585,26 @@ run_installed_menu() {
             exit 0
             ;;
         6)
-            do_uninstall
+            apply_smart_defaults
+            WANT_INSTALL_MOSDNS="true"
+            echo -e "  1) 作为 dae DNS 上游 (端口 5335)   2) 本地 :53 缓存前端   3) 独立模式"
+            local m_c=""
+            ask_choice "选择 MosDNS 整合模式" 1 3 m_c
+            case "${m_c}" in
+                1) SELECTED_MOSDNS_MODE="dae_upstream"; SELECTED_MOSDNS_PORT="5335" ;;
+                2) SELECTED_MOSDNS_MODE="dae_frontend"; SELECTED_MOSDNS_PORT="53" ;;
+                3) SELECTED_MOSDNS_MODE="standalone";   SELECTED_MOSDNS_PORT="5335" ;;
+            esac
+            ask_input "MosDNS 监听端口" "${SELECTED_MOSDNS_PORT}" SELECTED_MOSDNS_PORT
+            install_mosdns_service
+            service_status "${DEFAULT_MOSDNS_SERVICE}"
             exit 0
             ;;
         7)
+            do_uninstall
+            exit 0
+            ;;
+        8)
             exit 0
             ;;
     esac
@@ -676,6 +749,178 @@ install_dae_core() {
         warn "未找到 unzip 命令，无法解压 ${zip_name}，请安装 unzip 后重试或通过控制台上传。"
     fi
     rm -rf "${tmp_dir}"
+}
+
+install_mosdns_service() {
+    local mos_dir="/usr/local/etc/mosdns"
+    if [[ "${INIT_SYSTEM}" == "procd" ]]; then
+        mos_dir="/etc/mosdns"
+    fi
+    local mos_work="/var/lib/mosdns"
+    local mos_cfg="${mos_dir}/config.yaml"
+    local mos_port="${SELECTED_MOSDNS_PORT:-5335}"
+    local mos_mode="${SELECTED_MOSDNS_MODE:-dae_upstream}"
+
+    if [[ "${MOSDNS_INSTALLED}" != "true" ]]; then
+        info "正在从官方 Release 下载最新 MosDNS v5 (${MOSDNS_ARCH})..."
+        local tmp_dir
+        tmp_dir="$(mktemp -d)"
+        local zip_name="mosdns-linux-${MOSDNS_ARCH}.zip"
+        if ! download_with_mirrors "${tmp_dir}/${zip_name}" \
+            "https://github.com/${MOSDNS_REPO}/releases/latest/download/${zip_name}" \
+            "https://ghfast.top/https://github.com/${MOSDNS_REPO}/releases/latest/download/${zip_name}"; then
+            rm -rf "${tmp_dir}"
+            warn "MosDNS 自动下载失败，你仍可稍后在 daeX 控制台「域名解析」页面中一键安装。"
+            return 0
+        fi
+
+        if command -v unzip &>/dev/null; then
+            unzip -qo "${tmp_dir}/${zip_name}" -d "${tmp_dir}"
+            local bin_found
+            bin_found=$(find "${tmp_dir}" -maxdepth 2 -type f -name "mosdns" | head -n1 || true)
+            if [[ -n "${bin_found}" ]]; then
+                install -m 755 "${bin_found}" "${DEFAULT_MOSDNS_BIN}"
+                MOSDNS_INSTALLED="true"
+                success "MosDNS 核心已安装至 ${DEFAULT_MOSDNS_BIN} ($("${DEFAULT_MOSDNS_BIN}" version 2>/dev/null | head -n1 || true))"
+            fi
+        else
+            warn "未找到 unzip 命令，无法解压 ${zip_name}，请安装 unzip 后重试或在控制台一键安装。"
+            rm -rf "${tmp_dir}"
+            return 0
+        fi
+        rm -rf "${tmp_dir}"
+    fi
+
+    mkdir -p "${mos_dir}/rules" "${mos_dir}/data" "${mos_work}" /var/log
+    for rf in whitelist.txt blocklist.txt greylist.txt ddnslist.txt hosts.txt redirect.txt ptrlist.txt streaming.txt; do
+        if [[ ! -f "${mos_dir}/rules/${rf}" ]]; then
+            echo "# MosDNS Rules (${rf})" > "${mos_dir}/rules/${rf}"
+        fi
+    done
+
+    if [[ ! -f "${mos_cfg}" ]]; then
+        info "正在生成初始 MosDNS 配置文件: ${mos_cfg} (模式: ${mos_mode}, 端口: ${mos_port})"
+        cat <<EOF > "${mos_cfg}"
+# MosDNS v5 初始配置 (由 daeX 安装向导生成，可在 daeX 控制台「域名解析」可视化管理)
+log:
+  level: info
+  file: "/var/log/mosdns.log"
+
+api:
+  http: "${DEFAULT_MOSDNS_API}"
+
+plugins:
+  - tag: lazy_cache
+    type: cache
+    args:
+      size: 8192
+      lazy_cache_ttl: 86400
+      dump_file: "${mos_work}/cache.dump"
+      dump_interval: 3600
+
+  - tag: forward_local
+    type: forward
+    args:
+      concurrent: 2
+      upstreams:
+        - addr: "https://223.5.5.5/dns-query"
+        - addr: "https://1.12.12.12/dns-query"
+
+  - tag: forward_remote
+    type: forward
+    args:
+      concurrent: 2
+      upstreams:
+        - addr: "https://1.1.1.1/dns-query"
+        - addr: "https://8.8.8.8/dns-query"
+
+  - tag: main_sequence
+    type: sequence
+    args:
+      - exec: metrics_collector all
+      - matches: qtype 65
+        exec: metrics_collector blocked
+      - matches: qtype 65
+        exec: reject 0
+      - exec: \$lazy_cache
+      - matches: has_resp
+        exec: query_summary cached
+      - matches: has_resp
+        exec: accept
+      - exec: \$forward_local
+      - exec: query_summary local
+      - exec: accept
+
+  - tag: udp_server
+    type: udp_server
+    args:
+      entry: main_sequence
+      listen: ":${mos_port}"
+
+  - tag: tcp_server
+    type: tcp_server
+    args:
+      entry: main_sequence
+      listen: ":${mos_port}"
+EOF
+        chmod 0644 "${mos_cfg}"
+    else
+        info "已检测到现有 MosDNS 配置: ${mos_cfg}（保留原配置，不覆盖）"
+    fi
+
+    if [[ "${INIT_SYSTEM}" == "procd" ]]; then
+        cat <<EOF > "/etc/init.d/${DEFAULT_MOSDNS_SERVICE}"
+#!/bin/sh /etc/rc.common
+START=95
+STOP=15
+USE_PROCD=1
+
+start_service() {
+	mkdir -p "${mos_dir}/rules" "${mos_dir}/data" "${mos_work}"
+	procd_open_instance mosdns
+	procd_set_param command ${DEFAULT_MOSDNS_BIN} start -c ${mos_cfg} -d ${mos_work}
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits nofile="65536 65536"
+	procd_close_instance
+}
+
+reload_service() {
+	stop
+	start
+}
+EOF
+        chmod 0755 "/etc/init.d/${DEFAULT_MOSDNS_SERVICE}"
+    else
+        cat <<EOF > "/etc/systemd/system/${DEFAULT_MOSDNS_SERVICE}.service"
+[Unit]
+Description=MosDNS v5 Plug-in DNS Forwarder & Splitter (managed by daeX)
+After=network-online.target ${DEFAULT_DAE_SERVICE}.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${DEFAULT_MOSDNS_BIN} start -c ${mos_cfg} -d ${mos_work}
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        chmod 0644 "/etc/systemd/system/${DEFAULT_MOSDNS_SERVICE}.service"
+        systemctl daemon-reload
+    fi
+
+    if [[ "${NO_START}" != "true" ]]; then
+        service_action "${DEFAULT_MOSDNS_SERVICE}" enable || true
+        if service_action "${DEFAULT_MOSDNS_SERVICE}" restart; then
+            success "MosDNS 服务已启动并设为开机自启 (监听 :${mos_port}, API ${DEFAULT_MOSDNS_API})"
+        else
+            warn "MosDNS 服务启动异常，请在 daeX 控制台「域名解析 -> 执行日志」排查。"
+        fi
+    fi
 }
 
 download_geodata_profile() {
@@ -927,6 +1172,9 @@ show_welcome_banner() {
     echo -e "  🔒 ${BOLD}初始登录密码${NC}   : ${YELLOW}admin123${NC} ${DIM}(首次登录后请及时修改)${NC}"
     echo -e "  📄 ${BOLD}关联配置文件${NC}   : ${BLUE}${SELECTED_CONFIG}${NC}"
     echo -e "  🧠 ${BOLD}运行内存策略${NC}   : ${BLUE}-low-mem ${SELECTED_LOW_MEM} · GeoData ${SELECTED_GEODATA}${NC}"
+    if [[ "${MOSDNS_INSTALLED}" == "true" ]]; then
+        echo -e "  🌐 ${BOLD}MosDNS 服务${NC}    : ${BLUE}${DEFAULT_MOSDNS_SERVICE} (${SELECTED_MOSDNS_MODE}, :${SELECTED_MOSDNS_PORT})${NC}"
+    fi
     echo -e "  ⚙️  ${BOLD}宿主机服务引擎${NC} : ${BLUE}${INIT_SYSTEM}${NC}"
     echo ""
     echo -e "${BOLD}常用运维命令:${NC}"
@@ -1006,6 +1254,9 @@ daeX OS 交互式安装与运维部署脚本
   --low-mem <auto|on|off>  内存预算模式 (默认: auto)
   --geodata <full|lite>    GeoData 规则库规格 (full ~28MB / lite ~1.5MB)
   --install-dae            若未安装 dae 核心，自动下载安装
+  --install-mosdns         安装并配置 MosDNS v5 服务（支持 systemd / procd）
+  --mosdns-port <PORT>     指定 MosDNS 监听端口 (默认: 5335)
+  --mosdns-mode <MODE>     MosDNS 与 dae 联动模式 (dae_upstream|dae_frontend|standalone)
   --version <VERSION>      指定安装 Release 版本 (默认: latest)
   --dry-run                仅探测环境并预览安装计划，不改动系统
   --purge                  卸载时同时清理配置与备份
@@ -1031,6 +1282,9 @@ DEPLOY_ROLE=""
 SELECTED_LOW_MEM=""
 SELECTED_GEODATA=""
 INSTALL_DAE_FLAG="false"
+INSTALL_MOSDNS_FLAG="false"
+CUSTOM_MOSDNS_PORT=""
+CUSTOM_MOSDNS_MODE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1038,15 +1292,18 @@ while [[ $# -gt 0 ]]; do
             COMMAND="$1"
             shift
             ;;
-        --port)        CUSTOM_PORT="$2"; shift 2 ;;
-        --host)        CUSTOM_HOST="$2"; shift 2 ;;
-        --config)      CUSTOM_CONFIG="$2"; shift 2 ;;
-        --bin)         CUSTOM_DAE_BIN="$2"; shift 2 ;;
-        --service)     CUSTOM_DAE_SERVICE="$2"; shift 2 ;;
-        --role)        DEPLOY_ROLE="$2"; shift 2 ;;
-        --low-mem)     SELECTED_LOW_MEM="$2"; shift 2 ;;
-        --geodata)     SELECTED_GEODATA="$2"; shift 2 ;;
-        --install-dae) INSTALL_DAE_FLAG="true"; shift ;;
+        --port)           CUSTOM_PORT="$2"; shift 2 ;;
+        --host)           CUSTOM_HOST="$2"; shift 2 ;;
+        --config)         CUSTOM_CONFIG="$2"; shift 2 ;;
+        --bin)            CUSTOM_DAE_BIN="$2"; shift 2 ;;
+        --service)        CUSTOM_DAE_SERVICE="$2"; shift 2 ;;
+        --role)           DEPLOY_ROLE="$2"; shift 2 ;;
+        --low-mem)        SELECTED_LOW_MEM="$2"; shift 2 ;;
+        --geodata)        SELECTED_GEODATA="$2"; shift 2 ;;
+        --install-dae)    INSTALL_DAE_FLAG="true"; shift ;;
+        --install-mosdns) INSTALL_MOSDNS_FLAG="true"; shift ;;
+        --mosdns-port)    CUSTOM_MOSDNS_PORT="$2"; shift 2 ;;
+        --mosdns-mode)    CUSTOM_MOSDNS_MODE="$2"; shift 2 ;;
         --version)     SPECIFIED_VERSION="$2"; shift 2 ;;
         --dry-run)     DRY_RUN="true"; shift ;;
         --purge)       PURGE_FLAG="--purge"; shift ;;
@@ -1104,12 +1361,15 @@ case "${COMMAND}" in
 
         if [[ "${DRY_RUN}" == "true" ]]; then
             info "[DRY-RUN] 演练模式：将按以下参数安装（未对系统执行写入）"
-            echo "  role=${DEPLOY_ROLE} init=${INIT_SYSTEM} listen=${SELECTED_HOST}:${SELECTED_PORT} low_mem=${SELECTED_LOW_MEM} geodata=${SELECTED_GEODATA} config=${SELECTED_CONFIG} lan=${SELECTED_LAN_NIC}"
+            echo "  role=${DEPLOY_ROLE} init=${INIT_SYSTEM} listen=${SELECTED_HOST}:${SELECTED_PORT} low_mem=${SELECTED_LOW_MEM} geodata=${SELECTED_GEODATA} config=${SELECTED_CONFIG} lan=${SELECTED_LAN_NIC} install_mosdns=${WANT_INSTALL_MOSDNS} mosdns_mode=${SELECTED_MOSDNS_MODE} mosdns_port=${SELECTED_MOSDNS_PORT}"
             exit 0
         fi
 
         if [[ "${WANT_INSTALL_DAE}" == "true" && "${DAE_INSTALLED}" != "true" ]]; then
             install_dae_core
+        fi
+        if [[ "${WANT_INSTALL_MOSDNS}" == "true" ]]; then
+            install_mosdns_service
         fi
         if [[ "${WANT_FETCH_GEODATA}" == "true" ]]; then
             download_geodata_profile "${SELECTED_GEODATA}"

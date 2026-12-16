@@ -1,0 +1,14 @@
+[Unit]
+Description=MosDNS v5 Plug-in DNS Forwarder & Splitter (managed by daeX)
+After=network-online.target dae.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mosdns start -c /usr/local/etc/mosdns/config.yaml -d /var/lib/mosdns
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
