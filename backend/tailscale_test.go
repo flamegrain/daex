@@ -183,8 +183,8 @@ func TestTailscaleAuditDNSAndUpstreamExitConflict(t *testing.T) {
 }
 
 func TestTailscaleInputValidators(t *testing.T) {
-	cidrs, err := validateCIDRList("192.168.3.10/24, 10.0.0.0/24, 192.168.3.0/24")
-	if err != nil || len(cidrs) != 2 || cidrs[0] != "192.168.3.0/24" {
+	cidrs, err := validateCIDRList("192.168.1.10/24, 10.0.0.0/24, 192.168.1.0/24")
+	if err != nil || len(cidrs) != 2 || cidrs[0] != "192.168.1.0/24" {
 		t.Fatalf("unexpected CIDR normalization: %v err=%v", cidrs, err)
 	}
 	if _, err := validateCIDRList("not-a-cidr"); err == nil {

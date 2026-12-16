@@ -2096,7 +2096,7 @@ const ruRU: Record<string, string> = {
     'ts.allow_panel_d': 'Открывает доступ из 100.64.0.0/10 и fd7a:115c:a1e0::/48, оставляя публичные IP заблокированными',
     'ts.subnet_t': 'Маршрутизация домашней подсети (--advertise-routes)',
     'ts.subnet_d': 'Укажите LAN CIDR для удалённого доступа к NAS / Proxmox (пусто — отключено)',
-    'ts.subnet_ph': 'напр.: 192.168.3.0/24 (через запятую)',
+    'ts.subnet_ph': 'напр.: 192.168.1.0/24 (через запятую)',
     'ts.detected_lan': 'Найденные подсети LAN',
     'ts.exit_node_t': 'Объявить шлюз как Exit Node (--advertise-exit-node)',
     'ts.exit_node_d': 'Позволяет удалённым устройствам выходить в интернет через этот шлюз (нужно одобрить в консоли Tailscale)',

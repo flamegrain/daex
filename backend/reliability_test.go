@@ -150,7 +150,7 @@ routing {
 }
 
 func TestParseLogEntryToConnectionAndSSE(t *testing.T) {
-	entry := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: level=info msg="dialer" src=192.168.100.20:54321 to=142.250.1.1:443 sniffed=www.google.com outbound=main_proxy network=tcp`)
+	entry := parseLogLine(`Dec 03 13:20:01 daex-host dae[100]: level=info msg="dialer" src=192.168.100.20:54321 to=142.250.1.1:443 sniffed=www.google.com outbound=main_proxy network=tcp`)
 	item, ok := parseLogEntryToConnection(entry)
 	if !ok {
 		t.Fatal("expected relevant log line to parse into ConnectionAuditItem")
@@ -159,7 +159,7 @@ func TestParseLogEntryToConnectionAndSSE(t *testing.T) {
 		t.Fatalf("unexpected parsed connection item: %+v", item)
 	}
 
-	irrelevant := parseLogLine(`Dec 03 13:20:01 dae-gateway dae[100]: heartbeat passed memory=18MB`)
+	irrelevant := parseLogLine(`Dec 03 13:20:01 daex-host dae[100]: heartbeat passed memory=18MB`)
 	if _, ok := parseLogEntryToConnection(irrelevant); ok {
 		t.Fatal("expected unrelated heartbeat line not to match ConnectionAuditItem")
 	}

@@ -8,10 +8,10 @@ import (
 )
 
 func TestParseDefaultRouteLine(t *testing.T) {
-	sample := "default via 192.168.3.1 dev ens18 proto dhcp src 192.168.3.10 metric 100\n"
+	sample := "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.10 metric 100\n"
 	iface, gw := parseDefaultRouteLine(sample)
-	if iface != "ens18" || gw != "192.168.3.1" {
-		t.Fatalf("got iface=%q gw=%q, want ens18 / 192.168.3.1", iface, gw)
+	if iface != "eth0" || gw != "192.168.1.1" {
+		t.Fatalf("got iface=%q gw=%q, want eth0 / 192.168.1.1", iface, gw)
 	}
 	if i, g := parseDefaultRouteLine(""); i != "" || g != "" {
 		t.Fatalf("expected empty for blank output, got %q %q", i, g)

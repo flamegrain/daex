@@ -23,7 +23,7 @@ func TestGenerateMosDNSPresetYAML(t *testing.T) {
 	}
 	ensureMosDNSRuleFiles(paths)
 	// Populate whitelist & blocklist to verify rule loading
-	if err := os.WriteFile(filepath.Join(paths.RulesDir, "whitelist.txt"), []byte("# MosDNS Rules\npingpongx.com\nairwallex.com\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(paths.RulesDir, "whitelist.txt"), []byte("# MosDNS Rules\nexample.com\nexample.cn\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(paths.RulesDir, "blocklist.txt"), []byte("ads.example.com\n"), 0644); err != nil {

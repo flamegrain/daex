@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# 阻止真实节点/订阅信息进入 git (进而被 push 到外网)。
-# 规则: 仅 config.mock.dae 允许包含代理链接; 其它暂存文件出现代理协议链接即拒绝提交。
+# 阻止真实节点、订阅、密钥、本地内网 IP 及机密文件进入 Git (进而被 push 到外网)。
+# 规则:
+#   1. 仅 config.mock.dae 允许包含代理链接（且仅限 RFC 5737 / example.com 假数据）；
+#   2. 禁止提交真实 .dae / .sub / .vm_host / .env / 密钥 / 商业计划书；
+#   3. 禁止暂存文件包含私钥、API Token、真实代理链接或本地宿主机网段/主机名。
 set -euo pipefail
 
 fail=0
@@ -8,17 +11,31 @@ while IFS= read -r f; do
   [ -f "$f" ] || continue
   case "$f" in
     config.mock.dae) continue ;;
+    scripts/git-hooks/pre-commit) continue ;;
     *.dae|*.sub|*.sub.b64|*/sublist|sublist)
       echo "✗ 禁止提交 dae 配置/订阅文件: $f"; fail=1; continue ;;
+    .vm_host|.env|.env.*|*/webui_user.json|webui_user.json|*.pem|*.key)
+      echo "✗ 禁止提交本地主机/凭据/密钥文件: $f"; fail=1; continue ;;
     docs/business/*|*.pptx|*Business-Plan*|*business-plan*|*commercial_roadmap*)
       echo "✗ 禁止提交商业计划书/机密财务文档至 Git: $f"; fail=1; continue ;;
   esac
-  if git show ":$f" | grep -nEi '(vless|vmess|trojan|ss|ssr|hysteria2?|hy2|tuic|juicity|socks5?|https-file)://[^ *"'"'"']{6,}' >/dev/null; then
+
+  staged_content="$(git show ":$f" 2>/dev/null || true)"
+
+  if printf '%s' "$staged_content" | grep -nEi '(vless|vmess|trojan|ss|ssr|hysteria2?|hy2|tuic|juicity|socks5?|https-file)://[^ *"'"'"']{6,}' >/dev/null; then
     echo "✗ $f 含疑似真实代理/订阅链接 (仅 config.mock.dae 允许)"; fail=1
+  fi
+
+  if printf '%s' "$staged_content" | grep -nE '(BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,})' >/dev/null; then
+    echo "✗ $f 含疑似私钥或 API Token"; fail=1
+  fi
+
+  if printf '%s' "$staged_content" | grep -nEi '(192\.168\.3\.[0-9]+|pve-agy|dae-gateway|openwrt-test)' >/dev/null; then
+    echo "✗ $f 含本地内网网段或宿主机名，请改用 192.168.1.x / RFC 5737 文档段或通用占位符"; fail=1
   fi
 done < <(git diff --cached --name-only --diff-filter=ACM)
 
 if [ "$fail" = 1 ]; then
-  echo "提交已阻止。请移除敏感内容, 或把假数据放入 config.mock.dae。"
+  echo "提交已阻止。请清理敏感信息后重试（假数据请放入 config.mock.dae）。"
   exit 1
 fi

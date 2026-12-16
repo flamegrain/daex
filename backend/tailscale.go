@@ -42,7 +42,7 @@ type TailscalePrefs struct {
 	AutoReconcile       bool   `json:"autoReconcile"`       // Default true: auto-detach stale tailscale0 on down, auto-attach on up
 	ExitNodeProxyViaDae bool   `json:"exitNodeProxyViaDae"` // Attach tailscale0 to dae lan_interface when running
 	AdvertiseExitNode   bool   `json:"advertiseExitNode"`
-	AdvertiseRoutes     string `json:"advertiseRoutes"` // Comma-separated IPv4/IPv6 CIDRs, e.g. "192.168.3.0/24"
+	AdvertiseRoutes     string `json:"advertiseRoutes"` // Comma-separated IPv4/IPv6 CIDRs, e.g. "192.168.1.0/24"
 	AcceptDNS           bool   `json:"acceptDns"`       // Default false to prevent DNS loop with dae
 	AcceptRoutes        bool   `json:"acceptRoutes"`    // Default false on transparent gateways
 	LoginServer         string `json:"loginServer"`     // Optional Headscale URL
@@ -890,7 +890,7 @@ func validateCIDRList(raw string) ([]string, error) {
 		}
 		_, ipNet, err := net.ParseCIDR(item)
 		if err != nil {
-			return nil, fmt.Errorf("无效的子网 CIDR: %s（示例：192.168.3.0/24）", item)
+			return nil, fmt.Errorf("无效的子网 CIDR: %s（示例：192.168.1.0/24）", item)
 		}
 		norm := ipNet.String()
 		if !seen[norm] {

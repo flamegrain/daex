@@ -2096,7 +2096,7 @@ const jaJP: Record<string, string> = {
     'ts.allow_panel_d': '公衆IPを遮断したまま 100.64.0.0/10 と fd7a:115c:a1e0::/48 のみ許可します',
     'ts.subnet_t': '自宅サブネットルーター (--advertise-routes)',
     'ts.subnet_d': '外出先から自宅 NAS / PVE にアクセスするため公開する LAN CIDR（空欄で無効）',
-    'ts.subnet_ph': '例：192.168.3.0/24（カンマ区切り）',
+    'ts.subnet_ph': '例：192.168.1.0/24（カンマ区切り）',
     'ts.detected_lan': '検出された LAN サブネット',
     'ts.exit_node_t': 'このゲートウェイを Exit Node として公開',
     'ts.exit_node_d': '外出先端末の通信を暗号化して本機経由で出力（Tailscale管理画面で承認が必要）',
